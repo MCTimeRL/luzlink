@@ -1,0 +1,81 @@
+{
+  "luz": 1,
+  "name": "LuzLink",
+  "author": "acuteflower",
+  "version": "0.1.0",
+  "description": "Co-op for two: Jason and Lucia, one player each. 0.1 is the ghost: your own movement played back on the other lead, through a pretend network line.",
+  "settingsFile": "settings\\LuzLink.ini",
+  "applies": "restart",
+  "hotkeys": [
+    { "key": "F9", "what": "Ghost on/off" },
+    { "key": "F10", "what": "Puppet mode" },
+    { "key": "F11", "what": "Pretend line" },
+    { "key": "Shift+F9", "what": "Record" },
+    { "key": "Shift+F10", "what": "Play the newest recording" }
+  ],
+  "pages": [
+    {
+      "title": "Ghost",
+      "items": [
+        {
+          "type": "slider", "label": "Follow distance", "setting": "ghost.follow", "default": "2000",
+          "min": 0, "max": 10000, "step": 250, "format": "%.0f ms",
+          "help": "How far behind you the ghost walks."
+        },
+        {
+          "type": "choice", "label": "Puppet mode", "setting": "ghost.mode", "default": "1",
+          "help": "How the puppet is moved: set in place every frame, or pushed along with its gait.",
+          "options": [
+            { "value": "0", "label": "P1 teleport" },
+            { "value": "1", "label": "P2 velocity" }
+          ]
+        },
+        {
+          "type": "choice", "label": "Pretend line", "setting": "ghost.net", "default": "2",
+          "help": "The network the ghost's data goes through.",
+          "options": [
+            { "value": "0", "label": "Perfect" },
+            { "value": "1", "label": "LAN" },
+            { "value": "2", "label": "DSL" },
+            { "value": "3", "label": "Far" },
+            { "value": "4", "label": "Poor" }
+          ]
+        },
+        {
+          "type": "slider", "label": "Send rate", "setting": "ghost.rate", "default": "30",
+          "min": 5, "max": 60, "step": 5, "format": "%.0f Hz",
+          "help": "How often your state is sent."
+        }
+      ]
+    },
+    {
+      "title": "Display",
+      "items": [
+        { "type": "toggle", "label": "Status panel", "setting": "hud.panel", "default": "1", "help": "The panel at the top left while the ghost runs." },
+        { "type": "toggle", "label": "Name tag", "setting": "hud.tags", "default": "1", "help": "The lead's name over the puppet." }
+      ]
+    }
+  ],
+  "i18n": {
+    "de": {
+      "Co-op for two: Jason and Lucia, one player each. 0.1 is the ghost: your own movement played back on the other lead, through a pretend network line.": "Koop zu zweit: Jason und Lucia, jeder spielt einen. 0.1 ist der Geist: deine eigene Bewegung, über eine simulierte Leitung, auf der anderen Hauptfigur abgespielt.",
+      "Ghost on/off": "Geist an/aus",
+      "Puppet mode": "Puppen-Modus",
+      "Pretend line": "Simulierte Leitung",
+      "Record": "Aufnehmen",
+      "Play the newest recording": "Neueste Aufnahme abspielen",
+      "Ghost": "Geist",
+      "Follow distance": "Abstand",
+      "How far behind you the ghost walks.": "Wie weit hinter dir der Geist läuft.",
+      "How the puppet is moved: set in place every frame, or pushed along with its gait.": "Wie die Puppe bewegt wird: jeden Frame versetzt, oder mit ihrer Gangart angeschoben.",
+      "The network the ghost's data goes through.": "Das Netz, durch das die Daten des Geists laufen.",
+      "Send rate": "Senderate",
+      "How often your state is sent.": "Wie oft dein Zustand gesendet wird.",
+      "Display": "Anzeige",
+      "Status panel": "Statusfeld",
+      "The panel at the top left while the ghost runs.": "Das Feld oben links, solange der Geist läuft.",
+      "Name tag": "Namensschild",
+      "The lead's name over the puppet.": "Der Name der Hauptfigur über der Puppe."
+    }
+  }
+}

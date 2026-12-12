@@ -1,0 +1,16 @@
+# LuzLink M0: the leads, the heading's unit, the player index. Reads only.
+# Run (dev mode on, story mode, on foot):
+#   ..\luzhook\tools\ingame.ps1 tests\ingame\luzlink-basics.run
+# Then read the lines in mods\Luz\dev\LuzConsole.log / LuzTest.log and fill in docs\live-tests.md (T01, T02, T05).
+test luzlink-basics
+# T01: your model key (lead A 0x6B13B6B43F959856 or lead B 0xFBF1DAE41545B75D?)
+GET_ENTITY_MODEL me
+# T02: the other lead: a reference, or zero?
+VI_GET_SECONDARY_PLAYER_PED
+# T05: the heading: above 6.3 means degrees
+GET_ENTITY_HEADING me
+GET_ENTITY_ROTATION me 2
+# Only player 0 exists (docs/research/duo.md)
+expect GET_PLAYER_INDEX == 0
+expect IS_ENTITY_DEAD me == false
+test end
