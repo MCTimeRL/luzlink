@@ -2,7 +2,7 @@
 
 Stand: 2026-12-13 (ab LuzLink `0.13.0`, Protokoll 5 · GTA VI `1.0.2.1` Build `1794606036` unter VODKA).
 
-Dieses Dokument ist die **verbindliche technische Leitplanke für alle Säulen-Agenten**. Der Overseer prüft alle Einbauten regelmäßig gegen diese Vorgaben und protokolliert Befunde sowie offene Korrekturaufträge in [overseer.md](overseer.md).
+Dieses Dokument ist die **verbindliche technische Leitplanke für alle Säulen-Agenten**. Der Overseer prüft alle Einbauten regelmäßig gegen diese Vorgaben und protokolliert Befunde sowie offene Korrekturaufträge in [öffentlicher Prüfstand](release-checks.md).
 
 ---
 
@@ -12,11 +12,11 @@ Dieses Dokument ist die **verbindliche technische Leitplanke für alle Säulen-A
 2. **Pflichtlektüre vor der ersten Codezeile:**
    - Diese Datei ([docs/richtlinien.md](richtlinien.md)) — insbesondere die **reservierte ID-Registry (§2)** und die **GTA-VI-Blacklist (§4)**.
    - [docs/research/native-quellen.md](research/native-quellen.md) — **verifizierte externe Native-/ABI-Audits (`VISE v0.5.0` 1.051 ABI-Patches & `re-deep`-Berichte, `ragetools` Structs/Enums, `NotHGM`/`shyncf`-Hashes sowie fertige Engine-RVAs aus dem lokalen VODKA-Runner-Quellcode)**.
-   - [docs/overseer.md](overseer.md) — offene Qualitätsmängel, Integrationshinweise und konkrete Korrekturaufträge prüfen.
+   - [öffentlicher Prüfstand](release-checks.md) — offene Qualitätsmängel, Integrationshinweise und konkrete Korrekturaufträge prüfen.
    - Den jeweiligen Säulen-Abschnitt in [docs/masterplan.md](masterplan.md) sowie bestehende Detail-/Research-Docs in `docs/` und `docs/research/`.
 3. **Datei-Zuständigkeiten in der Doku:**
    - Jeder Säulen-Agent pflegt seine eigene Subsystem-Doku `docs/<thema>.md` (und Engine-Funde in `docs/research/<thema>.md`) und trägt neue Spieltests in [docs/live-tests.md](live-tests.md) sowie seinen Abschnitt in [CHANGELOG.md](../CHANGELOG.md) ein.
-   - Der **Overseer** führt [docs/overseer.md](overseer.md), hält [docs/masterplan.md](masterplan.md), [docs/konzept.md](konzept.md) und das Testabend-Runbook in [docs/live-tests.md](live-tests.md) übergreifend synchron und prüft alle Änderungen.
+   - Der **Overseer** führt [öffentlicher Prüfstand](release-checks.md), hält [docs/masterplan.md](masterplan.md), [docs/konzept.md](konzept.md) und das Testabend-Runbook in [docs/live-tests.md](live-tests.md) übergreifend synchron und prüft alle Änderungen.
 
 ---
 

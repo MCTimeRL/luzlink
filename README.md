@@ -31,6 +31,6 @@ One of you drives. The other marks the next turn. Play Jason and Lucia on two PC
 - **No connection?** Try LAN first and check F4 → Diagnostics. Direct peers may see your IP. Keep codes, saves and raw logs private.
 - **Maintenance** · `Update-LuzLink.cmd` / `Uninstall-LuzLink.cmd` · [SHA-256](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
 
-[Build & SDK](DEVELOPMENT.md) · [Verbindung](docs/verbinden.md) · [Discord](docs/discord.md) · [Story](docs/story-coop.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+[Test results (DE)](docs/release-checks.md) · [Build & SDK](DEVELOPMENT.md) · [Verbindung](docs/verbinden.md) · [Discord](docs/discord.md) · [Story](docs/story-coop.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 Independent fan project. No affiliation with Rockstar Games or Take-Two.

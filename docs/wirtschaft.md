@@ -2,7 +2,7 @@
 
 > **Protokoll-Slot:** `Ev::Economy = 24` (zuverlässiger Kanal, [richtlinien.md](richtlinien.md) §2)  
 > **INI-Sektion:** `[economy]` (`settings\LuzLink.ini` & `manifests/LuzLink.luz.json`)  
-> **Engine-Grundlagen:** [research/wirtschaft.md](research/wirtschaft.md) (offline geprüft gegen `game_scarlett_master.exe` GTA VI `1.0.2.1`, Build `1794606036`)  
+> **Engine-Grundlagen:** [Wirtschaftstests](../tests/economy.inc) (offline geprüft gegen `game_scarlett_master.exe` GTA VI `1.0.2.1`, Build `1794606036`)  
 > **Live-Testport:** `27333` ([live-tests.md](live-tests.md#s71-s76-s77-wirtschaft-unterkünfte--inventar-port-27333))
 
 ---

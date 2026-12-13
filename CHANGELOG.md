@@ -383,7 +383,7 @@
 ## In Arbeit · S7.1, S7.6, S7.7 Wirtschaft, Unterkünfte & Inventar (2026-12-13)
 
 - **S7.1 Geld & Gast-Koop-Profil, S7.6 Unterkünfte, Garagen & Immobilien und S7.7 Inventar-Items**
-  ([Konzept](docs/wirtschaft.md) · [Engine-Befunde](docs/research/wirtschaft.md) · `core/include/luzlink/economy.h`,
+  ([Konzept](docs/wirtschaft.md) · [Wirtschaft](docs/wirtschaft.md) · `core/include/luzlink/economy.h`,
   `core/src/economy.cpp`, `plugin/economy.h`, `plugin/economy.cpp`, `plugin/ghost.h`, `plugin/ghost.cpp`,
   `plugin/view.h`, `plugin/main.cpp`, `plugin/card.h`, `plugin/card.cpp`, `manifests/LuzLink.luz.json`):
   - **Offline-Engine-Verifikation (`game_scarlett_master.exe` 1.0.2.1 + `[0x0AAD44E0]`-Spinlock-Prüfung):**

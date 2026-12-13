@@ -2,7 +2,7 @@
 
 Stand 2026-12-13, LuzLink 0.13.0 (Protokoll 5). Grundentscheidungen vom 2026-12-12 (mit dir), technischer Fahrplan in
 [masterplan.md](masterplan.md), verbindliche Entwicklungsregeln & Protokoll-Registry in [richtlinien.md](richtlinien.md),
-laufendes Qualitäts-Board in [overseer.md](overseer.md):
+laufendes Qualitäts-Board in [öffentlicher Prüfstand](release-checks.md):
 
 | Frage | Entscheidung |
 |---|---|
@@ -120,4 +120,4 @@ Wie bei LuzHook ([../../luzhook/docs/workflow.md](../../luzhook/docs/workflow.md
 [richtlinien.md](richtlinien.md): vorab reservierte Protokoll-IDs nutzen, isoliert in `build/<saeule>` bauen, die
 Offline-Tests grün (`tools\test.ps1`), erst offline + `fakepeer`, dann im Spiel unter VODKA, kein Release ohne
 Spieltest. Funde nach `docs\research\`, Fragen für den Testabend nach `docs\live-tests.md`, Prüfstatus in
-[overseer.md](overseer.md).
+[öffentlicher Prüfstand](release-checks.md).

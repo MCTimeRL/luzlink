@@ -1,7 +1,7 @@
 # LuzLink-Masterplan: der Koop für Jason und Lucia
 
 Stand 2026-12-13, LuzLink **`0.14.0`** (Protokoll 5 · **`S1`–`S13` zu 100 % gebaut!** · **`7.568` Offline-Checks grün** · **31 Automatik-Suiten (`test-*.py`) grün** · **`audit-natives.py`: 442 Hashes, 0 Fehler!** · **`dist\LuzLink-v0.14.0-win64.zip` fertig geschnürt!** · **Live im Spiel > 6h 35min ohne Crash / ohne `PROF`-Lag bestätigt!**).  
-Grundentscheidungen stehen in [konzept.md](konzept.md), verbindliche Agenten-Regeln & reservierte Protokoll-IDs in [richtlinien.md](richtlinien.md), laufende Crash-/Lag-Forensik & Korrekturvorgaben in [overseer.md](overseer.md), das Testabend-Runbook in [live-tests.md](live-tests.md), die Native-Vorprüfung in [research/natives-pruefung.md](research/natives-pruefung.md) und der tiefe Code-Teardown von Menyoo DX12 (`v4.1.4`) in [vergleich-menyoo.md](vergleich-menyoo.md).
+Grundentscheidungen stehen in [konzept.md](konzept.md), verbindliche Agenten-Regeln & reservierte Protokoll-IDs in [richtlinien.md](richtlinien.md), laufende Crash-/Lag-Forensik & Korrekturvorgaben in [öffentlicher Prüfstand](release-checks.md), das Testabend-Runbook in [live-tests.md](live-tests.md), die Native-Vorprüfung in [research/natives-pruefung.md](research/natives-pruefung.md) und der tiefe Code-Teardown von Menyoo DX12 (`v4.1.4`) in [vergleich-menyoo.md](vergleich-menyoo.md).
 
 **Aufbau dieses Dokuments (neu geordnet am `2026-12-13`):**
 - **§3 Aktiver Säulenplan:** enthält **ausschließlich offene (`○` / `?`), teilfertige / nachzubessernde (`◐*`, inkl. Härtung & Menyoo-Übernahmen) und geparkte (`⏸`) Punkte**.
@@ -243,6 +243,6 @@ Alles hier Gelistete ist **im Code vollständig implementiert** (`7.568` `corete
 | **Spielstand-Schaden bei Figuren-/Story-Tests** | Automatisches Start- & `before-luzlink-body`-Backup aktiv; Gast-Koop-Profil (`S7.1`) + harte Gast-Autosave-Sperre (`S12.1*`) vor `S8.1`. |
 
 **Verbindliche Arbeitsweise für alle Agenten:**
-1. Vor der ersten Zeile Code [richtlinien.md](richtlinien.md) und [overseer.md](overseer.md) lesen.
+1. Vor der ersten Zeile Code [richtlinien.md](richtlinien.md) und [öffentlicher Prüfstand](release-checks.md) lesen.
 2. Isoliert in `build/<aufgabe>` (für Phase 0: `build/hardening`) bauen und alle `coretest`- + `tools/test-*.py`-Suiten grün fahren.
 3. Niemals unkoordiniert ins laufende Spiel installieren — Installation & Reload laufen ausschließlich kontrolliert mit Rauchtest (`S12.9`).

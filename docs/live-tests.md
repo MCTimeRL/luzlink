@@ -8,7 +8,7 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.14.0`** (Protokoll 5: **alle Säulen `S1–S13` komplett gebaut** · **`7.568` Offline-Checks `0 failed`** · **31 Automatik-Suiten (`tools/test-*.py`) grün** · `audit-natives.py`: **`442` Hashes, `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.14.0-win64.zip` fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [overseer.md](overseer.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.14.0`** (Protokoll 5: **alle Säulen `S1–S13` komplett gebaut** · **`7.568` Offline-Checks `0 failed`** · **31 Automatik-Suiten (`tools/test-*.py`) grün** · `audit-natives.py`: **`442` Hashes, `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.14.0-win64.zip` fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Abnahme-Zähler (S12.9 Backlog-Übersicht, Stand 2026-12-13)
 
@@ -438,7 +438,7 @@ nach **Norden**: dort 50 m frei lassen. Eine Runde dauert 12 s.
 
 ### S7.1, S7.6, S7.7 Wirtschaft, Unterkünfte & Inventar (Port `27333`, [Konzept](wirtschaft.md))
 
-[Konzept](wirtschaft.md) · [Engine-Befunde](research/wirtschaft.md). Ein-PC-Prüfung auf Port `27333` mit
+[Konzept](wirtschaft.md) · [Wirtschaftstests](../tests/economy.inc). Ein-PC-Prüfung auf Port `27333` mit
 `fakepeer --listen --port 27333 --scenario economy --verbose` (sowie `--scenario property` und `--scenario inventory`).
 
 | # | Was tun | Worauf achten | Stand |
@@ -619,7 +619,7 @@ Automatisierte Prüfungen: `python -I tools\test-companion.py build/s124`, `pyth
 
 ## 2. Der Weg bis zum fertigen Koop
 
-**Der große Plan steht in [masterplan.md](masterplan.md)** (ergänzt durch [richtlinien.md](richtlinien.md) und [overseer.md](overseer.md)): zwölf Säulen und fünf Ausbaustufen. Der Code steht am Übergang von **Stufe 1** zu **Stufe 2 („Jeder kann alles, die Welt ist eine“)** — S3.1 (`0.13.0`) und S2.6 sind bereits fertig gebaut. Die Tabelle unten ist der ursprüngliche Kurz-Fahrplan.
+**Der große Plan steht in [masterplan.md](masterplan.md)** (ergänzt durch [richtlinien.md](richtlinien.md) und [öffentlicher Prüfstand](release-checks.md)): zwölf Säulen und fünf Ausbaustufen. Der Code steht am Übergang von **Stufe 1** zu **Stufe 2 („Jeder kann alles, die Welt ist eine“)** — S3.1 (`0.13.0`) und S2.6 sind bereits fertig gebaut. Die Tabelle unten ist der ursprüngliche Kurz-Fahrplan.
 
 | Phase | Was gebaut wird | Was du testest | Fertig, wenn |
 |---|---|---|---|

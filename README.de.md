@@ -31,6 +31,6 @@ Einer fährt, der andere markiert die nächste Abzweigung. Spielt Jason und Luci
 - **Keine Verbindung?** LAN testen und F4 → Diagnose prüfen. Direkte Mitspieler können deine IP sehen. Codes, Spielstände und Rohlogs privat halten.
 - **Wartung** · `Update-LuzLink.cmd` / `Uninstall-LuzLink.cmd` · [SHA-256](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
 
-[Build & SDK](DEVELOPMENT.md) · [Verbindung](docs/verbinden.md) · [Discord](docs/discord.md) · [Story](docs/story-coop.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+[Prüfstand](docs/release-checks.md) · [Build & SDK](DEVELOPMENT.md) · [Verbindung](docs/verbinden.md) · [Discord](docs/discord.md) · [Story](docs/story-coop.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 Unabhängiges Fanprojekt ohne Verbindung zu Rockstar Games oder Take-Two.
