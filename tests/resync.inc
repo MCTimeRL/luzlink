@@ -1,10 +1,10 @@
 #include "luzlink/resync.h"
 
 static void testResync() {
-    // 1. Unified version 0.16.0 (0x001000).
+    // 1. Unified version 0.16.1 (0x001001).
     const uint32_t linkVer = kLinkVersion;
-    CHECK(linkVer == 0x001000u);
-    CHECK(versionText(linkVer) == "0.16.0");
+    CHECK(linkVer == 0x001001u);
+    CHECK(versionText(linkVer) == "0.16.1");
 
     // 2. Ev::Resync (26) wire codec round-trip + junk/truncation fuzzing.
     {

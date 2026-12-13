@@ -6,6 +6,17 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.16.1 · Flimmerfreie `S14`-Fokus-Prompts, `S15`-Fäuste-Filter & `fakepeer`-Echo-Fix
+
+**Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.1)
+
+- 🎯 **Flimmerfreie native `TALK`/`TAUNT`-Prompts (`S14`)**: entfernt tickweises `DISABLE_CONTROL_ACTION`, pinnt `1.0.2.1`-GXT-Hashes (`0xE1F742F4` / `0x5BFB936A`), setzt Standard-Mode/Priorität/Sichtbarkeit und kappt Vanille-Sprachausgabe sauber für `600 ms`
+- 📱 **Handy-Inventar- & Log-Fix (`S15`)**: filtert `0x5595784F` (`_GET_DEFAULT_UNARMED_WEAPON_HASH`) zuverlässig aus den tauschbaren Waffen und ergänzt `LuzLink S15: phone active=...`-Diagnosezeilen
+- 🧪 **`fakepeer`-Echo-Sturm-Fix**: überspringt Loopback-Echo in allen geskripteten Zwei-Prozess-Szenarien (`damage`, `melee`, `downed`, `reload`, `chat`, `interaction`, `mapui`, `phonetrade`) für saubere `3/3`-Stabilität in `test-damage.py`
+- Kompatibel zu `0.16.0`, aktualisierte **F4 → Verbindung → Versionshinweise (`0.16.1`)**
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.16.0 · In-Game-Handy-App, `BuckMe Koop` & Cross-Save-Handelsbrücke
 
 **Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)

@@ -1751,7 +1751,7 @@ int main(int argc, char** argv) {
             if (!file.empty() || stand || pausedNow || syntheticMotion || entityDemo || scenario == "traffic_split" ||
                 scenario == "far" || scenario == "far_cycle" || scenario == "passenger" || scenario == "veh_damage" ||
                 scenario == "veh_types" || scenario == "personal" || scenario == "carjack" || scenario == "robbery" ||
-                scenario == "economy" || scenario == "property" || scenario == "inventory" || scenario == "mission" || scenario == "shops" || scenario == "storycoop" || scenario == "presence" || scenario == "speech" || scenario == "dialogue" || scenario == "story_save" || companionMode || companionDriver || resyncScenario ||
+                scenario == "economy" || scenario == "property" || scenario == "inventory" || scenario == "mission" || scenario == "shops" || scenario == "storycoop" || scenario == "presence" || scenario == "speech" || scenario == "dialogue" || scenario == "story_save" || scenario == "damage" || scenario == "melee" || scenario == "downed" || scenario == "reload" || scenario == "chat" || scenario == "interaction" || scenario == "mapui" || scenario == "phonetrade" || companionMode || companionDriver || resyncScenario ||
                 msg.empty())
                 continue;
             // Echo: the same state, moved beside you, stamped with our clock.

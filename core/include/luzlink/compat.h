@@ -10,7 +10,7 @@
 namespace luzlink {
 
 // LuzLink's own version, major << 16 | minor << 8 | patch, as LuzHook writes its own.
-constexpr uint32_t kLinkVersion = 0x001000;  // 0.16.0: S15 In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge
+constexpr uint32_t kLinkVersion = 0x001001;  // 0.16.1: S14 zero-flicker TALK/TAUNT prompts + S15 unarmed 0x5595784F fix & phone log
 
 std::string versionText(uint32_t v);  // "0.7.0"; "?" for 0
 

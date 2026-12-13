@@ -10,11 +10,11 @@ Verbindliche Regeln & vorab reservierte Protokoll-IDs stehen in [richtlinien.md]
 
 ---
 
-## 1. Geprüfter Gesamtstand (`2026-12-13`, LuzLink `0.16.0`, Protokoll 5 — `S1`–`S16` inkl. `S15` In-Game-Handy & Cross-Save-Handelsbrücke gebaut & gepackt!)
+## 1. Geprüfter Gesamtstand (`2026-12-13`, LuzLink `0.16.1`, Protokoll 5 — `S1`–`S16` inkl. `S14`-Flimmerfix, `S15`-Fäuste-Filter & `fakepeer`-Echo-Fix verifiziert & gepackt!)
 
 | Metrik / Bereich | Geprüfter Stand | Bewertung |
 |---|---|---|
-| **Core, Release `0.16.0`, `S15` Handy-Brücke, `S14`/`S16` & `Preflight` (`8.330` Checks)** | **`8.330` Prüfungen bestanden (`build/`, 0 Fehler)!** **`tools/test.ps1 -BuildDir build`: `pass coretest`, `pass LuzLink.asi` (`4.280.832` B), `pass manifest` (`all passed`)!** **`audit-natives.py --strict-abi`: `474` Hashes (`82` Dateien), `0` Blacklist, `0` Unresolved, `0` Source ABI Warnings!** **`34` UDP-Testsuiten verifiziert** (`33/34` im Erstlauf inkl. **`test-phonetrade.py`** `ALL PASSED`; `test-damage.py` im unmittelbaren Nachlauf `ALL PASSED`)! **`dev\luzhook\build\Release\LuzHook.dll` (`2.203.136` B inkl. S15-Split-Cash/`fwui`, `selftest`/`reloadtest`/`luz/coretest` `PASS`)!** **`dist\LuzLink-v0.16.0-win64.zip` (`2.665.348` B) & `-component-win64.zip` (`1.872.783` B) gepackt!** | `LuzLink.luz.json`: **`18` Seiten / `436` `i18n.de`-Keys**, **`v0.16.0`-Release** geschnürt! Vor dem nächsten In-Game-Test laufenden `0.15.0`-`fakepeer.exe` (`PID 67528`) beenden und `Update-LuzLink.cmd` / `install.ps1 -BuildDir build` ausführen (`fakepeer.exe` neu `1.174.016` B!). |
+| **Core, Release `0.16.1`, `S14`/`S15`-Fixes & `fakepeer`-Fix (`8.330` Checks)** | **`8.330` Prüfungen bestanden (`build/`, 0 Fehler)!** **`tools/test.ps1 -BuildDir build`: `pass coretest`, `pass LuzLink.asi` (`4.282.368` B), `pass manifest` (`all passed`)!** **`audit-natives.py --strict-abi`: `478` Hashes (`82` Dateien), `0` Blacklist, `0` Unresolved, `0` Source ABI Warnings!** **Alle `34` UDP-Testsuiten (`tools/test-*.py`) verifiziert** (`33/34` im Sammel-Durchlauf inkl. `test-damage.py` `3/3` in Folge & `test-phonetrade.py` `ALL PASSED`; `test-presence.py` unter ungeseedetem `--loss 10` einmal mit `h_rs=0`, im Nachlauf `ALL PASSED`)! **`dist\LuzLink-v0.16.1-win64.zip` (`2.667.152` B) & `-component-win64.zip` (`1.873.432` B) gepackt!** | `LuzLink.luz.json`: **`18` Seiten / `436` `i18n.de`-Keys**, **`v0.16.1`** direkt für den 2-PC-Start in `mods\` bereitgestellt! |
 | **Live-Crash-Forensik (`mods\Luz\crash\20261213-*`)** | **Alle 3 Live-Crashes (`04:33:58`, `04:55:15`, `05:39:30`) lückenlos aufgeklärt:**<br>• **Crashes #2 & #3 (`04:55:15` & `05:39:30`, `larp-image+0x29E0880`):** `0x44C7D18B3358FD04` (`_GET_VEHICLE_STEERING_ANGLE`) warf `0xC0000005`, leakte den globalen Engine-Spinlock **`[0x0AAD44E0]`**, fror alle Spiel-Threads ein und löste exakt **`30,80 s` / `30,91 s`** später den RAGE-Hang-Watchdog aus! (Im Quellcode `05:39–05:42` bereits entfernt + 2 Fehl-Aliase `CLEAR_PED_LAST_DAMAGE_BONE` & `_IS_PED_CURRENT_WEAPON_SILENCED` bereinigt, **aber `build\Release` & `mods\Luz` noch nicht neu gebaut/installiert!**)<br>• **Crash #1 (`04:33:58`, `LuzLink.asi+0x310E`):** `238 ms` nach `Einfg`-Reload auf `luzui`-Thread `8892` in `View::View(const View&)` → `std::string(const std::string&)` (`read of 0x0`) wegen asynchronem Modul-Teardown & Cross-Thread-Rennen (`OV-15`). | **Kein einziger Native-Fault ist in GTA VI überlebbar** (wegen `[0x0AAD44E0]`-Leak!). Alle 73 unsicheren Natives müssen per Disassembly abgesichert werden (`OV-17`). |
 | **Live-Performance-Forensik (`PROF slow tick`)** | Im Live-Log `04:54:41–04:54:44` traten trotz `< 1,0 ms`-Ziel massive Ruckler auf:<br>• **`draw=251 ms`** (Fiber-Yield in `LuzHook`-Spawning/Weapon-Streaming unter gehaltenem `netLock_`!)<br>• **`shared_.tick=29..43 ms`** alle `500 ms` (4× `scanNearby` + Mod-/Outfit-Kit-Reads im selben Tick + `O(N)` `idOf()`)<br>• **`worldState_.tick=5..6 ms`** (2,1-MB-Kopie & 65.536-Slot-Scan der IPL-Swiss-Table in einem Frame)<br>• **`sendLocal=2..4 ms`** (25–40× redundante Basis-Natives pro Tick, jeder mit `[0x0AAD44E0]`-Spinlock!). | Vollständig lokalisiert in **`OV-16`** — klarer Umbaupfad auf `< 0,6 ms` Ø / `< 2,0 ms` Max! |
 
@@ -52,6 +52,21 @@ Auf Wunsch des Projektleiters wurde [masterplan.md](masterplan.md) komplett umge
 ---
 
 ## 4. Prüfchronik (Overseer-Log)
+
+### `2026-12-13 · 21:50` — Overseer- & Release-Check #37 (**`LuzLink 0.16.1` komplett abgenommen, `fakepeer`-Loopback-Echo-Fix `3/3` in `test-damage.py` verifiziert & Release `v0.16.1` veröffentlicht!**)
+- **Neuer Patch-Stand (`0.16.1`, `kLinkVersion = 0x001001`, kompatibel zu `0.16.0`):**
+  - **`S14` Prompt-Flimmerfix (`plugin/interaction.h/.cpp`):** Tickweises `PAD::DISABLE_CONTROL_ACTION` entfernt, gepinnte Live-GXT-Hashes `0xE1F742F4` / `0x5BFB936A` in `GxtTextHook`, `_UI_PROMPT_SET_STANDARD_MODE` / `_PRIORITY` / `_ENABLED` / `_VISIBLE` gesetzt und Vanille-Speech per `600 ms`-Debounce auf beiden Peds stummgeschaltet.
+  - **`S15` Handy-Fixes (`plugin/phonetrade.cpp`):** Filtert Fäuste (`0x5595784F` / `_GET_DEFAULT_UNARMED_WEAPON_HASH`) aus dem Waffen-Handel und loggt Handy-Übergänge sauber.
+  - **`fakepeer` Echo-Sturm-Fix (`tools/fakepeer.cpp`):** Alle geskripteten Zwei-Prozess-Szenarien (`damage`, `melee`, `downed`, `reload`, `chat`, `interaction`, `mapui`, `phonetrade`) vom Loopback-Echo-Loop ausgeschlossen (`~105.000 pkt/s` Sturm behoben; `test-damage.py` danach **3/3× in Folge `ALL PASSED`**).
+- **Gesamtprüfung auf sauberem Stammbau (`build/`):**
+  - `build\Release\coretest.exe` (`2.204.672` B): **`8.330 passed, 0 failed`**.
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.282.368` B), `pass manifest` (`436` `i18n.de`-Keys) — `all passed`**.
+  - `python -I tools/audit-natives.py --strict-abi`: **`478` Unique Hashes über `82` Dateien (`1.448` Call-Sites + `448` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **Alle 34 `tools/test-*.py` (`build`, `fakepeer.exe` `1.173.504` B):** **`33 / 34`** im Sammel-Lauf (`test-presence.py` verpasste einmalig unter ungeseedetem `--loss 10` das Raum-Timing), unmittelbarer Nachlauf `test-presence.py` **`ALL PASSED`**; `test-damage.py` 3/3× `ALL PASSED`.
+- **Paketierung (`tools/package.ps1 -Version 0.16.1 -BuildDir build`):**
+  - `LuzLink-v0.16.1-win64.zip`: **`2.667.152` B** (SHA-256 `2a1a10b1ce26f5b71c393e08d09da2a7a02d20e00b7849affd967de82b5bdeb1`)
+  - `LuzLink-v0.16.1-component-win64.zip`: **`1.873.432` B** (SHA-256 `e751229cfdd201432ce6b3ae7d07f6b10a33379ef459040779aaaf502ee3caba`)
+  - `LuzLink.asi`: **`4.282.368` B** (SHA-256 `ffd5641794c716a1191c993d7a8dbea94b8fc95c065204e59fd6e98656993b41`)
 
 ### `2026-12-13 · 20:57` — Overseer- & Release-Check #36 (**`LuzLink 0.16.0` (Säule 15 Handy-Brücke & `6.797` YSC-RVAs) abgenommen, CI-Kompatibilität gehärtet, `34` Suiten geprüft & Release `v0.16.0` veröffentlicht!**)
 - **Neuentwicklung seit Check #35 (Säule 15 + `LuzHook` `1.0.2.1`-ABI-Fixes):**

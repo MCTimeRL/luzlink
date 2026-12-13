@@ -22,6 +22,7 @@ constexpr uintptr_t kRvaUiBindingRoots = 0x09E24948ull;
 constexpr uint32_t kAddReasonDefault = 0xE4DF46D5u;
 constexpr uint32_t kWeaponUnarmedHash = 0xA2719263u;
 constexpr uint32_t kWeaponUnarmedHashAlt = 0xF32D58C4u;
+constexpr uint32_t kWeaponUnarmedHashVi = 0x5595784Fu;  // GTA VI 1.0.2.1 _GET_DEFAULT_UNARMED_WEAPON_HASH
 
 constexpr uint64_t kNatInvIdFromPed = 0x5C09919CEC2DCB5Dull;
 constexpr uint64_t kNatInvIsValid = 0x966C9177B27F5C85ull;
@@ -174,7 +175,10 @@ bool guidNonZero(const uint8_t guid[16]) {
 
 bool guidEqual(const uint8_t a[16], const uint8_t b[16]) { return std::memcmp(a, b, 16) == 0; }
 
-bool isUnarmedHash(uint32_t h) { return h == 0 || h == kWeaponUnarmedHash || h == kWeaponUnarmedHashAlt; }
+bool isUnarmedHash(uint32_t h, uint32_t dynamicUnarmed = 0) {
+    return h == 0 || h == kWeaponUnarmedHash || h == kWeaponUnarmedHashAlt || h == kWeaponUnarmedHashVi ||
+           (dynamicUnarmed != 0 && h == dynamicUnarmed);
+}
 
 void readWeaponAttachments(int invId, const uint8_t guid[16], std::vector<uint32_t>& outAttachments) {
     outAttachments.clear();
@@ -1055,10 +1059,23 @@ void PhoneTradeController::pollPhoneState(Entity me, uint32_t now) {
     const bool uiBuckMe = checkUiBindingRoot(kUiPaymentAppHash);
     const bool uiPhoneBase = checkUiBindingRoot(kUiCellphoneBaseHash);
 
+    const bool prevActive = phoneActive_;
+    const bool prevHome = homeScreenActive_;
+    const bool prevBuckMe = buckMeActive_;
     phoneState_ = state;
     homeScreenActive_ = uiHome;
     buckMeActive_ = uiBuckMe;
     phoneActive_ = taskActive || mobActive || uiHome || uiBuckMe || uiPhoneBase || (state > 0);
+    if (phoneActive_ != prevActive || homeScreenActive_ != prevHome || buckMeActive_ != prevBuckMe) {
+        char buf[192];
+        std::snprintf(buf, sizeof(buf),
+                      "LuzLink S15: phone active=%d (task=%d mob=%d state=%d home=%d buckMe=%d base=%d) bank=%lld(%d) pocket=%lld(%d) lm=%d",
+                      phoneActive_ ? 1 : 0, taskActive ? 1 : 0, mobActive ? 1 : 0, state,
+                      homeScreenActive_ ? 1 : 0, buckMeActive_ ? 1 : 0, uiPhoneBase ? 1 : 0,
+                      static_cast<long long>(bankCash_), hasBank_ ? 1 : 0,
+                      static_cast<long long>(pocketCash_), hasPocket_ ? 1 : 0, luzMenuAvail_ ? 1 : 0);
+        logLine(buf);
+    }
 
     // Calibrated GTA VI right-bottom smartphone viewport coordinates (normalized 0..1).
     hasScreenRect_ = phoneActive_;
@@ -1103,6 +1120,7 @@ void PhoneTradeController::refreshLocalInventory(Entity me, uint32_t now, bool f
     if (!nativeExists(kNatWeapTypeOfGuid)) return;
 
     const int invId = nativeExists(kNatInvIdFromPed) ? INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(me) : -1;
+    const uint32_t dynUnarmed = static_cast<uint32_t>(WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me));
     alignas(16) uint8_t curGuid[16] = {};
     const bool haveCur = nativeExists(kNatWeapCurrentGuid) &&
                          WEAPON::_GET_CURRENT_PED_WEAPON_GUID(me, reinterpret_cast<Any>(curGuid)) != FALSE &&
@@ -1120,7 +1138,7 @@ void PhoneTradeController::refreshLocalInventory(Entity me, uint32_t now, bool f
         std::memcpy(gCopy, guid, 16);
         const uint32_t wHash = static_cast<uint32_t>(
             WEAPON::_GET_WEAPONTYPE_OF_PED_WEAPON_GUID(me, reinterpret_cast<Any>(gCopy)));
-        if (isUnarmedHash(wHash)) return;
+        if (isUnarmedHash(wHash, dynUnarmed)) return;
 
         std::array<uint8_t, 16> arr{};
         std::memcpy(arr.data(), guid, 16);

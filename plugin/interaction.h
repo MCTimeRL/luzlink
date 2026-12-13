@@ -81,6 +81,7 @@ private:
     // Tracked vanilla TALK/TAUNT suppression state so we always restore cleanly on focus loss / leave / Einfg.
     bool tauntHidden_ = false;
     bool vanillaSuppressedActive_ = false;
+    uint32_t silenceVanillaSpeechUntilMs_ = 0;
     Entity tauntPed_{};
     std::vector<uint32_t> pedSuppressedHashes_;
     std::vector<uint32_t> globalSuppressedHashes_;

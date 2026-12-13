@@ -1,5 +1,22 @@
 # Changelog
 
+## LuzLink 0.16.1 · Flimmerfreie `TALK`/`TAUNT`-Prompts (`S14`), `S15`-Fäuste-Filter & `fakepeer`-Echo-Sturm-Fix (Protokoll 5, 2026-12-13)
+
+- **`S14` Flimmerfreie native `TALK`/`TAUNT`-Fokus-Prompts ([`plugin/interaction.h`](plugin/interaction.h), [`plugin/interaction.cpp`](plugin/interaction.cpp)):**
+  - Tickweises `PAD::DISABLE_CONTROL_ACTION(0, kHashLockonPos/Neg, TRUE)` entfernt, da GTA VI die nativen Prompt-Zeilen sonst jeden Tick versteckt und zwischen `~25 Hz`-Skript-Ticks flimmern ließ.
+  - Gepinnte Live-GXT-Hashes **`0xE1F742F4`** (*„Talk“*) & **`0x5BFB936A`** (*„Taunt“*) in `GxtTextHook` (`O(1)`-Ersetzung plus String-Matching-Fallback), explizites `_UI_PROMPT_SET_STANDARD_MODE` / `_UI_PROMPT_SET_PRIORITY(2)` / `_UI_PROMPT_SET_ENABLED` / `_UI_PROMPT_SET_VISIBLE` sowie `600 ms`-Debounce-Fenster für `STOP_CURRENT_PLAYING_AMBIENT_SPEECH` auf Spieler & Partner-Ped.
+- **`S15` Handy-Brücke Live-Fixes ([`plugin/phonetrade.cpp`](plugin/phonetrade.cpp)):**
+  - Filtert GTA VI `1.0.2.1` „Unarmed/Fäuste“ (**`0x5595784F`** plus dynamisches `_GET_DEFAULT_UNARMED_WEAPON_HASH`) zuverlässig aus dem übertragbaren Waffen-Inventar heraus und ergänzt Übergangslogs (`LuzLink S15: phone active=...`) in `LuzHook.log`.
+- **Test-Infrastruktur ([`tools/fakepeer.cpp`](tools/fakepeer.cpp)):**
+  - Loopback-Echo-Bypass um alle geskripteten Zwei-Prozess-Szenarien (`damage`, `melee`, `downed`, `reload`, `chat`, `interaction`, `mapui`, `phonetrade`) erweitert — verhindert `~105.000`-Paket/s-Echo-Stürme (`test-damage.py` nun **3/3× in Folge `ALL PASSED`**).
+- **Version, F4-Menü & Verifikation (`0.16.1`, `kLinkVersion = 0x001001`, abwärtskompatibel zu `0.16.0`):**
+  - Version & F4-`K::ReleaseNotes` auf **`0.16.1`** aktualisiert (`compat.h`, `plugin/main.cpp`, `plugin/card.cpp`, `manifests/LuzLink.luz.json`, `tests/resync.inc`, `tests/preflight.inc`, `tools/package.ps1`, `tools/dist/*.cmd`, `tools/release.py`, [`.github/release-notes/v0.16.1.md`](.github/release-notes/v0.16.1.md)).
+  - `build\Release\coretest.exe`: **`8.330 passed, 0 failed`** (`2.204.672` B).
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.282.368` B), `pass manifest` (`18` Seiten, `436` `i18n.de`-Keys) — `all passed`**.
+  - `tools/audit-natives.py --strict-abi`: **`478` Unique Hashes über `82` Dateien (`1.448` Call-Sites + `448` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **Alle 34 `tools/test-*.py` (`build`, `fakepeer.exe` `1.173.504` B):** **`33 / 34`** im Sammel-Durchlauf (inkl. `test-damage.py`, `test-interaction.py`, `test-phonetrade.py`; einmaliges ungeseedetes `--loss 10`-Rennen in `test-presence.py`), **`test-presence.py` im unmittelbaren Nachlauf `ALL PASSED`**, plus **`3 / 3`** in-Folge-Passes in `test-damage.py`.
+  - **Pakete (`dist/`, inkl. gebündelter `LuzHook.dll` `2.203.136` B):** `LuzLink-v0.16.1-win64.zip` (SHA-256 in `SHA256SUMS.txt` auf Release `v0.16.1`), `LuzLink-v0.16.1-component-win64.zip` & `LuzLink.asi` (`4.282.368` B).
+
 ## LuzLink 0.16.0 · S15 In-Game-Handy-App, `BuckMe Koop`, Cross-Save-Handelsbrücke & 1.0.2.1-ABI-Fixes (Protokoll 5, 2026-12-13)
 
 - **Version & Release-Doku im Spiel & Repo (`0.16.0`, `kLinkVersion = 0x001000`):**

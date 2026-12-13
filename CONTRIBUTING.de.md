@@ -32,7 +32,7 @@ Deutsch und Englisch sind überall willkommen.
 
 ## 🧪 Testen
 
-Hier wird Hilfe am dringendsten gebraucht. Die [Test-Übersicht](docs/ingame-tests.md) listet **265+ klassische Testfälle** sowie Handy-Handel (**PT15**), Fokusmenü (**IN14**), Karten-UI (**UI16**), Vorab-Checkliste (**PF01**) und die wichtigen Nachtests (**FIX24–27**) aus `0.16.0`.
+Hier wird Hilfe am dringendsten gebraucht. Die [Test-Übersicht](docs/ingame-tests.md) listet **265+ klassische Testfälle** sowie Handy-Handel (**PT15**), flimmerfreies Fokusmenü (**IN14**), Karten-UI (**UI16**), Vorab-Checkliste (**PF01**) und die wichtigen Nachtests (**FIX24–27**) aus `0.16.1`.
 
 1. **Fall auswählen** und in den [vorhandenen Berichten](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+Playtest) nachsehen. Ein zweiter unabhängiger Versuch ist trotzdem willkommen.
 2. **Aufbau notieren**: LuzLink-Version auf beiden PCs, Spiel-Build, LAN oder Internet, ein PC oder zwei.

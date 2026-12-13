@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.16.0";
+constexpr wchar_t kVersion[] = L"0.16.1";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -762,9 +762,9 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.16.0)", L"Versionshinweise (0.16.0)"),
-            tr(L"Highlights of LuzLink 0.16.0 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.16.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        add(K::ReleaseNotes, tr(L"Release notes (0.16.1)", L"Versionshinweise (0.16.1)"),
+            tr(L"Highlights of LuzLink 0.16.1 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.16.1 — Enter kopiert den Link zur GitHub-Release-Seite."));
     } else if (tab_ == 2) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
@@ -2590,8 +2590,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.16.0")) {
-            say(tr(L"Copied release URL for v0.16.0", L"Release-Link zu v0.16.0 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.16.1")) {
+            say(tr(L"Copied release URL for v0.16.1", L"Release-Link zu v0.16.1 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -4232,19 +4232,19 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.16.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.16.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.16.1  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.16.1  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• S15 Phone & Trade Bridge (NEW): in-phone LuzLink + LuzMenu tiles, native BuckMe Co-op banner, cross-save bank/cash/weapon+12-attachment/ammo escrow, CRC32 crash-recovery ledger & 2 1.0.2.1 ABI fixes (6,797 YSC RVAs).\n"
-                L"• S14 Focus Menu & HUD: aim at partner (RMB/LT) for swap, greet, cash/medkit, revive & 1-line car pill; native GXT hook + zero-lag GPU nametags.\n"
-                L"• S16 Map & Waypoints: separate waypoints, passenger minimap adoption pill, clickable partner/waypoint dots, buddy map blip & HUD baseline fix.\n"
-                L"• Pre-flight, Perf & Fixes (OV-24..27): save checklist & safe 2-stage unlock, 256-entity/96-ambient scanner, boarding, blip & revive timeout guards.\n"
-                L"• Verified offline: 8,330 checks, 34 UDP suites, 474 native hashes (0 faults). Live 2-PC & PT15 tests in docs/live-tests.md.",
-                L"• S15 Handy- & Handelsbrücke (NEU): LuzLink- & LuzMenu-Kacheln im Handy, violettes BuckMe-Koop-Banner, Cross-Save-Konto-/Bar-/Waffen+12-Aufsatz-/Munitions-Escrow, CRC32-Ledger & 2 ABI-Fixes (6.797 YSC-RVAs).\n"
-                L"• S14 Fokus-Menü & HUD: Partner anvisieren (RMB/LT) für Tausch, Gruß, Geld/Medkit, Revive & 1-Zeilen-Auto-Pille; nativer GXT-Hook + Null-Lag-Kopfschild.\n"
-                L"• S16 Karte & Wegpunkte: getrennte Wegpunkte, Beifahrer-Navi-Pille, klickbarer Partner-/Ziel-Dot, Buddy-Blip & HUD-Baseline-Fix.\n"
+                L"• 0.16.1 Fixes: rock-solid native TALK/TAUNT focus prompts (pinned GXT hashes 0xE1F742F4/0x5BFB936A, standard mode & speech-silence window — 0 flicker!) + S15 unarmed 0x5595784F filter & phone state log.\n"
+                L"• S15 Phone & Trade Bridge: in-phone LuzLink + LuzMenu tiles, native BuckMe Co-op banner, cross-save bank/cash/weapon+12-attachment/ammo escrow, CRC32 ledger & 2 1.0.2.1 ABI fixes (6,797 YSC RVAs).\n"
+                L"• S14 Focus Menu & S16 Map UI: aim at partner (RMB/LT) for swap/greet/cash/medkit/revive, zero-lag GPU nametags, separate dual waypoints, passenger nav pill & clickable map dots.\n"
+                L"• Pre-flight, Perf & Fixes (OV-24..27): save checklist & safe unlock, 256-entity/96-ambient scanner, boarding, blip & revive timeout guards.\n"
+                L"• Verified offline: 8,330 checks, 34 UDP suites, 478 native hashes (0 ABI warnings). Live tests in docs/live-tests.md.",
+                L"• 0.16.1 Fixes: flimmerfreie native TALK/TAUNT-Fokus-Prompts (gepinnte GXT-Hashes 0xE1F742F4/0x5BFB936A, Standard-Mode & Speech-Silence-Fenster) + S15 Fäuste-Filter (0x5595784F) & Handy-Statuslog.\n"
+                L"• S15 Handy- & Handelsbrücke: LuzLink- & LuzMenu-Kacheln im Handy, violettes BuckMe-Koop-Banner, Cross-Save-Konto-/Bar-/Waffen+12-Aufsatz-/Munitions-Escrow, CRC32-Ledger & 2 ABI-Fixes (6.797 YSC-RVAs).\n"
+                L"• S14 Fokus-Menü & S16 Karten-UI: Partner anvisieren (RMB/LT), Null-Lag-Kopfschild, getrennte Dual-Wegpunkte, Beifahrer-Navi-Pille & klickbare Karten-Punkte.\n"
                 L"• Vorab-Checkliste, Perf & Fixes (OV-24..27): Speicherhinweis/Unlock, 256-Entity-Scanner, Einstiegs-, Blip- & Revive-Schutz.\n"
-                L"• Offline geprüft: 8.330 Checks, 34 UDP-Suiten, 474 Natives (0 Fehler). Live- & PT15-Tests in docs/live-tests.md.");
+                L"• Offline geprüft: 8.330 Checks, 34 UDP-Suiten, 478 Natives (0 ABI-Warnungen). Live-Tests in docs/live-tests.md.");
             break;
         case K::Join:
         case K::Last:

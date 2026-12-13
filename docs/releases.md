@@ -6,6 +6,17 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.16.1 · Zero-flicker S14 focus prompts, S15 unarmed filter & fakepeer echo fix
+
+**Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.1)
+
+- 🎯 **Solid native `TALK`/`TAUNT` S14 prompts**: removes tick-level `DISABLE_CONTROL_ACTION` flicker, pins `1.0.2.1` GXT hashes (`0xE1F742F4` / `0x5BFB936A`), sets standard-mode/priority/visibility prompt flags, and mutes vanilla ambient speech cleanly for `600 ms`
+- 📱 **Phone inventory & logging fix (`S15`)**: filters `0x5595784F` (`_GET_DEFAULT_UNARMED_WEAPON_HASH`) so Fists never appear in transferable weapons and adds `LuzLink S15: phone active=...` diagnostics
+- 🧪 **`fakepeer` echo-storm fix**: skips loopback mirroring in all two-process scripted scenarios (`damage`, `melee`, `downed`, `reload`, `chat`, `interaction`, `mapui`, `phonetrade`), giving clean `3/3` consecutive `test-damage.py` passes
+- Wire-compatible with `0.16.0`, updated **F4 → Connection → Release notes (`0.16.1`)**
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.16.0 · In-game phone app, BuckMe Co-op & cross-save trade bridge
 
 **Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)

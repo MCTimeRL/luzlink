@@ -31,6 +31,10 @@ constexpr uint64_t kHashPromptSetControl = 0x6B5F7DA74ACAD48Bull;
 constexpr uint64_t kHashPromptSetText = 0x62CFE87AB90C8339ull;
 constexpr uint64_t kHashPromptSetVolume = 0x998BDC41B2EF8BF9ull;
 constexpr uint64_t kHashPromptSetHold = 0x8790E747CED66069ull;
+constexpr uint64_t kHashPromptSetStandard = 0x66888BE43399A986ull;
+constexpr uint64_t kHashPromptSetEnabled = 0xC59CF2DE75F04B2Full;
+constexpr uint64_t kHashPromptSetVisible = 0x021F8A118EDEA533ull;
+constexpr uint64_t kHashPromptSetPriority = 0x2F2E9D7635DB0AD7ull;
 constexpr uint64_t kHashPromptEnd = 0x5DD527460855D969ull;
 constexpr uint64_t kHashPromptDelete = 0xB2EC30A6FF121772ull;
 constexpr uint64_t kHashPromptJustPressed = 0xE2C0533AD878339Eull;
@@ -38,7 +42,6 @@ constexpr uint64_t kHashPromptHoldDone = 0xBF10F9E81F09A0F9ull;
 constexpr uint64_t kHashDoesTextLabelExist = 0x8BA6C1B45C849525ull;
 constexpr uint64_t kHashIsControlJustPressed = 0xE224B6D0A7FBE8EFull;
 constexpr uint64_t kHashIsControlPressed = 0x6A8DA5B50C5DE432ull;
-constexpr uint64_t kHashDisableControlAction = 0xF863094301664992ull;
 constexpr uint64_t kHashDebounceControl = 0xDD8467BEF78551EAull;
 constexpr uint64_t kHashStopAmbientSpeech = 0x90F124F047413F35ull;
 
@@ -51,6 +54,9 @@ constexpr uint32_t kHashLockonPos = 0xF63A17F9u;  // INPUT_INTERACT_LOCKON_POS (
 constexpr uint32_t kHashLockonRob = 0x9FA5AD07u;  // INPUT_INTERACT_LOCKON_ROB
 constexpr uint32_t kHashLockonY = 0x09A92B8Bu;    // INPUT_INTERACT_LOCKON_Y (extra slot 3)
 constexpr uint32_t kHashLockonA = 0xD10A3A36u;    // INPUT_INTERACT_LOCKON_A (extra slot 4)
+// Live-verified GTA VI 1.0.2.1 GXT hashes for the native TALK & TAUNT prompt labels (LuzHook.log 2026-12-13).
+constexpr uint32_t kGxtHashTalk = 0xE1F742F4u;   // "Talk"
+constexpr uint32_t kGxtHashTaunt = 0x5BFB936Au;  // "Taunt"
 // Standard GTA/RAGE control input hashes for verified _UI_PROMPT_SET_CONTROL_ACTION slots.
 constexpr uint32_t kInputContextHash = 0xE8342FF2u;  // INPUT_CONTEXT
 constexpr uint32_t kInputReloadHash = 0xE30CD707u;   // INPUT_RELOAD
@@ -166,8 +172,15 @@ int registerNativePromptSeh(uint32_t ctrlHash, int gxtHash, Entity puppetPed, bo
             }
             if (isHold && nativeExists(kHashPromptSetHold)) {
                 HUD::UI_PROMPT_SET_HOLD_MODE(handle, static_cast<int>(holdMs));
+            } else if (!isHold && nativeExists(kHashPromptSetStandard)) {
+                HUD::_UI_PROMPT_SET_STANDARD_MODE(handle, TRUE);
+            }
+            if (nativeExists(kHashPromptSetPriority)) {
+                HUD::_UI_PROMPT_SET_PRIORITY(handle, 2);
             }
             HUD::_UI_PROMPT_REGISTER_END(handle);
+            if (nativeExists(kHashPromptSetEnabled)) HUD::_UI_PROMPT_SET_ENABLED(handle, TRUE);
+            if (nativeExists(kHashPromptSetVisible)) HUD::_UI_PROMPT_SET_VISIBLE(handle, TRUE);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         if (handle != 0) deletePromptHandleSeh(handle);
@@ -176,7 +189,13 @@ int registerNativePromptSeh(uint32_t ctrlHash, int gxtHash, Entity puppetPed, bo
     return handle;
 }
 
-void pollAndHijackVanillaInputsSeh(Entity localPed, bool& talkHeld, bool& talkJust, bool& tauntJust) {
+// CRITICAL: Do NOT call PAD::DISABLE_CONTROL_ACTION(0, kHashLockonPos/Neg, TRUE) here!
+// Disabling the prompt's control action hides GTA VI's native TALK/TAUNT prompt rows on that tick,
+// causing them to disappear and only flicker briefly between ~25 Hz script ticks!
+// Instead, keep the control actions enabled so the native rows stay 100% solid, poll them cleanly,
+// debounce on press, and silence vanilla ambient speech on both peds for a short window.
+void pollVanillaPromptInputsSeh(Entity localPed, Entity puppetPed, bool silenceActive, bool& talkHeld, bool& talkJust,
+                                bool& tauntJust) {
     talkHeld = false;
     talkJust = false;
     tauntJust = false;
@@ -188,16 +207,15 @@ void pollAndHijackVanillaInputsSeh(Entity localPed, bool& talkHeld, bool& talkJu
             talkJust = PAD::IS_CONTROL_JUST_PRESSED(0, kHashLockonPos) != FALSE;
             tauntJust = PAD::IS_CONTROL_JUST_PRESSED(0, kHashLockonNeg) != FALSE;
         }
-        if (nativeExists(kHashDisableControlAction)) {
-            PAD::DISABLE_CONTROL_ACTION(0, kHashLockonPos, TRUE);
-            PAD::DISABLE_CONTROL_ACTION(0, kHashLockonNeg, TRUE);
-        }
         if ((talkJust || tauntJust) && nativeExists(kHashDebounceControl)) {
             if (talkJust) PAD::_DEBOUNCE_CONTROL_ACTION(0, kHashLockonPos);
             if (tauntJust) PAD::_DEBOUNCE_CONTROL_ACTION(0, kHashLockonNeg);
         }
-        if ((talkJust || tauntJust) && nativeExists(kHashStopAmbientSpeech) && localPed.valid()) {
-            AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(localPed, 0);
+        if ((talkJust || tauntJust || silenceActive) && nativeExists(kHashStopAmbientSpeech)) {
+            if (localPed.valid()) AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(localPed, 0);
+            if (puppetPed.valid() && ENTITY::DOES_ENTITY_EXIST(puppetPed)) {
+                AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(puppetPed, 0);
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -538,6 +556,10 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
                                                      : (de ? "Charakter tauschen" : "Swap leads");
         const std::string tauntLabel = slots.size() > 1 ? (de ? slots[1].labelDe : slots[1].labelEn)
                                                         : (de ? "Grüßen / Spruch" : "Greet / Quip");
+        // Pin the live-verified GTA VI 1.0.2.1 TALK/TAUNT GXT hashes directly (O(1) zero-flicker lookup)
+        // AND keep case-insensitive string matching for any other locale/variant!
+        GxtTextHook::setHash(kGxtHashTalk, talkLabel.c_str());
+        GxtTextHook::setHash(kGxtHashTaunt, tauntLabel.c_str());
         GxtTextHook::setMatch("TALK", talkLabel.c_str());
         GxtTextHook::setMatch("REDEN", talkLabel.c_str());
         GxtTextHook::setMatch("SPRECHEN", talkLabel.c_str());
@@ -560,6 +582,8 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
         }
         GxtTextHook::setMatchActive(true);
     } else {
+        GxtTextHook::setHash(kGxtHashTalk, nullptr);
+        GxtTextHook::setHash(kGxtHashTaunt, nullptr);
         GxtTextHook::setMatchActive(false);
     }
 
@@ -685,7 +709,10 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
         bool talkHeld = false;
         bool talkJust = false;
         bool tauntJust = false;
-        pollAndHijackVanillaInputsSeh(lf.me, talkHeld, talkJust, tauntJust);
+        const bool silenceWin = (silenceVanillaSpeechUntilMs_ != 0 &&
+                                 static_cast<int32_t>(nowMs - silenceVanillaSpeechUntilMs_) < 0);
+        pollVanillaPromptInputsSeh(lf.me, puppetPed, silenceWin, talkHeld, talkJust, tauntJust);
+        if (talkJust || tauntJust) silenceVanillaSpeechUntilMs_ = nowMs + 600u;
         // Route native TALK -> Slot 0 (SwapLeads / Revive / CompanionHold), native TAUNT -> Slot 1 (Greet / Give500).
         if (in.peerDowned) {
             if (talkHeld) in.keyReviveHeld = true;
