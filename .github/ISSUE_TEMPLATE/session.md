@@ -1,5 +1,5 @@
 ---
-name: Session or install problem / Problem melden
+name: 🐞 Session or install problem / Problem melden
 about: Help reproduce a LuzLink issue on one or two PCs
 title: "[LuzLink] "
 ---

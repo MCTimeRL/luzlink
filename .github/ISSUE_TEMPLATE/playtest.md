@@ -1,5 +1,5 @@
 ---
-name: In-game test result / Testergebnis
+name: 🧪 In-game test result / Testergebnis
 about: Passing, failed, partial or blocked runs from the LuzLink test tracker
 title: "[Playtest] "
 ---

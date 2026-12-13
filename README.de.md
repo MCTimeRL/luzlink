@@ -1,71 +1,418 @@
-[![LuzLink · GTA VI story mode co-op](docs/brand/hero-luzlink.png)](https://acuteflower.github.io/luz/luzlink.de.html)
+<div align="center">
 
-# LuzLink · GTA 6 im Story-Modus zu zweit spielen
+[![LuzLink · Story-Koop zu zweit für GTA VI](docs/brand/hero-luzlink.png)](https://acuteflower.github.io/luz/luzlink.de.html)
 
-**[↓ Windows-Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.de.html) · [English](README.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [Kooperation vorschlagen](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose) · [Offene Ingame-Tests](docs/ingame-tests.md)
+# LuzLink
 
-Spielt Jason und Lucia im Story-Modus von GTA VI. LuzLink verbindet zwei PCs über LAN oder eine verschlüsselte Direktverbindung. Discord-Einladungen sind optional.
+### Jason und Lucia. Zwei Spieler. Eine Stadt.
 
-> **0.14.0 · Release Candidate** · Windows x64 · VODKA · GTA VI `1.0.2.1` / `1794606036`
+**GTA 6 im Story-Modus zu zweit spielen, per LAN oder verschlüsselter Direktverbindung.**
 
-> Nutzt gleiche Versionen und sichert eure Spielstände separat. Missions- und Spielstandabgleich sind experimentell. Ein kompletter Durchlauf auf zwei PCs steht noch aus. Kein GTA Online, keine Spieldateien enthalten.
+[![Release](https://img.shields.io/github/v/release/acuteflower/luzlink?include_prereleases&style=for-the-badge&label=release&color=ff5aa3)](https://github.com/acuteflower/luzlink/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/acuteflower/luzlink/build.yml?branch=main&style=for-the-badge&label=build)](https://github.com/acuteflower/luzlink/actions/workflows/build.yml)
+![Plattform](https://img.shields.io/badge/Windows-x64-b997ff?style=for-the-badge)
+![Spielversion](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
+[![Lizenz](https://img.shields.io/badge/Lizenz-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-## Was können wir zusammen machen?
+[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.14.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)
+
+[Features](#features) · [Screenshots](#screenshots) · [Schnellstart](#schnellstart) · [Steuerung](#steuerung) · [Versionen](#versionen) · [Mitmachen](#mitmachen) · [FAQ](#faq)
+
+[English](README.md) · **Deutsch** · [Website](https://acuteflower.github.io/luz/luzlink.de.html)
+
+</div>
+
+> [!IMPORTANT]
+> **LuzLink 0.14.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Version und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
+
+---
+
+## Warum LuzLink?
 
 **Nachmittags jeder am anderen Ende der Stadt. Abends zusammen einen Laden überfallen. Und auf der Flucht darüber streiten, wer fährt.**
 
-Du stehst noch in der Werkstatt und suchst die richtige Farbe für deinen Wagen. Dein Mitspieler ist schon am anderen Ende der Stadt und hat den Laden gefunden, den ihr euch zusammen anschauen wolltet. Plötzlich wandert seine Markierung über die Karte. Er sitzt längst im nächsten Auto.
+Du stehst noch in der Werkstatt und suchst die richtige Farbe für deinen Wagen. Dein Mitspieler hat schon den Laden gefunden, den ihr euch zusammen anschauen wolltet. Plötzlich wandert seine Markierung über die Karte. Er sitzt längst im nächsten Auto.
 
-Genau dafür ist LuzLink gedacht. Ihr spielt beide eine Hauptfigur, jeder am eigenen PC, mit eigener Kamera und eigenen Plänen. Diese Funktionen sind im Release Candidate eingebaut und werden gerade [im Spiel geprüft](docs/ingame-tests.md).
+Ihr spielt beide eine Hauptfigur, **jeder am eigenen PC**, mit eigener Kamera, eigener Steuerung und eigenen Plänen.
 
-### Getrennt losziehen und euch wiederfinden
+<table>
+<tr>
+<td width="33%" valign="top">
 
-- **Jeder macht sein Ding.** Geh schwimmen, erkunde ein Gebäude oder starte eine Nebenaktivität, während dein Mitspieler draußen bleibt. Wenn du Gesellschaft willst, schick eine Einladung oder flieg per SkyCam zum anderen.
-- **„Das Auto da!“** Mit **B** markierst du direkt ein vorbeifahrendes Fahrzeug. Der Ping soll mitfahren. Zweimal drücken warnt vor Gefahr. Teilt einen Wegpunkt oder verabredet euch über **Y** im Chat. Pfeile am Bildschirmrand helfen, wenn der andere aus dem Blick gerät.
-- **Mal die Rollen tauschen.** Trefft euch zu Fuß und haltet **T**, um Jason und Lucia zu tauschen. Achtet auf Blicke, Gesten und Outfits. Wer gerade durch den Fluss geschwommen ist, sollte beim anderen auch nass ankommen.
+### 🤝 In Sekunden zusammen
+Einladungscode kopieren, einfügen, fertig. Im LAN findet ihr euch von selbst. Kein Server nötig.
 
-### Den eigenen Wagen zur gemeinsamen Geschichte machen
+</td>
+<td width="33%" valign="top">
 
-Hol deinen Mitspieler ab, tauscht unterwegs die Sitze und überlasst dem neuen Fahrer die Musikauswahl. Vergleicht Lack, Felgen, Beulen, Licht und Hupe auf beiden Bildschirmen. Nehmt ein Motorrad, steigt ins Boot, probiert einen Flug aus oder schaut nach, ob der Anhänger am Ziel noch am Auto hängt.
+### 🚗 Gemeinsam unterwegs
+Beifahrersitz, Drive-by, Fahrerwechsel, gemeinsames Tuning, Schaden und Radio.
 
-Einen Lieblingswagen könnt ihr als persönliches Fahrzeug speichern, später wieder rufen, in der Werkstatt verändern und in der **Garage mit vier Stellplätzen** unterbringen. [Gemeinsame Fahrten](docs/fahrzeuge.md) · [Eigene Fahrzeuge](docs/vehowner.md)
+</td>
+<td width="33%" valign="top">
 
-### Vom ersten Alarm bis zur geteilten Beute
+### 🌆 Eine gemeinsame Stadt
+Verkehr, Passanten, Polizei, Türen, Pickups, Explosionen, Tiere, Uhrzeit und Wetter.
 
-Ein Ladenüberfall hat einen eigenen Koop-Ablauf. Der Kassierer reagiert, der Zustand der Kasse ändert sich, ihr sammelt die Beute ein und draußen beginnt die gemeinsame Flucht. Standardmäßig wird **50/50 geteilt**. Wer es darauf ankommen lassen will, kann auch „Finder behält alles“ ausprobieren.
+</td>
+</tr>
+<tr>
+<td valign="top">
 
-Bei der Fahndung spielt es eine Rolle, wie weit ihr voneinander entfernt seid. Um euch herum gleicht LuzLink Verkehr, Passanten, Tiere, Türen, eingesammelte Gegenstände, Uhrzeit und Wetter ab. Geht einer zu Boden, kann der andere helfen. **Beim Wiederbeleben mit dem Testbegleiter kann die Steuerung hängen bleiben.** Vor dem Test bitte [FIX27](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss) lesen.
+### 💰 Das große Ding
+Als Crew einen Laden ausnehmen, Geiseln in Schach halten, 50/50 teilen und abhauen.
 
-### Zwischen den Missionen
+</td>
+<td valign="top">
 
-Schickt euch Geld, gebt ein Medkit weiter, kauft Snacks oder ladet euch gegenseitig in die Unterkunft ein. Wenn beide zustimmen, schlaft ihr gemeinsam sechs Spielstunden weiter. Der Gast hat ein eigenes Koop-Profil. Besonders spannend ist deshalb der zweite Abend. Was ist nach dem erneuten Beitritt noch da? [Wirtschaft und Inventar](docs/wirtschaft.md) · [Läden und Garage](docs/laeden.md)
+### 🎬 Story zu zweit
+Experimenteller Missionsabgleich mit gemeinsamen Zielen, Cutscenes, Dialogen und Checkpoints.
 
-### Eine Geschichte aus zwei Perspektiven
+</td>
+<td valign="top">
 
-Der experimentelle Story-Koop umfasst Einladungen zu Missionen, gemeinsame Ziele, Zwischensequenzen, Untertitel, Telefonate und Checkpoints. Ist eine Passage nur für eine Figur vorgesehen, kann der Gast über die Zuschauerkamera dabeibleiben oder wieder frei durch die Stadt ziehen. Vergleicht nach einer Zwischensequenz mal den letzten gesprochenen Satz und das erste neue Ziel auf beiden PCs.
+### 🔒 Privat von Grund auf
+Direktverbindung, AES-256-GCM-Verschlüsselung und ein sechsstelliger Code zum Vergleichen.
 
-**Ein vollständiger Kampagnendurchlauf auf zwei PCs steht noch aus.** Für Spielstandübertragungen ausschließlich entbehrliche Testprofile verwenden und beide Originale getrennt sichern. [Story-Koop](docs/story-coop.md) · [Dialoge und Checkpoints](docs/dialoge.md)
+</td>
+</tr>
+</table>
 
-### Testet mit uns
+<a name="screenshots"></a>
 
-**[Alle Ingame-Tests und ihr Status](docs/ingame-tests.md)** · **[Ergebnis eintragen](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)** · [Bisherige Berichte](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+Playtest)
+## 📸 Screenshots
 
-Zehn Minuten Zeit? Probiert **CH10** mit einem fahrenden Auto oder **PR02** an einer Ladentür. Jede ID führt zur genauen Prüfung. Oben stehen die vier bekannten Probleme beim Einsteigen, auf der Karte, im dichten Verkehr und beim Wiederbeleben. Erfolgreiche Versuche helfen uns genauso wie Fehlerberichte. Deutsch und Englisch sind beide willkommen.
+<table>
+<tr>
+<td width="50%"><img src="docs/media/luzlink-ride.png" alt="Screenshot-Platzhalter: Fahrer und Beifahrer in einem Auto"></td>
+<td width="50%"><img src="docs/media/luzlink-session.png" alt="Screenshot-Platzhalter: die F4-Sitzungskarte"></td>
+</tr>
+<tr>
+<td align="center"><sub>Die gemeinsame Fahrt</sub></td>
+<td align="center"><sub>Hosten und Beitreten über die F4-Karte</sub></td>
+</tr>
+<tr>
+<td><img src="docs/media/luzlink-host.png" alt="Screenshot-Platzhalter: Treffpunkt aus Sicht des Hosts"></td>
+<td><img src="docs/media/luzlink-guest.png" alt="Screenshot-Platzhalter: Treffpunkt aus Sicht des Gasts"></td>
+</tr>
+<tr>
+<td align="center"><sub>Treffpunkt · Sicht des Hosts</sub></td>
+<td align="center"><sub>Derselbe Moment · Sicht des Gasts</sub></td>
+</tr>
+<tr>
+<td><img src="docs/media/luzlink-ping.png" alt="Screenshot-Platzhalter: Pings und Chat"></td>
+<td><img src="docs/media/luzlink-heist.png" alt="Screenshot-Platzhalter: Ladenüberfall"></td>
+</tr>
+<tr>
+<td align="center"><sub>Pings und Chat</sub></td>
+<td align="center"><sub>Der Ladenüberfall</sub></td>
+</tr>
+</table>
 
-## Eure erste gemeinsame Fahrt
+<div align="center"><sub>Echte Spielaufnahmen folgen. <a href="docs/media/README.md">Schickt uns eure</a>, wir nennen euch als Urheber.</sub></div>
 
-1. **Beide** · Spiel schließen. Das komplette `LuzLink-v0.14.0-win64.zip` entpacken und `Install-LuzLink.cmd`. LuzHook ist enthalten. Das Skript kann für eine UDP-Regel im privaten Netz (27314–27339) Adminrechte anfordern.
-2. **Host** · Story-Modus laden, unter **F4 → Sitzung** hosten und den `LZ-`-Code privat senden.
-3. **Gast** · Unter **F4 → Sitzung → Beitreten** den Code einfügen oder im LAN den Host wählen. Einen angezeigten `LR-`-Antwortcode privat zurücksenden.
-4. **Treffpunkt** · Die sechs Ziffern im Sprachchat vergleichen. Im freien Spiel ein Auto markieren und prüfen, ob beide den Beifahrer sehen.
+<a name="features"></a>
 
-| Im Spiel | Taste | Ausprobieren |
+## ✨ Features
+
+Alles hier steckt in **0.14.0**. Die Markierung zeigt, wie weit ein Feature belegt ist:
+
+| Zeichen | Bedeutung |
+|:---:|---|
+| ✅ | **Im Spiel gesehen**, in mindestens einem Testlauf (oft mit simuliertem Partner oder einem früheren Build) |
+| 🧪 | **Gebaut und offline getestet**, wartet auf Tester im Spiel |
+
+<details open>
+<summary><b>🤝 Verbinden und Sitzungen</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Eigener verschlüsselter, zuverlässiger UDP-Kanal (AES-256-GCM), der Paketverlust wegsteckt |
+| ✅ | **F4-Koop-Karte** mit Sitzung, Verbindung, Diagnose und Einstellungen |
+| ✅ | Versions- und Mod-Check beim Verbinden: Unterschiede werden benannt, statt abzustürzen |
+| ✅ | Pause-Erkennung: Der Partner sieht, dass du pausierst, und eine unterbrochene Sitzung lässt sich fortsetzen |
+| ✅ | Senderate, die sich an euren Upload anpasst |
+| 🧪 | **Einladungscodes** (`LZ-…`) und Antwortcodes (`LR-…`): kein IP-Abtippen |
+| 🧪 | Automatische **LAN-Suche** |
+| 🧪 | Router-Port öffnen (UPnP / NAT-PMP), Hole-Punching, IPv6 und optional ein eigenes Relay |
+
+Details: [Verbinden](docs/verbinden.md) · [Kanal](docs/kanal.md) · [Handshake](docs/handshake.md) · [Bandbreite](docs/bandbreite.md)
+
+</details>
+
+<details>
+<summary><b>🧍 Jason und Lucia</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Jeder spielt eine der beiden Hauptfiguren, gewählt beim Beitritt |
+| ✅ | **Rollentausch**: nebeneinander **T** halten |
+| ✅ | Dein Partner geht, rennt und sprintet durch deine Welt |
+| ✅ | Namensschild über deinem Partner |
+| 🧪 | Springen, Klettern, Schwimmen, Tauchen, Deckung, Leitern und Ragdoll |
+| 🧪 | Gesten, Handy-Pose und Szenario-Animationen |
+| 🧪 | Kopfbewegung und Augenkontakt |
+| 🧪 | Gesprochene Sätze aus dem Mund der Partnerfigur |
+| 🧪 | Outfits, Dreck, Nässe, Schweiß und Blut |
+| 🧪 | Balken für Leben, Rüstung und Ausdauer, Trefferblitz und Todesmeldungen |
+
+Details: [Rollen](docs/rollen.md) · [Eigene Figur](docs/figur.md) · [Bewegung](docs/bewegung.md) · [Animationen](docs/animationen.md) · [Blick](docs/blick.md) · [Stimme](docs/stimme.md) · [Aussehen](docs/aussehen.md) · [Vitalwerte](docs/vitalwerte.md)
+
+</details>
+
+<details>
+<summary><b>🌆 Eine gemeinsame Welt</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Die Uhrzeit des Hosts |
+| 🧪 | Wetter |
+| 🧪 | Geteilte Fahrzeuge und Figuren mit genau einem Besitzer, Übergabe beim Einsteigen |
+| 🧪 | Derselbe Verkehr und dieselben Passanten, wenn ihr nah beieinander seid |
+| 🧪 | Gemeinsame Fahndungssterne und Polizei ohne doppelte Streifen |
+| 🧪 | Türen und Tore |
+| 🧪 | Pickups und Beute, die nur einmal eingesammelt werden können |
+| 🧪 | Explosionen und Feuer ohne endlose Kettenreaktionen |
+| 🧪 | Tiere, auch Vögel und Raubtiere |
+| 🧪 | Karten- und Innenraum-Änderungen aus dem Spiel des Hosts |
+| 🧪 | Weit auseinander unterwegs: Das Entfernungs-Streaming sichert die Partnerfigur und hält sie auf der Karte |
+
+Details: [Entities](docs/entities.md) · [Verkehr](docs/verkehr.md) · [Fahndung](docs/fahndung.md) · [Türen und Pickups](docs/welt-props.md) · [Explosionen](docs/explosionen.md) · [Tiere](docs/tiere.md) · [Weltzustand](docs/weltzustand.md) · [Streaming](docs/streaming.md)
+
+</details>
+
+<details>
+<summary><b>🚗 Fahrzeuge</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Deinen Partner flüssig fahren sehen |
+| 🧪 | Mitfahren, aus dem Fenster schießen, das Radio des Fahrers hören |
+| 🧪 | Fahrersitz tauschen bei laufendem Motor |
+| 🧪 | Lack, Tuning, Schmutz und Kennzeichen |
+| 🧪 | Schaden: Motor, Karosserie, platte Reifen, kaputte Scheiben, Türen |
+| 🧪 | Scheinwerfer, Fernlicht, Blinker und Hupe |
+| 🧪 | Autos, Motorräder, Boote, Jetskis, Helikopter und Flugzeuge |
+| 🧪 | Anhänger und Abschleppen |
+| 🧪 | **Eigenes Fahrzeug**: merken, rufen und festlegen, wer fahren darf |
+| 🧪 | Autos aus dem Verkehr klauen: Der Fahrer steigt auf beiden Bildschirmen aus |
+
+Details: [Gemeinsame Fahrten](docs/fahrzeuge.md) · [Eigene Fahrzeuge](docs/vehowner.md)
+
+</details>
+
+<details>
+<summary><b>🔫 Kampf und Wiederbeleben</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Waffe in der Hand, Mündungsfeuer und Kugeln |
+| 🧪 | Zielen und Rückstoß |
+| 🧪 | Granaten, Molotows, Haftbomben und Raketen |
+| 🧪 | Nahkampf und lautlose Takedowns |
+| 🧪 | Schaden an geteilten NPCs; wer liegt, bleibt auf beiden PCs liegen |
+| 🧪 | Friendly Fire, standardmäßig **aus** und vom Host schaltbar |
+| 🧪 | **Zu Boden gehen und aufgeholfen bekommen** mit **E** (siehe [bekannte Probleme](#bekannte-probleme)) |
+| 🧪 | Koop-Respawn neben dem Partner, ohne Zeitsprung ins Krankenhaus |
+| 🧪 | Nachladeanimationen und keine Zeitlupe im Waffenrad |
+
+Details: [Kampf](docs/kampf.md) · [Schaden](docs/schaden.md) · [Niederschlag](docs/niederschlag.md)
+
+</details>
+
+<details>
+<summary><b>💰 Überfälle, Geld und Läden</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| 🧪 | **Ladenüberfall zu zweit**, schneller, wenn beide den Kassierer bedrohen |
+| 🧪 | Geiseln, die die Hände heben, sich ducken, fliehen oder sich wehren |
+| 🧪 | Beute **50/50** oder „Finder behält alles“ |
+| 🧪 | Gemeinsamer Alarm, Flucht und Versteck |
+| 🧪 | Geld an den Partner überweisen |
+| 🧪 | Eigenes Koop-Profil für den Gast, sein Story-Geld bleibt unangetastet |
+| 🧪 | Acht Koop-Items wie Snacks, Medkits und Westen zum Benutzen und Weitergeben |
+| 🧪 | Läden, Waffen-Aufsätze und Werkstatt zum Reparieren und Waschen |
+| 🧪 | Geteilte Unterkünfte mit Einladungen und **Garage mit vier Stellplätzen** |
+| 🧪 | Sechs Spielstunden schlafen, wenn beide zustimmen |
+
+Details: [Überfälle](docs/ueberfaelle.md) · [Wirtschaft](docs/wirtschaft.md) · [Läden und Garage](docs/laeden.md)
+
+</details>
+
+<details>
+<summary><b>🎬 Story-Koop (experimentell)</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| 🧪 | Story-Spielstand des Hosts an den Gast übertragen, geprüft und vorher gesichert |
+| 🧪 | Missionserkennung und Einladung zum Mitmachen |
+| 🧪 | Gemeinsame Missionsziele und „Zum Ziel des Hosts fliegen“ |
+| 🧪 | Cutscenes im Gleichschritt, mit Kino-Blende als Ersatz und Abstimmung zum Überspringen |
+| 🧪 | Story-Dialoge, Untertitel und Telefonate |
+| 🧪 | Zuschauerkamera, wenn eine Passage nur Platz für eine Figur hat |
+| 🧪 | Checkpoints und Speichern |
+| 🧪 | Schutz vor versehentlichem Figurenwechsel |
+
+> Ein vollständiger Kampagnendurchlauf auf zwei PCs ist **noch nicht bestätigt**. Nutzt entbehrliche Testprofile und sichert eure Spielstände separat.
+
+Details: [Spielstandübertragung](docs/story.md) · [Story-Koop](docs/story-coop.md) · [Dialoge](docs/dialoge.md)
+
+</details>
+
+<details>
+<summary><b>🗺️ Freiheit, Karte und Kommunikation</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| 🧪 | Jeder macht sein Ding: Innenräume und Nebenaktivitäten, während der andere etwas anderes tut |
+| 🧪 | Per Himmelskamera zum Partner fliegen |
+| 🧪 | Partnerpunkt und gemeinsamer Wegpunkt |
+| 🧪 | **3D-Pings** mit **B**; ein markiertes Auto behält den Marker beim Fahren. Doppelt drücken warnt vor Gefahr |
+| 🧪 | Pfeile am Bildschirmrand, wenn der Partner außer Sicht ist |
+| 🧪 | Textchat im Spiel mit **Y** |
+
+Details: [Karte, Pings und Chat](docs/comms.md) · [Innenräume und Aktivitäten](docs/presence.md)
+
+</details>
+
+<details>
+<summary><b>🎨 Präsentation und Discord</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Flug mit der Himmelskamera beim Beitreten |
+| ✅ | Discord-Rich-Presence-Verbindung |
+| 🧪 | Figuren-Badge und Live-Aktivität in Discord |
+| 🧪 | Discord-Spieleinladungen und „Beitritt anfragen“, auch bei geschlossenem Spiel |
+| 🧪 | Übergangsfilter, Ton und weiche Blenden |
+| 🧪 | Oberfläche auf Deutsch und Englisch |
+
+Sprachchat übernimmt bewusst Discord. Details: [Discord](docs/discord.md) · [Präsentation](docs/praesentation.md)
+
+</details>
+
+<details>
+<summary><b>🛠️ Werkzeuge, Diagnose und Sicherheit</b></summary>
+<br>
+
+| | Feature |
+|:---:|---|
+| ✅ | Geist-Modus (**F9**): die eigene Bewegung abspielen, ganz ohne zweiten PC |
+| ✅ | Hot-Reload beim Entwickeln |
+| 🧪 | Diagnose-Tab mit Ping, Datenverkehr, Frame-Zeit und CSV-Netzlog |
+| 🧪 | Desync-Erkennung mit automatischem Neuabgleich |
+| 🧪 | Aufnahme, Wiedergabe und simulierte schlechte Leitungen |
+| 🧪 | Skripte für Installation, Update und Deinstallation per Doppelklick |
+
+Details: [Diagnose](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulierter Partner](docs/begleiter.md) · [Verteilung](docs/verteilung.md)
+
+</details>
+
+### 🔭 Als Nächstes
+
+In Arbeit und **noch nicht im 0.14.0-Download**:
+
+- [ ] **Fokusmenü**: den Partner anvisieren und Schnellaktionen im Spielstil wählen
+- [ ] **Karten-Upgrade**: getrennte Wegpunkte, klickbarer Partnerpunkt, Beifahrer-Navi
+- [ ] **Vorab-Checkliste** mit Speicher-Hinweis und 1-Klick-Backup vor der ersten Sitzung
+- [ ] **Performance-Durchgang** für dichten Verkehr und Fixes für die bekannten Probleme
+- [ ] **Handy- und Handelsbrücke**: Geld und Ausrüstung übers Handy im Spiel schicken
+
+<a name="schnellstart"></a>
+
+## 🚀 Schnellstart
+
+**Ihr braucht:** zwei Windows-PCs (x64), auf beiden GTA VI `1.0.2.1` (`1794606036`) unter VODKA und dieselbe LuzLink-Version.
+
+| Schritt | Wer | Was tun |
+|:---:|---|---|
+| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.14.0-win64.zip` entpacken und `Install-LuzLink.cmd` starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
+| **2** | Host | Story-Modus laden, **F4 → Sitzung**, hosten und den `LZ-`-Code privat senden |
+| **3** | Gast | **F4 → Sitzung → Beitreten**. Code einfügen oder im LAN den Host wählen. Erscheint ein `LR-`-Antwortcode, zurücksenden |
+| **4** | Beide | Die **sechs Ziffern** im Sprachchat vergleichen, im freien Spiel treffen, ein geparktes Auto markieren |
+
+Der Installer kann Adminrechte anfragen, um eine Firewall-Regel für die UDP-Ports 27314–27339 im privaten Netz anzulegen.
+
+<a name="steuerung"></a>
+
+## 🎮 Steuerung
+
+| Taste | Aktion |
+|:---:|---|
+| <kbd>F4</kbd> | Koop-Karte |
+| <kbd>T</kbd> / Steuerkreuz links (halten) | Rollen tauschen, wenn ihr nebeneinander steht |
+| <kbd>Y</kbd> | Chat: <kbd>Enter</kbd> sendet, <kbd>Esc</kbd> bricht ab |
+| <kbd>B</kbd> | Ping (doppelt für Gefahr) |
+| <kbd>E</kbd> (2 s halten) | Partner wiederbeleben |
+| <kbd>Umschalt</kbd>+<kbd>F11</kbd> | Hände hoch |
+| <kbd>F9</kbd> | Einzeltest mit Geist an / aus |
+
+Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELOPMENT.md).
+
+## 🔐 Verbindung und Privatsphäre
+
+- Die Daten laufen **direkt zwischen den beiden PCs** (oder über ein Relay, das ihr selbst aufsetzt) und sind mit AES-256-GCM verschlüsselt.
+- Dein Mitspieler kann deine IP-Adresse sehen. Teile Einladungscodes nur mit Leuten, denen du vertraust.
+- Für den Einladungscode werden öffentliche **STUN**-Server nach deiner öffentlichen Adresse gefragt. Das lässt sich in den Einstellungen abschalten.
+- LuzLink enthält **keine Spieldateien** und fasst GTA Online nicht an.
+
+<a name="versionen"></a>
+
+## 📦 Versionen
+
+| Version | Datum | Höhepunkte |
 |---|---|---|
-| Navigation | **B** | Ziel markieren, zweimal für Gefahr |
-| Chat | **Y** | Enter sendet, Esc bricht ab |
-| Rollentausch | **T** | Nebeneinander anfragen |
-| Wiederbeleben | **E** | In der Nähe zwei Sekunden halten |
-| Einzeltest | **F9** | Die eigene Bewegung als Geist sehen |
+| **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · aktuell | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
+| [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13.12.2026 | Erster öffentlicher Release Candidate: verschlüsselter Kanal, Rollen, gemeinsame Welt, Gesten, Vitalwerte |
+
+[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.14.0](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
+
+<a name="bekannte-probleme"></a>
+
+### ⚠️ Bekannte Probleme in 0.14.0
+
+Gefunden in einem lokalen Test mit simuliertem Partner. Die Nachtests sind offen, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+
+| ID | Problem |
+|---|---|
+| FIX24 | Der Beifahrer kann an der offenen Autotür stehen bleiben |
+| FIX25 | Der Partnerpunkt kann auf der Karte fehlen |
+| FIX26 | Die Frame-Zeit steigt bei dichtem Verkehr |
+| FIX27 | **Wiederbeleben kann die Steuerung blockieren.** Nur mit gesichertem Spielstand testen |
+
+<a name="testen"></a>
+
+## 🧪 Testet mit uns
+
+Ganz ohne Programmieren. **Zehn Minuten und ein einziger Testfall helfen schon.**
+
+1. Einen Fall aus der [Test-Übersicht](docs/ingame-tests.md) wählen. Gut zum Einstieg: **CH03** (Chat), **PR02** (Ladentür), **CH10** (Ping auf fahrendem Auto).
+2. Spielen und notieren, was **jeder** von euch gesehen hat.
+3. [Ergebnis melden](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md). Erfolge zählen genauso wie Fehler.
+
+<a name="mitmachen"></a>
+
+## 💜 Mitmachen
+
+| Du bist… | Du kannst… | Hier geht's los |
+|---|---|---|
+| 🎮 **Spieler** | Zu zweit testen, Fehler und Erfolge melden | [Test-Übersicht](docs/ingame-tests.md) |
+| 📸 **Creator** | Screenshots, Clips und Anleitungen schicken | [Medien-Leitfaden](docs/media/README.md) |
+| 🌍 **Übersetzer** | Texte verbessern oder eine Sprache ergänzen | [Übersetzungen](CONTRIBUTING.de.md#uebersetzungen) |
+| 💻 **Entwickler** | Probleme beheben, Features bauen, Tests schreiben | [Entwickler-Leitfaden](CONTRIBUTING.de.md#code) |
+| 🔌 **Mod- oder Launcher-Autor** | Eine Integration mit uns planen | [Vorschlag](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) |
+
+Der **[Leitfaden zum Mitmachen](CONTRIBUTING.de.md)** erklärt alles. Deutsch und Englisch sind beide willkommen.
 
 <!-- community:start -->
 ## Mach mit bei LuzLink
@@ -80,12 +427,67 @@ Wir freuen uns über Kooperationen. Ob ihr einen Abend mit uns testet oder LuzLi
 
 <!-- community:end -->
 
-## Wenn etwas hakt
+<a name="faq"></a>
 
-- **F4 fehlt?** Im aktiven VODKA-Ordner `mods/LuzHook.dll`, `mods/Luz/LuzLink.asi` und `mods/Luz/LuzLink.luz.json` prüfen und neu starten.
-- **Keine Verbindung?** LAN testen und F4 → Diagnose prüfen. Direkte Mitspieler können deine IP sehen. Codes, Spielstände und Rohlogs privat halten.
-- **Wartung** · `Update-LuzLink.cmd` / `Uninstall-LuzLink.cmd` · [SHA-256](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
+## ❓ FAQ
 
-[Prüfstand](docs/release-checks.md) · [Build & SDK](DEVELOPMENT.md) · [Verbindung](docs/verbinden.md) · [Discord](docs/discord.md) · [Story](docs/story-coop.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+<details>
+<summary><b>Ist das GTA Online?</b></summary>
 
-Unabhängiges Fanprojekt ohne Verbindung zu Rockstar Games oder Take-Two.
+Nein. LuzLink verbindet zwei Story-Modus-Spiele direkt miteinander und hat mit GTA Online nichts zu tun.
+</details>
+
+<details>
+<summary><b>Brauchen wir einen Server oder eine Portfreigabe?</b></summary>
+
+Meistens nicht. Einer hostet im eigenen Spiel. LuzLink probiert LAN, IPv6, die automatische Portfreigabe des Routers und Hole-Punching. Blockt ein Netz alles, helfen ein VPN wie Tailscale oder das eigene Relay.
+</details>
+
+<details>
+<summary><b>Können mehr als zwei Leute spielen?</b></summary>
+
+Nein. LuzLink ist für genau zwei gebaut: Jason und Lucia.
+</details>
+
+<details>
+<summary><b>Brauchen beide das Spiel?</b></summary>
+
+Ja, jeder braucht eine eigene Kopie und einen eigenen PC. LuzLink liefert keine Spieldateien mit.
+</details>
+
+<details>
+<summary><b>Kann mein Spielstand kaputtgehen?</b></summary>
+
+LuzLink sichert vor riskanten Schritten und hält das Koop-Profil des Gasts getrennt, der Story-Koop ist aber experimentell. Macht eine eigene Sicherung.
+</details>
+
+<details>
+<summary><b>Wie aktualisiere oder entferne ich es?</b></summary>
+
+`Update-LuzLink.cmd` oder `Uninstall-LuzLink.cmd` aus dem Download-Paket starten, bei geschlossenem Spiel.
+</details>
+
+## 🩺 Wenn etwas hakt
+
+| Problem | Das hilft |
+|---|---|
+| **F4** fehlt | Im aktiven VODKA-Ordner `mods/LuzHook.dll`, `mods/Luz/LuzLink.asi` und `mods/Luz/LuzLink.luz.json` prüfen und neu starten |
+| Keine Verbindung | Erst LAN testen und **F4 → Diagnose** ansehen |
+| Versionen passen nicht | Auf beiden PCs dasselbe Release installieren |
+| Etwas anderes | [Issue eröffnen](https://github.com/acuteflower/luzlink/issues/new/choose). Codes, Adressen, Spielstände und Rohlogs privat halten |
+
+## 📚 Dokumentation
+
+[Doku-Übersicht](docs/README.md) · [Bauen und Entwickeln](DEVELOPMENT.md) · [Mitmachen](CONTRIBUTING.de.md) · [Versionsgeschichte](docs/releases.de.md) · [Hilfe](SUPPORT.md) · [Sicherheit](SECURITY.md)
+
+---
+
+<div align="center">
+
+**Teil der Luz-Familie** · [Luz Mod-Manager & LuzHook SDK](https://github.com/acuteflower/luz)
+
+Wenn ihr GTA 6 zusammen spielen wollt, hilft ein ⭐ anderen, das Projekt zu finden.
+
+<sub><a href="LICENSE">MIT-Lizenz</a> · Unabhängiges Fanprojekt ohne Verbindung zu Rockstar Games oder Take-Two Interactive.</sub>
+
+</div>

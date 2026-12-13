@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 📖 Quick start and help / Schnellstart und Hilfe
+    url: https://github.com/acuteflower/luzlink/blob/main/SUPPORT.md
+    about: Check this first / Zuerst hier nachsehen
+  - name: 🧪 In-game test tracker / Test-Übersicht
+    url: https://github.com/acuteflower/luzlink/blob/main/docs/ingame-tests.md
+    about: Pick a case to test / Einen Testfall aussuchen
+  - name: 🧩 Luz, LuzMenu or LuzHook
+    url: https://github.com/acuteflower/luz/issues
+    about: Problems with the mod manager or the hook / Probleme mit Mod-Manager oder Hook

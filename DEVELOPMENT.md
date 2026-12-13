@@ -1,6 +1,6 @@
 # LuzLink · Technical guide
 
-[Player guide](README.md) · [Deutsch](README.de.md)
+[Player guide](README.md) · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [All docs](docs/README.md)
 
 ## Keys
 

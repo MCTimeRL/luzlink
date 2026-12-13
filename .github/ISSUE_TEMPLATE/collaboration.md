@@ -1,5 +1,5 @@
 ---
-name: Collaboration / Zusammenarbeit
+name: 🤝 Collaboration / Zusammenarbeit
 about: Playtests, plugins, launcher integration, translations, guides and screenshots
 title: "[Collab] "
 ---
