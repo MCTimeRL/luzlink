@@ -1,5 +1,6 @@
 #include "worldstate.h"
 #include "safe_ecs.h"
+#include "storycoop.h"
 
 #include <windows.h>
 
@@ -148,15 +149,6 @@ void parseExtraIplCatalog(const std::wstring& iniPath, std::vector<uint64_t>& ou
     }
 }
 
-uint64_t fnv1a64(const char* s, size_t n) {
-    uint64_t h = 14695981039346656037ull;
-    for (size_t i = 0; i < n; ++i) {
-        h ^= static_cast<uint8_t>(s[i]);
-        h *= 1099511628211ull;
-    }
-    return h;
-}
-
 bool exists(Entity e) { return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) != FALSE; }
 Vec3 posOf(Entity e) { return fromGame(ENTITY::GET_ENTITY_COORDS(e, FALSE)); }
 
@@ -204,11 +196,7 @@ void WorldStateController::setEnabled(bool on, const std::wstring& iniPath) {
 }
 
 uint64_t WorldStateController::computeLocalFlowDigest() const {
-    const auto& b = bridge();
-    if (!b.flowRun) return 0;
-    char out[2048] = {};
-    if (b.flowRun("", out, static_cast<int>(sizeof(out))) != 1 || out[0] == '\0') return 0;
-    return fnv1a64(out, std::strlen(out));
+    return StoryCoopController::snapshotFlowDigestOnce();
 }
 
 void WorldStateController::captureStoryDigest() {

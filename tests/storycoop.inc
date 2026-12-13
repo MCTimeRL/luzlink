@@ -358,4 +358,64 @@ static void testStoryCoop() {
         const std::string row = TrafficLog::csvRow(guestDiag.history().back());
         CHECK(std::count(hdr.begin(), hdr.end(), ',') == std::count(row.begin(), row.end(), ','));
     }
+
+    // 8. S8 audit regression fixes: deterministic flowDigest, backup resolver, checkpoint speed guard & solo detect.
+    {
+        // Different ASLR heap addresses & scrambled dictionary node order MUST produce identical flowDigest!
+        const char* pcA_act =
+            "program 0x7ff611110000  runner type rec 0x10002000 (hash 0x12345678)  state rec 0x2000  provider rec 0x3000\n"
+            "runner 0x44440000  state 0x55550000  active nodes 3  (runners: 0x44440000:3; the biggest is used)\n"
+            "DEADBEEF 00000005 1234ABCD \n";
+        const char* pcB_act =
+            "program 0x7ff799990000  runner type rec 0x88887777 (hash 0x12345678)  state rec 0x9000  provider rec 0xA000\n"
+            "runner 0xAAAA0000  state 0xBBBB0000  active nodes 3  (runners: 0xAAAA0000:3; the biggest is used)\n"
+            "1234ABCD DEADBEEF 00000005\n";
+        const char* pcA_fin =
+            "program 0x1  runner type rec 0x2 (hash 0x3)  state rec 0x4  provider rec 0x5\n"
+            "runner 0x6  state 0x7  finished nodes 2\n"
+            "CAFEBABE 01020304 \n";
+        const char* pcB_fin =
+            "program 0x9  runner type rec 0x8 (hash 0x7)  state rec 0x6  provider rec 0x5\n"
+            "runner 0x4  state 0x3  finished nodes 2\n"
+            "01020304 CAFEBABE\n";
+        const uint64_t dA = computeFlowDigestFromOutput(pcA_act, pcA_fin);
+        const uint64_t dB = computeFlowDigestFromOutput(pcB_act, pcB_fin);
+        CHECK(dA != 0 && dA == dB);
+
+        // Different story progress -> different digest; error/status-only text -> 0!
+        const char* pcC_act =
+            "program 0x1\nrunner 0x2\nDEADBEEF 00000005 99999999\n";
+        CHECK(computeFlowDigestFromOutput(pcC_act, pcA_fin) != dA);
+        CHECK(computeFlowDigestFromOutput("program 0x1\nrunner 0x2  active nodes 3\n", nullptr) == 0);
+        // Truncated finished dump is ignored so two PCs stay consistent on complete active nodes!
+        const char* finTrunc =
+            "program 0x1\nrunner 0x2\nCAFEBABE\n(listed 1 of 999: give a larger N)\n";
+        CHECK(computeFlowDigestFromOutput(pcA_act, finTrunc) == computeFlowDigestFromOutput(pcB_act, nullptr));
+
+        // Backup folder lookup from getSaveBackups() (newest-first, rejects path traversal).
+        const char* backups =
+            "../evil-before-luzlink-coop-activate\tbefore-luzlink-coop-activate\n"
+            "20261213-213000-before-luzlink-coop-activate\tbefore-luzlink-coop-activate\n"
+            "20261213-210000-before-luzlink-coop-activate\tbefore-luzlink-coop-activate\n"
+            "20261213-200000-start\tstart\n";
+        CHECK(findNewestBackupName(backups, "before-luzlink-coop-activate") ==
+              "20261213-213000-before-luzlink-coop-activate");
+        CHECK(findNewestBackupName(backups, "nonexistent").empty());
+
+        // Checkpoint teleport guard: highway speed (50 m / 500 ms = 100 m/s) & 2.5 s hitch MUST NOT trigger!
+        CHECK(!shouldTriggerCheckpointTeleport({0.f, 0.f, 0.f}, 1000, {50.f, 0.f, 0.f}, 1500));
+        CHECK(!shouldTriggerCheckpointTeleport({0.f, 0.f, 0.f}, 1000, {300.f, 0.f, 0.f}, 3500));
+        // Real checkpoint warp (250 m in 500 ms = 500 m/s) MUST trigger!
+        CHECK(shouldTriggerCheckpointTeleport({0.f, 0.f, 0.f}, 1000, {250.f, 0.f, 0.f}, 1500));
+
+        // Solo-mission auto-detect: parked 2nd lead in early story MUST NOT false-trigger!
+        CHECK(!shouldDetectAutoSoloMission(true, false, false, false, true, false, false));
+        // Real solo-locked mission (other protag was available before mission, now locked + parked) MUST trigger!
+        CHECK(shouldDetectAutoSoloMission(true, false, false, false, true, true, false));
+        // Cutscene active -> never trigger solo detection.
+        CHECK(!shouldDetectAutoSoloMission(true, true, false, true, true, true, false));
+        // Fallback without native: only triggers if secondary lead was visible before mission and vanished.
+        CHECK(!shouldDetectAutoSoloMission(true, false, false, false, false, false, false));
+        CHECK(shouldDetectAutoSoloMission(true, false, false, true, false, false, false));
+    }
 }

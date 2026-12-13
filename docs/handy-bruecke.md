@@ -1,6 +1,6 @@
 # Säule 15: In-Game-Handy, `BuckMe`-Erweiterung & Cross-Save-Handelsbrücke (`handy-bruecke.md`)
 
-**Status:** **Umgesetzt (`✓` · Phase 1 Analyse + `/grill-me` + Phase 2 `S15.1–S15.6` vollständig in **`0.16.1`** (`build/` & `..\luzhook\build\Release`), Live-Tests `PT15-01..06` offen)**
+**Status:** **Umgesetzt (`✓` · Phase 1 Analyse + `/grill-me` + Phase 2 `S15.1–S15.6` vollständig in **`0.16.2`** (`build/` & `..\luzhook\build\Release`), Live-Tests `PT15-01..06` offen)**
 **Forschungs-Basis:** [research/handy.md](research/handy.md) · [research/ysc-natives-1.0.2.1.md](research/ysc-natives-1.0.2.1.md) · **Wirtschafts-Basis (`S7`):** [wirtschaft.md](wirtschaft.md) · **Regeln & Registry:** [richtlinien.md](richtlinien.md) (`Ev::PhoneTrade = 34`, Port `27340`, `[phonetrade]`, `build/s15`)
 
 ---

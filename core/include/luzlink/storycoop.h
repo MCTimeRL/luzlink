@@ -182,6 +182,19 @@ struct SaveGuardRecord {
 std::string serializeSaveGuardIni(const SaveGuardRecord& rec);
 bool parseSaveGuardIni(const std::string& text, SaveGuardRecord& out);
 
+// ---- Pure-core S8.1*/S8.8/S8.9 deterministic helpers (unit-tested in coretest) ----------------------------------
+// Parses LuzHook flowRun("active ...") / flowRun("finished ...") output, ignoring ASLR/heap header lines and
+// sorting the deterministic 8-hex-digit node IDs so two PCs on the same save produce an identical FNV-1a digest.
+uint64_t computeFlowDigestFromOutput(const char* activeText, const char* finishedText = nullptr);
+// Finds the newest timestamped backup folder name in getSaveBackups() ("<name>\t<reason>\n") matching REASON.
+std::string findNewestBackupName(const char* backupList, const char* reason);
+// Guards S8.8 checkpoint auto-detection against highway driving, aircraft, and >2 s frame hitches.
+bool shouldTriggerCheckpointTeleport(Vec3 prevPos, uint32_t prevMs, Vec3 curPos, uint32_t curMs);
+// Detects genuine solo-locked story missions without false-triggering when the secondary lead was already parked.
+bool shouldDetectAutoSoloMission(bool missionActive, bool cutscenePlaying, bool secPresent,
+                                 bool secWasPresentBeforeMission, bool otherProtagCheckKnown,
+                                 bool otherProtagAvailBeforeMission, bool otherProtagAvailNow);
+
 // ---- Configuration & Runtime State Machine ----------------------------------------------------------------------
 
 struct StoryCoopConfig {

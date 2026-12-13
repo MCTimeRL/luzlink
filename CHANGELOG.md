@@ -1,5 +1,23 @@
 # Changelog
 
+## LuzLink 0.16.2 · S8-Story-Koop-Härtung: deterministischer `flowDigest`, echte Save-Rückkehr & Solo-/Checkpoint-Schutz (Protokoll 5, 2026-12-13)
+
+- **`S8` Story-Koop & Gast-Spielstand-Rückkehr ([`core/include/luzlink/storycoop.h`](core/include/luzlink/storycoop.h), [`core/src/storycoop.cpp`](core/src/storycoop.cpp), [`plugin/storycoop.cpp`](plugin/storycoop.cpp), [`plugin/storycoop.h`](plugin/storycoop.h), [`plugin/mission.cpp`](plugin/mission.cpp), [`plugin/worldstate.cpp`](plugin/worldstate.cpp), [`tests/storycoop.inc`](tests/storycoop.inc)):**
+  - **Deterministischer ASLR-/Heap-freier `flowDigest` (`computeFlowDigestFromOutput`):** Parst `flowRun("active 1024")` und `flowRun("finished 4096")`, ignoriert ASLR-/Heap-Header und gekürzte Tabellen-Auszüge (`(listed ...`) und hasht ausschließlich deduplizierte, sortierte 8-stellige Hex-Node-IDs (FNV-1a), sodass zwei PCs auf demselben Speicherstand denselben `flowDigest` liefern (auch gemeinsam genutzt durch `MissionController` & `WorldStateController`).
+  - **Echte Gast-Save-Rückkehr (`querySavesPath`, `findNewestBackupName`, `queryNewestBackupForReason`):** Behebt die `getSavesPath`-ABI-Signatur auf `int (*)(char*, int)` (`4096` B Puffer) und löst über `getSaveBackups()` gezielt den neuesten zeitgestempelten Backup-Ordnernamen für `before-luzlink-coop-activate` bzw. `before-luzlink-story` auf (inkl. Pfad-Traversal-Schutz), sodass `savesRestore(...)` beim Verlassen oder Crash-Recovery zuverlässig greift.
+  - **`S8.8` Checkpoint-Geschwindigkeitsschutz (`shouldTriggerCheckpointTeleport`):** Erhöht den Schwellenwert auf `> 120 m` innerhalb `0 < dt <= 2000 ms` bei `> 160 m/s` — verhindert Fehlauslösungen durch Autobahnfahrten oder `> 2 s`-Frame-Ruckler.
+  - **`S8.9` Solo-Missions-Erkennung (`shouldDetectAutoSoloMission` & `PLAYER::_IS_OTHER_PROTAGONIST_AVAILABLE` `0x11826210DD9800F0`):** Verfolgt den Vor-Missions-Status der zweiten Hauptfigur, sodass ein bereits im frühen Story-Abschnitt geparkter Partner nicht fälschlich den Solo-Zuschauermodus auslöst.
+  - **`syncObjectiveBlips()`-Script-Thread-Guard:** Schützt `kOverrideBlipColour` zusätzlich per `ecs::hasScriptThreadTable()`.
+- **Preflight-Backup-Pfad ([`plugin/preflight.cpp`](plugin/preflight.cpp)):**
+  - Durchsucht `mods\Luz\saves` (statt `mods\Luz\backups`) gezielt nach Unterordnern für die Vorab-Checkliste.
+- **Version, F4-Menü & Verifikation (`0.16.2`, `kLinkVersion = 0x001002`, abwärtskompatibel zu `0.16.0` / `0.16.1`):**
+  - Version & F4-`K::ReleaseNotes` auf **`0.16.2`** aktualisiert (`compat.h`, `plugin/main.cpp`, `plugin/card.cpp`, `manifests/LuzLink.luz.json`, `tests/resync.inc`, `tests/preflight.inc`, `tools/package.ps1`, `tools/dist/*.cmd`, `tools/release.py`, [`.github/release-notes/v0.16.2.md`](.github/release-notes/v0.16.2.md)).
+  - `build\Release\coretest.exe`: **`8.344 passed, 0 failed`** (`2.216.960` B).
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.295.168` B), `pass manifest` (`18` Seiten, `436` `i18n.de`-Keys) — `all passed`**.
+  - `tools/audit-natives.py --strict-abi`: **`478` Unique Hashes über `82` Dateien (`1.449` Call-Sites + `449` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **Alle 34 `tools/test-*.py` (`build`, `fakepeer.exe` `1.173.504` B):** **`34 / 34 ALL PASSED` in einem einzigen Sammel-Durchlauf (`0 failed`)**.
+  - **Pakete (`dist/`, inkl. gebündelter `LuzHook.dll` `2.203.136` B):** `LuzLink-v0.16.2-win64.zip` (SHA-256 in `SHA256SUMS.txt` auf Release `v0.16.2`), `LuzLink-v0.16.2-component-win64.zip` & `LuzLink.asi` (`4.295.168` B).
+
 ## LuzLink 0.16.1 · Flimmerfreie `TALK`/`TAUNT`-Prompts (`S14`), `S15`-Fäuste-Filter & `fakepeer`-Echo-Sturm-Fix (Protokoll 5, 2026-12-13)
 
 - **`S14` Flimmerfreie native `TALK`/`TAUNT`-Fokus-Prompts ([`plugin/interaction.h`](plugin/interaction.h), [`plugin/interaction.cpp`](plugin/interaction.cpp)):**

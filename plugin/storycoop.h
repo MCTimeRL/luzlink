@@ -79,6 +79,9 @@ public:
     bool isCurtainActive() const { return curtainActive_; }
     Info info(uint32_t now) const;
 
+    // Shared deterministic S8.1*/S8.2/S3.9 story-flow digest (ASLR/heap-pointer-free).
+    static uint64_t snapshotFlowDigestOnce();
+
 private:
     // H10 crash-safe read-only save guard.
     void recoverStaleSaveGuard();
@@ -87,7 +90,7 @@ private:
     void writeGuardFile() const;
     static std::wstring querySavesPath();
     static bool triggerSavesBackup(const char* reason);
-    static uint64_t snapshotFlowDigestOnce();
+    static std::string queryNewestBackupForReason(const char* reason);
 
     // S8.7 curtain & native cutscene helpers.
     void startCurtain();
@@ -111,6 +114,7 @@ private:
     std::wstring activeSaveSentinelPath_;
     bool coopSaveActivated_ = false;
     std::string activatedSlotName_;
+    std::string activatedBackupName_;
     StoryCoopConfig cfg_{};
     StoryCoopSync sync_{true};
     bool host_ = true;
@@ -128,7 +132,15 @@ private:
     std::array<int, kMaxMissionBlips> objBlips_{};
     bool havePrevHostPos_ = false;
     Vec3 prevHostPos_{};
+    uint32_t prevHostPosAtMs_ = 0;
     bool manualObjectivesActive_ = false;
+
+    // S8.9 solo-mission baseline tracking (avoids false auto-spectate when 2nd lead was already parked)
+    bool prevMissionActive_ = false;
+    bool secWasPresentBeforeMission_ = false;
+    bool otherProtagAvailBeforeMission_ = false;
+    bool lastSecPresent_ = false;
+    bool lastOtherProtagAvail_ = false;
 
     // S8.9 spectator camera handle & smoothing state
     int specCam_ = -1;

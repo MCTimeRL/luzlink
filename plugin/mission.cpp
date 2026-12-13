@@ -1,5 +1,6 @@
 #include "mission.h"
 #include "safe_ecs.h"
+#include "storycoop.h"
 
 #include <windows.h>
 
@@ -30,15 +31,6 @@ FlowRunFn resolveFlowRun() {
         }
     }
     return fn;
-}
-
-uint64_t fnv1a64(const char* s, size_t n) {
-    uint64_t h = 14695981039346656037ull;
-    for (size_t i = 0; i < n; ++i) {
-        h ^= static_cast<uint8_t>(s[i]);
-        h *= 1099511628211ull;
-    }
-    return h;
 }
 
 bool exists(Entity e) { return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) != FALSE; }
@@ -82,11 +74,7 @@ bool MissionController::readAutoSavePending() {
 bool MissionController::flowSdkAvailable() { return resolveFlowRun() != nullptr; }
 
 uint64_t MissionController::snapshotFlowDigestOnce() {
-    FlowRunFn fn = resolveFlowRun();
-    if (!fn) return 0;
-    char buf[1024] = {};
-    if (fn("", buf, static_cast<int>(sizeof(buf))) != 1 || buf[0] == '\0') return 0;
-    return fnv1a64(buf, std::strlen(buf));
+    return StoryCoopController::snapshotFlowDigestOnce();
 }
 
 // ---- Guest Solo-Mission Suppression & Guaranteed Baseline Restore ----------------------------------------------

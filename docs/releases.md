@@ -6,6 +6,17 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.16.2 · Hardened S8 story co-op, deterministic flowDigest & safe guest save restore
+
+**Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)
+
+- 🛡️ **Deterministic ASLR-free `flowDigest` (`computeFlowDigestFromOutput`)**: switches `snapshotFlowDigestOnce()` (shared by `StoryCoopController`, `MissionController`, and `WorldStateController`) to `flowRun("active 1024")` + `flowRun("finished 4096")`, ignores ASLR/heap header lines and truncated dumps, and hashes sorted unique 8-hex node IDs so two separate PCs produce identical digests
+- 💾 **Real guest save restore & Preflight lookup**: fixes `getSavesPath` ABI signature to `int (*)(char*, int)` (`4096` B buffer), resolves timestamped backup folder names via `getSaveBackups()` (`findNewestBackupName` with traversal guard) so `savesRestore` reliably restores `before-luzlink-coop-activate`, and switches `PreflightManager` lookup from `mods\Luz\backups` to `mods\Luz\saves`
+- 🧭 **S8.8 / S8.9 live guards**: raises checkpoint reset auto-detection to `> 120 m` at `> 160 m/s` (`dt <= 2000 ms`, no false highway/hitch teleports), tracks `PLAYER::_IS_OTHER_PROTAGONIST_AVAILABLE` (`0x11826210DD9800F0`) baseline before missions so parked early-story leads don't false-trigger solo spectator mode, and guards `kOverrideBlipColour` with `ecs::hasScriptThreadTable()`
+- Wire-compatible with `0.16.0`/`0.16.1` (`8,344` core checks, `34/34` UDP suites `ALL PASSED`, `478` native hashes with `0` ABI warnings), updated **F4 → Connection → Release notes (`0.16.2`)**
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.16.1 · Zero-flicker S14 focus prompts, S15 unarmed filter & fakepeer echo fix
 
 **Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.1)

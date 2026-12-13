@@ -10,11 +10,11 @@ Verbindliche Regeln & vorab reservierte Protokoll-IDs stehen in [richtlinien.md]
 
 ---
 
-## 1. Geprüfter Gesamtstand (`2026-12-13`, LuzLink `0.16.1`, Protokoll 5 — `S1`–`S16` inkl. `S14`-Flimmerfix, `S15`-Fäuste-Filter & `fakepeer`-Echo-Fix verifiziert & gepackt!)
+## 1. Geprüfter Gesamtstand (`2026-12-13`, LuzLink `0.16.2`, Protokoll 5 — `S1`–`S16` inkl. S8-Story-Koop-Härtung verifiziert & gepackt!)
 
 | Metrik / Bereich | Geprüfter Stand | Bewertung |
 |---|---|---|
-| **Core, Release `0.16.1`, `S14`/`S15`-Fixes & `fakepeer`-Fix (`8.330` Checks)** | **`8.330` Prüfungen bestanden (`build/`, 0 Fehler)!** **`tools/test.ps1 -BuildDir build`: `pass coretest`, `pass LuzLink.asi` (`4.282.368` B), `pass manifest` (`all passed`)!** **`audit-natives.py --strict-abi`: `478` Hashes (`82` Dateien), `0` Blacklist, `0` Unresolved, `0` Source ABI Warnings!** **Alle `34` UDP-Testsuiten (`tools/test-*.py`) verifiziert** (`33/34` im Sammel-Durchlauf inkl. `test-damage.py` `3/3` in Folge & `test-phonetrade.py` `ALL PASSED`; `test-presence.py` unter ungeseedetem `--loss 10` einmal mit `h_rs=0`, im Nachlauf `ALL PASSED`)! **`dist\LuzLink-v0.16.1-win64.zip` (`2.667.152` B) & `-component-win64.zip` (`1.873.432` B) gepackt!** | `LuzLink.luz.json`: **`18` Seiten / `436` `i18n.de`-Keys**, **`v0.16.1`** direkt für den 2-PC-Start in `mods\` bereitgestellt! |
+| **Core, Release `0.16.2` & S8-Härtung (`8.344` Checks)** | **`8.344` Prüfungen bestanden (`build/`, 0 Fehler)!** **`tools/test.ps1 -BuildDir build`: `pass coretest`, `pass LuzLink.asi` (`4.295.168` B), `pass manifest` (`all passed`)!** **`audit-natives.py --strict-abi`: `478` Hashes (`82` Dateien, `1.449` Call-Sites), `0` Blacklist, `0` Unresolved, `0` Source ABI Warnings!** **Alle `34 / 34` UDP-Testsuiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED` (`0 failed`)!** **`dist\LuzLink-v0.16.2-win64.zip` (`2.673.939` B) & `-component-win64.zip` (`1.878.811` B) gepackt!** | `LuzLink.luz.json`: **`18` Seiten / `436` `i18n.de`-Keys**, **`v0.16.2`** direkt für den 2-PC-Start in `mods\` bereitgestellt! |
 | **Live-Crash-Forensik (`mods\Luz\crash\20261213-*`)** | **Alle 3 Live-Crashes (`04:33:58`, `04:55:15`, `05:39:30`) lückenlos aufgeklärt:**<br>• **Crashes #2 & #3 (`04:55:15` & `05:39:30`, `larp-image+0x29E0880`):** `0x44C7D18B3358FD04` (`_GET_VEHICLE_STEERING_ANGLE`) warf `0xC0000005`, leakte den globalen Engine-Spinlock **`[0x0AAD44E0]`**, fror alle Spiel-Threads ein und löste exakt **`30,80 s` / `30,91 s`** später den RAGE-Hang-Watchdog aus! (Im Quellcode `05:39–05:42` bereits entfernt + 2 Fehl-Aliase `CLEAR_PED_LAST_DAMAGE_BONE` & `_IS_PED_CURRENT_WEAPON_SILENCED` bereinigt, **aber `build\Release` & `mods\Luz` noch nicht neu gebaut/installiert!**)<br>• **Crash #1 (`04:33:58`, `LuzLink.asi+0x310E`):** `238 ms` nach `Einfg`-Reload auf `luzui`-Thread `8892` in `View::View(const View&)` → `std::string(const std::string&)` (`read of 0x0`) wegen asynchronem Modul-Teardown & Cross-Thread-Rennen (`OV-15`). | **Kein einziger Native-Fault ist in GTA VI überlebbar** (wegen `[0x0AAD44E0]`-Leak!). Alle 73 unsicheren Natives müssen per Disassembly abgesichert werden (`OV-17`). |
 | **Live-Performance-Forensik (`PROF slow tick`)** | Im Live-Log `04:54:41–04:54:44` traten trotz `< 1,0 ms`-Ziel massive Ruckler auf:<br>• **`draw=251 ms`** (Fiber-Yield in `LuzHook`-Spawning/Weapon-Streaming unter gehaltenem `netLock_`!)<br>• **`shared_.tick=29..43 ms`** alle `500 ms` (4× `scanNearby` + Mod-/Outfit-Kit-Reads im selben Tick + `O(N)` `idOf()`)<br>• **`worldState_.tick=5..6 ms`** (2,1-MB-Kopie & 65.536-Slot-Scan der IPL-Swiss-Table in einem Frame)<br>• **`sendLocal=2..4 ms`** (25–40× redundante Basis-Natives pro Tick, jeder mit `[0x0AAD44E0]`-Spinlock!). | Vollständig lokalisiert in **`OV-16`** — klarer Umbaupfad auf `< 0,6 ms` Ø / `< 2,0 ms` Max! |
 
@@ -52,6 +52,24 @@ Auf Wunsch des Projektleiters wurde [masterplan.md](masterplan.md) komplett umge
 ---
 
 ## 4. Prüfchronik (Overseer-Log)
+
+### `2026-12-13 · 22:15` — Overseer- & Release-Check #38 (**`LuzLink 0.16.2` mit 6 S8-Story-Koop-Audit-Fixes abgenommen, `34 / 34` UDP-Suiten `ALL PASSED` & Release `v0.16.2` veröffentlicht!**)
+- **Neue S8-/Preflight-Korrekturen (`21:53–21:54` in `dev\luzlink`, abgenommen in `0.16.2`, `kLinkVersion = 0x001002`):**
+  - **Deterministischer ASLR-freier `flowDigest` (`core/include/luzlink/storycoop.h`, `core/src/storycoop.cpp`, `plugin/storycoop.cpp`, `plugin/mission.cpp`, `plugin/worldstate.cpp`):** `computeFlowDigestFromOutput()` parst `flowRun("active 1024")` + `flowRun("finished 4096")`, ignoriert ASLR-/Heap-Header und gekürzte Tabellen-Auszüge (`(listed ...`) und hasht sortierte eindeutige 8-Hex-Node-IDs (FNV-1a), sodass zwei PCs auf demselben Save denselben `flowDigest` ermitteln.
+  - **Echte Gast-Save-Rückkehr (`querySavesPath`, `findNewestBackupName`, `queryNewestBackupForReason`):** Korrigiert `getSavesPath`-ABI auf `int (*)(char*, int)` (`4096` B Puffer) und löst über `getSaveBackups()` gezielt den zeitgestempelten Ordnernamen für `savesRestore` auf (inkl. Pfad-Traversal-Schutz).
+  - **`Preflight`-Backup-Pfad (`plugin/preflight.cpp`):** Prüft `mods\Luz\saves` (Unterordner) statt `mods\Luz\backups`.
+  - **`S8.8` Checkpoint-Geschwindigkeitsschutz (`shouldTriggerCheckpointTeleport`):** Erst bei `> 120 m` & `> 160 m/s` (`0 < dt <= 2000 ms`, keine Fehlauslösung im Straßenverkehr oder bei `> 2 s`-Rucklern).
+  - **`S8.9` Solo-Missions-Protagonisten-Schutz (`shouldDetectAutoSoloMission`, `PLAYER::_IS_OTHER_PROTAGONIST_AVAILABLE` `0x11826210DD9800F0`):** Verhindert fälschliches Auslösen des Solo-Zuschauermodus, wenn die zweite Hauptfigur im frühen Story-Abschnitt ohnehin geparkt war; `syncObjectiveBlips()` prüft zudem `ecs::hasScriptThreadTable()`.
+  - **`tests/storycoop.inc`:** +14 deterministische Unit-Checks (`flowDigest`, Backup-Lookup + Traversal-Schutz, Teleport-Guard & Solo-Erkennung).
+- **Gesamtprüfung auf finalem Release-Bau (`build/`):**
+  - `build\Release\coretest.exe` (`2.216.960` B): **`8.344 passed, 0 failed`**.
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.295.168` B), `pass manifest` (`18` Seiten, `436` `i18n.de`-Keys) — `all passed`**.
+  - `python -I tools/audit-natives.py --strict-abi`: **`478` Unique Hashes über `82` Dateien (`1.449` Call-Sites + `449` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **Alle 34 `tools/test-*.py` (`build`, `fakepeer.exe` `1.173.504` B):** **`34 / 34 ALL PASSED` in einem einzigen Durchlauf (`0 failed`)**.
+- **Paketierung (`tools/package.ps1 -Version 0.16.2 -BuildDir build`):**
+  - `LuzLink-v0.16.2-win64.zip`: **`2.673.939` B** (SHA-256 `219272f271e7140f9b6064e604174455ca0a13c78a0813f28fec575f4cbf0454`)
+  - `LuzLink-v0.16.2-component-win64.zip`: **`1.878.811` B** (SHA-256 `a66bd545abe366ef63bf21a15b9dd3ac4febd037df62f36a33ef96224a2698e0`)
+  - `LuzLink.asi`: **`4.295.168` B** (SHA-256 `5d1d7b19dc6adf387dda2b22b3068d45e7be920c1235e456c901862fd3967f98`)
 
 ### `2026-12-13 · 21:50` — Overseer- & Release-Check #37 (**`LuzLink 0.16.1` komplett abgenommen, `fakepeer`-Loopback-Echo-Fix `3/3` in `test-damage.py` verifiziert & Release `v0.16.1` veröffentlicht!**)
 - **Neuer Patch-Stand (`0.16.1`, `kLinkVersion = 0x001001`, kompatibel zu `0.16.0`):**

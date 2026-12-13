@@ -65,12 +65,13 @@ std::string PreflightManager::findLatestBackupStamp() const {
     if (homeDir_.empty()) return {};
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path dir = fs::path(homeDir_) / L"backups";
+    const fs::path dir = fs::path(homeDir_) / L"saves";
     if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) return {};
     fs::file_time_type newest{};
     std::string bestName;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         if (ec) break;
+        if (!entry.is_directory(ec)) continue;
         const auto wt = entry.last_write_time(ec);
         if (ec) continue;
         if (bestName.empty() || wt > newest) {
@@ -287,8 +288,8 @@ bool PreflightManager::triggerSaveBackup(const char* tag, const NotifyFn& notify
                       tag && tag[0] ? tag : "before-luzlink-session", stamp.c_str());
         logLine(line);
         if (notify)
-            notify("Save backup created in mods\\Luz\\backups (" + stamp + ").",
-                   "Spielstand-Backup unter mods\\Luz\\backups erstellt (" + stamp + ").", 1);
+            notify("Save backup created in mods\\Luz\\saves (" + stamp + ").",
+                   "Spielstand-Backup unter mods\\Luz\\saves erstellt (" + stamp + ").", 1);
     } else {
         logLine("LuzLink: preflight: savesBackup failed or unavailable");
         if (notify)

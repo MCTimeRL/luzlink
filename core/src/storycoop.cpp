@@ -1315,4 +1315,139 @@ StoryCoopStats StoryCoopSync::stats(uint32_t now) const {
     return s;
 }
 
+// ---- Pure-core S8.1*/S8.8/S8.9 deterministic helpers ------------------------------------------------------------
+
+namespace {
+
+bool parseHex8(const std::string& tok, uint32_t& out) {
+    if (tok.size() != 8) return false;
+    uint32_t v = 0;
+    for (unsigned char c : tok) {
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= static_cast<uint32_t>(c - '0');
+        else if (c >= 'A' && c <= 'F') v |= static_cast<uint32_t>(c - 'A' + 10);
+        else if (c >= 'a' && c <= 'f') v |= static_cast<uint32_t>(c - 'a' + 10);
+        else return false;
+    }
+    out = v;
+    return true;
+}
+
+void parseFlowNodeLines(const char* text, std::vector<uint32_t>& outIds, bool& truncated) {
+    outIds.clear();
+    truncated = false;
+    if (!text || text[0] == '\0') return;
+    std::istringstream iss(text);
+    std::string line;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.find("(listed ") != std::string::npos) {
+            truncated = true;
+            continue;
+        }
+        // Only accept pure 8-hex-digit node-ID lines (automatically skips ASLR/heap header and error lines).
+        std::istringstream ls(line);
+        std::string tok;
+        std::vector<uint32_t> lineIds;
+        bool lineOk = true;
+        while (ls >> tok) {
+            uint32_t id = 0;
+            if (!parseHex8(tok, id)) {
+                lineOk = false;
+                break;
+            }
+            lineIds.push_back(id);
+        }
+        if (lineOk && !lineIds.empty()) {
+            outIds.insert(outIds.end(), lineIds.begin(), lineIds.end());
+        }
+    }
+    std::sort(outIds.begin(), outIds.end());
+    outIds.erase(std::unique(outIds.begin(), outIds.end()), outIds.end());
+}
+
+void fnvMixByte(uint64_t& h, uint8_t b) {
+    h ^= b;
+    h *= 1099511628211ull;
+}
+
+void fnvMixU32(uint64_t& h, uint32_t v) {
+    fnvMixByte(h, static_cast<uint8_t>(v & 0xFFu));
+    fnvMixByte(h, static_cast<uint8_t>((v >> 8) & 0xFFu));
+    fnvMixByte(h, static_cast<uint8_t>((v >> 16) & 0xFFu));
+    fnvMixByte(h, static_cast<uint8_t>((v >> 24) & 0xFFu));
+}
+
+}  // namespace
+
+uint64_t computeFlowDigestFromOutput(const char* activeText, const char* finishedText) {
+    std::vector<uint32_t> activeIds;
+    std::vector<uint32_t> finishedIds;
+    bool actTrunc = false;
+    bool finTrunc = false;
+    parseFlowNodeLines(activeText, activeIds, actTrunc);
+    parseFlowNodeLines(finishedText, finishedIds, finTrunc);
+
+    // A truncated hash-table dump depends on per-process dictionary bucket order; never mix a partial set!
+    if (finTrunc) finishedIds.clear();
+    if (actTrunc) activeIds.clear();
+    if (activeIds.empty() && finishedIds.empty()) return 0;
+
+    uint64_t h = 14695981039346656037ull;
+    fnvMixByte(h, 'A');
+    fnvMixU32(h, static_cast<uint32_t>(activeIds.size()));
+    for (uint32_t id : activeIds) fnvMixU32(h, id);
+    if (!finishedIds.empty()) {
+        fnvMixByte(h, 'F');
+        fnvMixU32(h, static_cast<uint32_t>(finishedIds.size()));
+        for (uint32_t id : finishedIds) fnvMixU32(h, id);
+    }
+    return h != 0 ? h : 1ull;
+}
+
+std::string findNewestBackupName(const char* backupList, const char* reason) {
+    if (!backupList || backupList[0] == '\0' || !reason || reason[0] == '\0') return {};
+    const std::string want(reason);
+    const std::string suffix = "-" + want;
+    std::istringstream iss(backupList);
+    std::string line;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        const size_t tab = line.find('\t');
+        const std::string name = (tab == std::string::npos) ? line : line.substr(0, tab);
+        const std::string rsn = (tab == std::string::npos) ? std::string{} : line.substr(tab + 1);
+        if (name.empty()) continue;
+        if (name.find('\\') != std::string::npos || name.find('/') != std::string::npos ||
+            name.find("..") != std::string::npos) {
+            continue;
+        }
+        const bool reasonMatch = !rsn.empty() ? (rsn == want)
+                                              : (name.size() > suffix.size() &&
+                                                 name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0);
+        if (reasonMatch) return name;
+    }
+    return {};
+}
+
+bool shouldTriggerCheckpointTeleport(Vec3 prevPos, uint32_t prevMs, Vec3 curPos, uint32_t curMs) {
+    if (!finiteVec3(prevPos) || !finiteVec3(curPos)) return false;
+    const int32_t dtMs = static_cast<int32_t>(curMs - prevMs);
+    if (dtMs <= 0 || dtMs > 2000) return false;
+    const float dist = length(curPos - prevPos);
+    if (dist <= 120.f || dist >= 15000.f) return false;
+    const float speedMps = dist / (static_cast<float>(dtMs) * 0.001f);
+    return speedMps > 160.f;
+}
+
+bool shouldDetectAutoSoloMission(bool missionActive, bool cutscenePlaying, bool secPresent,
+                                 bool secWasPresentBeforeMission, bool otherProtagCheckKnown,
+                                 bool otherProtagAvailBeforeMission, bool otherProtagAvailNow) {
+    if (!missionActive || cutscenePlaying) return false;
+    if (otherProtagCheckKnown) {
+        return otherProtagAvailBeforeMission && !otherProtagAvailNow && !secPresent;
+    }
+    return secWasPresentBeforeMission && !secPresent;
+}
+
 }  // namespace luzlink

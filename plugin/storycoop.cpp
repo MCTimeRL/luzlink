@@ -42,6 +42,8 @@ constexpr uint64_t kSetCamFov = 0x77262BD6D89991A6ull;
 constexpr uint64_t kSetCamActive = 0x9EC7FF3778D6A435ull;
 constexpr uint64_t kDestroyCam = 0x2802AEBAB1981F49ull;
 constexpr uint64_t kRenderScriptCams = 0x1B6BD1B0CCD7EE98ull;
+// Verified GTA VI 1.0.2.1 (745 YSC calls, 4-insn null-safe [0xA94B7A8]+0x13C): PLAYER::_IS_OTHER_PROTAGONIST_AVAILABLE
+constexpr uint64_t kIsOtherProtagonistAvailable = 0x11826210DD9800F0ull;
 
 constexpr Hash kObjectiveBlipStyle = 0x1857A152u;  // blip_style_objective
 constexpr int kColorObjective = 0x0490DEB3;        // COLOR_OBJECTIVE (yellow)
@@ -79,16 +81,6 @@ void writeIniBool(const std::wstring& ini, const wchar_t* key, bool val) {
     if (!ini.empty()) WritePrivateProfileStringW(L"story", key, val ? L"1" : L"0", ini.c_str());
 }
 
-uint64_t fnv1a64(const void* data, size_t n) {
-    uint64_t h = 14695981039346656037ull;
-    const auto* p = static_cast<const uint8_t*>(data);
-    for (size_t i = 0; i < n; ++i) {
-        h ^= p[i];
-        h *= 1099511628211ull;
-    }
-    return h;
-}
-
 uint64_t hashPrefix64(const crypto::Hash& h) {
     uint64_t v = 0;
     for (int i = 0; i < 8; ++i) v = (v << 8) | h[static_cast<size_t>(i)];
@@ -100,14 +92,15 @@ uint64_t hashPrefix64(const crypto::Hash& h) {
 // ---- Dynamic LuzHook SDK bridges (Einfg hot-reload safe) --------------------------------------------------------
 
 std::wstring StoryCoopController::querySavesPath() {
-    using GetSavesPathFn = const char* (*)();
+    using GetSavesPathFn = int (*)(char*, int);
     HMODULE mod = GetModuleHandleW(L"LuzHook.dll");
     if (!mod) return {};
     auto fn = reinterpret_cast<GetSavesPathFn>(GetProcAddress(mod, "getSavesPath"));
     if (!fn) return {};
-    const char* p = fn();
-    if (!p || !*p) return {};
-    return widenUtf8(p);
+    char buf[4096]{};
+    const int n = fn(buf, static_cast<int>(sizeof(buf)));
+    if (n <= 0 || n >= static_cast<int>(sizeof(buf)) || buf[0] == '\0') return {};
+    return widenUtf8(buf);
 }
 
 bool StoryCoopController::triggerSavesBackup(const char* reason) {
@@ -119,17 +112,30 @@ bool StoryCoopController::triggerSavesBackup(const char* reason) {
     return fn(reason) != 0;
 }
 
+std::string StoryCoopController::queryNewestBackupForReason(const char* reason) {
+    using GetSaveBackupsFn = int (*)(char*, int);
+    if (!reason || reason[0] == '\0') return {};
+    HMODULE mod = GetModuleHandleW(L"LuzHook.dll");
+    if (!mod) return {};
+    auto fn = reinterpret_cast<GetSaveBackupsFn>(GetProcAddress(mod, "getSaveBackups"));
+    if (!fn) return {};
+    std::string buf(8192, '\0');
+    const int n = fn(buf.data(), static_cast<int>(buf.size()));
+    if (n <= 0 || buf[0] == '\0') return {};
+    return findNewestBackupName(buf.c_str(), reason);
+}
+
 uint64_t StoryCoopController::snapshotFlowDigestOnce() {
     using FlowRunFn = int (*)(const char*, char*, int);
     HMODULE mod = GetModuleHandleW(L"LuzHook.dll");
     if (!mod) return 0;
     auto fn = reinterpret_cast<FlowRunFn>(GetProcAddress(mod, "flowRun"));
     if (!fn) return 0;
-    char buf[1024]{};
-    if (fn("status", buf, static_cast<int>(sizeof(buf))) <= 0) return 0;
-    size_t len = 0;
-    while (len < sizeof(buf) && buf[len] != '\0') ++len;
-    return len > 0 ? fnv1a64(buf, len) : 0;
+    std::string actBuf(16384, '\0');
+    std::string finBuf(49152, '\0');
+    (void)fn("active 1024", actBuf.data(), static_cast<int>(actBuf.size()));
+    (void)fn("finished 4096", finBuf.data(), static_cast<int>(finBuf.size()));
+    return computeFlowDigestFromOutput(actBuf.c_str(), finBuf.c_str());
 }
 
 // ---- Lifecycle & Settings ---------------------------------------------------------------------------------------
@@ -143,9 +149,12 @@ void StoryCoopController::load(const std::wstring& dataDir, const std::wstring& 
     if (!activeSaveSentinelPath_.empty() &&
         GetPrivateProfileIntW(L"coop_save", L"active", 0, activeSaveSentinelPath_.c_str()) != 0) {
         wchar_t slotBuf[64] = {};
+        wchar_t backupBuf[160] = {};
         GetPrivateProfileStringW(L"coop_save", L"slot", L"", slotBuf, 64, activeSaveSentinelPath_.c_str());
+        GetPrivateProfileStringW(L"coop_save", L"backup", L"", backupBuf, 160, activeSaveSentinelPath_.c_str());
         coopSaveActivated_ = true;
         activatedSlotName_ = narrowUtf8(slotBuf);
+        activatedBackupName_ = narrowUtf8(backupBuf);
     }
 
     cfg_.autosaveLock = readIniBool(iniPath_, L"autosave_lock", true);
@@ -215,7 +224,13 @@ void StoryCoopController::onConnected(bool host, uint32_t now) {
     sessionActive_ = true;
     nextPollAt_ = 0;
     havePrevHostPos_ = false;
+    prevHostPosAtMs_ = 0;
     manualObjectivesActive_ = false;
+    prevMissionActive_ = false;
+    secWasPresentBeforeMission_ = false;
+    otherProtagAvailBeforeMission_ = false;
+    lastSecPresent_ = false;
+    lastOtherProtagAvail_ = false;
     sync_.reset(host, now);
     sync_.configure(cfg_);
     removeAllObjectiveBlips();
@@ -234,6 +249,12 @@ void StoryCoopController::onLeave(uint32_t now) {
     sessionActive_ = false;
     manualObjectivesActive_ = false;
     havePrevHostPos_ = false;
+    prevHostPosAtMs_ = 0;
+    prevMissionActive_ = false;
+    secWasPresentBeforeMission_ = false;
+    otherProtagAvailBeforeMission_ = false;
+    lastSecPresent_ = false;
+    lastOtherProtagAvail_ = false;
     stopCurtain();
     destroySpectatorCamera();
     removeAllObjectiveBlips();
@@ -288,7 +309,10 @@ void StoryCoopController::engageSaveGuard() {
     guardRec_ = {};
     guardRec_.active = true;
     guardRec_.pid = GetCurrentProcessId();
-    guardRec_.backupName = hasBackup_ ? "before-luzlink-story" : "";
+    if (hasBackup_) {
+        guardRec_.backupName = queryNewestBackupForReason("before-luzlink-story");
+        if (guardRec_.backupName.empty()) guardRec_.backupName = "before-luzlink-story";
+    }
 
     std::error_code ec;
     const std::filesystem::path root(savesRoot);
@@ -413,10 +437,12 @@ bool StoryCoopController::activateStagedHostSave(const StoryBytes* guestSlot, ui
     }
 
     // Write atomic crash-safe sentinel so leaving or next startup restores the guest's untouched original saves.
+    const std::string backupFolder = queryNewestBackupForReason("before-luzlink-coop-activate");
     const uint64_t h64 = hashPrefix64(parts.sha256);
     if (!activeSaveSentinelPath_.empty()) {
         WritePrivateProfileStringW(L"coop_save", L"active", L"1", activeSaveSentinelPath_.c_str());
-        WritePrivateProfileStringW(L"coop_save", L"backup", L"before-luzlink-coop-activate",
+        WritePrivateProfileStringW(L"coop_save", L"backup",
+                                   widenUtf8(backupFolder.empty() ? "before-luzlink-coop-activate" : backupFolder).c_str(),
                                    activeSaveSentinelPath_.c_str());
         WritePrivateProfileStringW(L"coop_save", L"slot", widenUtf8(parts.slotName).c_str(),
                                    activeSaveSentinelPath_.c_str());
@@ -427,6 +453,7 @@ bool StoryCoopController::activateStagedHostSave(const StoryBytes* guestSlot, ui
     }
     coopSaveActivated_ = true;
     activatedSlotName_ = parts.slotName;
+    activatedBackupName_ = backupFolder;
     guardRec_.stagedPath = narrowUtf8(stageDir.wstring());
     guardRec_.stagedHashPrefix = h64;
     writeGuardFile();
@@ -443,11 +470,21 @@ bool StoryCoopController::activateStagedHostSave(const StoryBytes* guestSlot, ui
 bool StoryCoopController::restoreSaveGuardAction(uint32_t now, const NotifyFn& notify) {
     if (host_) return false;
     releaseSaveGuard();
+    bool restoreScheduled = false;
+    bool restoreAttempted = false;
     if (coopSaveActivated_) {
+        restoreAttempted = true;
+        std::string target = activatedBackupName_;
+        // Legacy sentinel files may have stored the raw reason string instead of the timestamped folder name.
+        if (target.empty() || target == "before-luzlink-coop-activate") {
+            target = queryNewestBackupForReason("before-luzlink-coop-activate");
+        }
         using SavesRestoreFn = int (*)(const char*);
-        if (HMODULE mod = GetModuleHandleW(L"LuzHook.dll")) {
-            if (auto fn = reinterpret_cast<SavesRestoreFn>(GetProcAddress(mod, "savesRestore"))) {
-                fn("before-luzlink-coop-activate");
+        if (!target.empty()) {
+            if (HMODULE mod = GetModuleHandleW(L"LuzHook.dll")) {
+                if (auto fn = reinterpret_cast<SavesRestoreFn>(GetProcAddress(mod, "savesRestore"))) {
+                    restoreScheduled = (fn(target.c_str()) != 0);
+                }
             }
         }
         if (!activeSaveSentinelPath_.empty()) {
@@ -455,10 +492,18 @@ bool StoryCoopController::restoreSaveGuardAction(uint32_t now, const NotifyFn& n
         }
         coopSaveActivated_ = false;
         activatedSlotName_.clear();
+        activatedBackupName_.clear();
     }
-    sync_.noteGuestSaveStaged(SaveStageState::Restored, 0, "restored", now);
-    if (notify) notify("Original guest save & write protection restored cleanly",
-                       "Original-Gast-Spielstand & Schreibschutz sauber wiederhergestellt", 1);
+    sync_.noteGuestSaveStaged(SaveStageState::Restored, 0, restoreScheduled ? "restored-scheduled" : "restored", now);
+    if (notify) {
+        if (restoreAttempted && !restoreScheduled) {
+            notify("Write protection released, but automatic save restore backup was not found in mods\\Luz\\saves",
+                   "Schreibschutz gelöst, aber das Sicherungs-Backup für die Rückkehr fehlte in mods\\Luz\\saves", 2);
+        } else {
+            notify("Original guest save & write protection restored cleanly",
+                   "Original-Gast-Spielstand & Schreibschutz sauber wiederhergestellt", 1);
+        }
+    }
     return true;
 }
 
@@ -571,7 +616,7 @@ void StoryCoopController::syncObjectiveBlips() {
                 if (nativeExists(kBlipAddForCoords)) {
                     const Hash style = o.styleHash != 0 ? o.styleHash : kObjectiveBlipStyle;
                     objBlips_[i] = lh::invoke<int>(kBlipAddForCoords, style, toGame(o.pos));
-                    if (objBlips_[i] != 0 && nativeExists(kOverrideBlipColour)) {
+                    if (objBlips_[i] != 0 && nativeExists(kOverrideBlipColour) && ecs::hasScriptThreadTable()) {
                         const int col = o.colorHash != 0 ? static_cast<int>(o.colorHash) : kColorObjective;
                         lh::invoke<void>(kOverrideBlipColour, objBlips_[i], TRUE, col);
                     }
@@ -784,8 +829,23 @@ void StoryCoopController::tick(Link& link, const SharedWorld& shared, uint32_t n
                 sync_.updateHostCompanion(false, CompanionTaskKind::None, {}, 0, "", now);
             }
         }
-        sync_.observeHostSoloMission(missionActive && !secPresent && !cutPlaying, missionActive ? 1u : 0u,
-                                     "Zweite Hauptfigur nicht in Mission", now);
+        const bool otherAvailKnown = nativeExists(kIsOtherProtagonistAvailable);
+        const bool otherAvailNow =
+            otherAvailKnown && lh::invoke<BOOL>(kIsOtherProtagonistAvailable) != FALSE;
+        if (!missionActive) {
+            prevMissionActive_ = false;
+            lastSecPresent_ = secPresent;
+            lastOtherProtagAvail_ = otherAvailNow;
+        } else if (!prevMissionActive_) {
+            prevMissionActive_ = true;
+            secWasPresentBeforeMission_ = lastSecPresent_;
+            otherProtagAvailBeforeMission_ = lastOtherProtagAvail_;
+        }
+        const bool soloCand = shouldDetectAutoSoloMission(
+            missionActive, cutPlaying, secPresent, secWasPresentBeforeMission_, otherAvailKnown,
+            otherProtagAvailBeforeMission_, otherAvailNow);
+        sync_.observeHostSoloMission(soloCand, missionActive ? 1u : 0u,
+                                     "Zweite Hauptfigur in dieser Mission gesperrt", now);
 
         // S8.8 Auto objective discovery (Host waypoint while mission active, unless manually overridden)
         if (cfg_.missionObjectives && missionActive && !manualObjectivesActive_) {
@@ -807,15 +867,16 @@ void StoryCoopController::tick(Link& link, const SharedWorld& shared, uint32_t n
             sync_.clearHostObjectives(now);
         }
 
-        // S8.8 Checkpoint reset auto-detection (Host sudden teleport > 45 m while mission active)
+        // S8.8 Checkpoint reset auto-detection (Host genuine teleport > 120 m & > 160 m/s, ignoring >2 s hitches)
         if (cfg_.missionObjectives && missionActive && meOk && havePrevHostPos_ && !cutPlaying) {
-            if (length(myPos - prevHostPos_) > 45.f && length(myPos - prevHostPos_) < 15000.f) {
+            if (shouldTriggerCheckpointTeleport(prevHostPos_, prevHostPosAtMs_, myPos, now)) {
                 sync_.triggerCheckpointReset(myPos, myHeading, CheckpointReason::Checkpoint, "Missions-Checkpoint",
                                              now);
             }
         }
         if (meOk) {
             prevHostPos_ = myPos;
+            prevHostPosAtMs_ = now;
             havePrevHostPos_ = true;
         }
     }

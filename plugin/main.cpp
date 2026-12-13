@@ -266,7 +266,7 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.16.1, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
+    logLine("LuzLink: loaded (0.16.2, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
             "F11 line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
