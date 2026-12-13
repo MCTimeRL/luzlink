@@ -1,14 +1,22 @@
-[![LuzLink · GTA VI story mode co-op](https://raw.githubusercontent.com/acuteflower/luzlink/main/docs/brand/link.svg)](https://acuteflower.github.io/luz/luzlink.de.html)
+[![LuzLink · GTA VI story mode co-op](docs/brand/hero-luzlink.png)](https://acuteflower.github.io/luz/luzlink.de.html)
 
 # LuzLink · GTA 6 im Story-Modus zu zweit spielen
 
-**[↓ Windows-Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.de.html) · [English](README.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose)
+**[↓ Windows-Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.de.html) · [English](README.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [Kooperation vorschlagen](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose)
 
 Einer fährt, der andere markiert die nächste Abzweigung. Spielt Jason und Lucia an zwei PCs, steigt ins gleiche Auto und tauscht unterwegs die Rollen. LuzLink ist eine Koop-Mod für GTA VI auf Basis von LuzHook.
 
 > **0.14.0 · Release Candidate** · Windows x64 · VODKA · GTA VI `1.0.2.1` / `1794606036`
 
 > Nutzt gleiche Versionen und sichert eure Spielstände separat. Missions- und Spielstandabgleich sind experimentell. Ein kompletter Durchlauf auf zwei PCs steht noch aus. Kein GTA Online, keine Spieldateien enthalten.
+
+## Was können wir zusammen machen?
+
+Startet mit einer kurzen Fahrt durch ein Viertel, das nur einer von euch kennt. Der Beifahrer markiert mit **B** die nächste Abzweigung, warnt per Doppeltipp oder schreibt mit **Y** eine Nachricht. Am nächsten Halt könnt ihr euch nebeneinanderstellen und mit **T** einen Rollentausch anfragen.
+
+LuzLink verbindet zwei getrennte Spiele. Beide brauchen einen eigenen PC und denselben unterstützten Build. LuzHook lädt das Plugin. Im **F4**-Menü findet ihr Einladungen und die Verbindungsdiagnose. Im selben Netzwerk könnt ihr direkt nach einem Host suchen. Über das Internet schickt ihr eure Einladung privat an einen Freund. Discord ist optional.
+
+Wenn gerade nur ein PC zur Verfügung steht, könnt ihr mit **F9** die lokale Bewegungswiedergabe ausprobieren. Für einen Koop-Test vergleicht beide Bildschirme beim Einsteigen, beim Losfahren und nach einer erneuten Verbindung.
 
 ## Eure erste gemeinsame Fahrt
 
@@ -24,6 +32,19 @@ Einer fährt, der andere markiert die nächste Abzweigung. Spielt Jason und Luci
 | Rollentausch | **T** | Nebeneinander anfragen |
 | Wiederbeleben | **E** | In der Nähe zwei Sekunden halten |
 | Einzeltest | **F9** | Die eigene Bewegung als Geist sehen |
+
+<!-- community:start -->
+## Mach mit bei LuzLink
+
+Wir freuen uns über Kooperationen. Ob ihr einen Abend mit uns testet oder LuzLink in euren Launcher integrieren möchtet, eine kurze Idee auf Deutsch oder Englisch reicht für den Anfang.
+
+- **Gemeinsam testen** — Fahrt zu zweit dieselbe Strecke. Verschwindet der Beifahrer, beschreibt die erste Abweichung zwischen euren Ansichten und ob ein erneuter Beitritt hilft.
+- **Eine Integration entwickeln** — Ihr entwickelt einen Launcher oder eine andere Koop-Mod? Nennt uns euren Ziel-Build und den Updateweg. Gemeinsam können wir Abhängigkeiten prüfen und einen ersten Kompatibilitätstest planen.
+- **Beide Perspektiven zeigen** — Wir freuen uns über Bildpaare, kurze Clips und Anleitungen. Sagt uns, wie wir euch nennen dürfen. Blendet vor dem Teilen Codes, Adressen und Discord-Namen aus.
+
+[Kooperation vorschlagen](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [Mitmachen](https://github.com/acuteflower/luzlink/blob/main/CONTRIBUTING.md) · [Screenshot-Leitfaden](https://github.com/acuteflower/luz/blob/main/docs/brand/ingame/README.md)
+
+<!-- community:end -->
 
 ## Wenn etwas hakt
 

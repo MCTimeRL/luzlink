@@ -1,14 +1,22 @@
-[![LuzLink · GTA VI story mode co-op](https://raw.githubusercontent.com/acuteflower/luzlink/main/docs/brand/link.svg)](https://acuteflower.github.io/luz/luzlink.html)
+[![LuzLink · GTA VI story mode co-op](docs/brand/hero-luzlink.png)](https://acuteflower.github.io/luz/luzlink.html)
 
 # LuzLink · Two-player co-op for GTA VI story mode
 
-**[↓ Download for Windows](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.html) · [Deutsch](README.de.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose)
+**[↓ Download for Windows](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.html) · [Deutsch](README.de.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [Collaborate](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose)
 
 One of you drives. The other marks the next turn. Play Jason and Lucia on two PCs, share a car and switch leads without leaving the session. LuzLink is a GTA 6 story mode mod built on LuzHook.
 
 > **0.14.0 · Release Candidate** · Windows x64 · VODKA · GTA VI `1.0.2.1` / `1794606036`
 
 > Use matching versions and separate save backups. Mission and save sync are experimental. A complete two-PC campaign has yet to be verified. No GTA Online or game files included.
+
+## What can we do together?
+
+Start with a short drive through a neighbourhood only one of you knows. The passenger can mark a turn with **B**, warn the driver with a double tap or send a message with **Y**. When you reach the next stop, stand together and ask to swap leads with **T**.
+
+LuzLink connects two separate games. Each player needs a PC and the same supported build. LuzHook loads the plugin, and the **F4** menu handles invitations and connection diagnostics. On the same network you can look for a local host. For a remote session, share an invitation privately with a friend. Discord is optional.
+
+If you only have one PC available, try **F9** to see how movement is reproduced locally. For a useful co-op test, compare both screens as the passenger gets in, the car pulls away and the players meet again after reconnecting.
 
 ## Your first shared drive
 
@@ -24,6 +32,19 @@ One of you drives. The other marks the next turn. Play Jason and Lucia on two PC
 | Swap roles | **T** | Request while standing together |
 | Revive | **E** | Hold for two seconds nearby |
 | Solo test | **F9** | Replay your movement with a local ghost |
+
+<!-- community:start -->
+## Collaborate with us
+
+We welcome collaborations, from a single evening of playtesting to a shared launcher integration. You can start with a short idea in English or German.
+
+- **Play together** — Try the same trip on two PCs. If a passenger disappears, tell us where the two views first differ and whether reconnecting helps.
+- **Build an integration** — Working on a launcher or another co-op mod? Share your target build and how players install updates. We can compare dependencies and plan a small compatibility test.
+- **Show both perspectives** — We would love paired screenshots, short clips and setup guides. Tell us how to credit you. Hide invite codes, addresses and Discord names before sharing.
+
+[Propose a collaboration](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [Contributing](https://github.com/acuteflower/luzlink/blob/main/CONTRIBUTING.md) · [Screenshot guide](https://github.com/acuteflower/luz/blob/main/docs/brand/ingame/README.md)
+
+<!-- community:end -->
 
 ## If you get stuck
 
