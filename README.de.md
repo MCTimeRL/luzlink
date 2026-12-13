@@ -2,9 +2,9 @@
 
 # LuzLink · GTA 6 im Story-Modus zu zweit spielen
 
-**[↓ Windows-Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.de.html) · [English](README.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [Kooperation vorschlagen](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose)
+**[↓ Windows-Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.de.html) · [English](README.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [Kooperation vorschlagen](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose) · [Offene Ingame-Tests](docs/ingame-tests.md)
 
-Einer fährt, der andere markiert die nächste Abzweigung. Spielt Jason und Lucia an zwei PCs, steigt ins gleiche Auto und tauscht unterwegs die Rollen. LuzLink ist eine Koop-Mod für GTA VI auf Basis von LuzHook.
+Spielt Jason und Lucia im Story-Modus von GTA VI. LuzLink verbindet zwei PCs über LAN oder eine verschlüsselte Direktverbindung. Discord-Einladungen sind optional.
 
 > **0.14.0 · Release Candidate** · Windows x64 · VODKA · GTA VI `1.0.2.1` / `1794606036`
 
@@ -12,11 +12,45 @@ Einer fährt, der andere markiert die nächste Abzweigung. Spielt Jason und Luci
 
 ## Was können wir zusammen machen?
 
-Startet mit einer kurzen Fahrt durch ein Viertel, das nur einer von euch kennt. Der Beifahrer markiert mit **B** die nächste Abzweigung, warnt per Doppeltipp oder schreibt mit **Y** eine Nachricht. Am nächsten Halt könnt ihr euch nebeneinanderstellen und mit **T** einen Rollentausch anfragen.
+**Nachmittags jeder am anderen Ende der Stadt. Abends zusammen einen Laden überfallen. Und auf der Flucht darüber streiten, wer fährt.**
 
-LuzLink verbindet zwei getrennte Spiele. Beide brauchen einen eigenen PC und denselben unterstützten Build. LuzHook lädt das Plugin. Im **F4**-Menü findet ihr Einladungen und die Verbindungsdiagnose. Im selben Netzwerk könnt ihr direkt nach einem Host suchen. Über das Internet schickt ihr eure Einladung privat an einen Freund. Discord ist optional.
+Du stehst noch in der Werkstatt und suchst die richtige Farbe für deinen Wagen. Dein Mitspieler ist schon am anderen Ende der Stadt und hat den Laden gefunden, den ihr euch zusammen anschauen wolltet. Plötzlich wandert seine Markierung über die Karte. Er sitzt längst im nächsten Auto.
 
-Wenn gerade nur ein PC zur Verfügung steht, könnt ihr mit **F9** die lokale Bewegungswiedergabe ausprobieren. Für einen Koop-Test vergleicht beide Bildschirme beim Einsteigen, beim Losfahren und nach einer erneuten Verbindung.
+Genau dafür ist LuzLink gedacht. Ihr spielt beide eine Hauptfigur, jeder am eigenen PC, mit eigener Kamera und eigenen Plänen. Diese Funktionen sind im Release Candidate eingebaut und werden gerade [im Spiel geprüft](docs/ingame-tests.md).
+
+### Getrennt losziehen und euch wiederfinden
+
+- **Jeder macht sein Ding.** Geh schwimmen, erkunde ein Gebäude oder starte eine Nebenaktivität, während dein Mitspieler draußen bleibt. Wenn du Gesellschaft willst, schick eine Einladung oder flieg per SkyCam zum anderen.
+- **„Das Auto da!“** Mit **B** markierst du direkt ein vorbeifahrendes Fahrzeug. Der Ping soll mitfahren. Zweimal drücken warnt vor Gefahr. Teilt einen Wegpunkt oder verabredet euch über **Y** im Chat. Pfeile am Bildschirmrand helfen, wenn der andere aus dem Blick gerät.
+- **Mal die Rollen tauschen.** Trefft euch zu Fuß und haltet **T**, um Jason und Lucia zu tauschen. Achtet auf Blicke, Gesten und Outfits. Wer gerade durch den Fluss geschwommen ist, sollte beim anderen auch nass ankommen.
+
+### Den eigenen Wagen zur gemeinsamen Geschichte machen
+
+Hol deinen Mitspieler ab, tauscht unterwegs die Sitze und überlasst dem neuen Fahrer die Musikauswahl. Vergleicht Lack, Felgen, Beulen, Licht und Hupe auf beiden Bildschirmen. Nehmt ein Motorrad, steigt ins Boot, probiert einen Flug aus oder schaut nach, ob der Anhänger am Ziel noch am Auto hängt.
+
+Einen Lieblingswagen könnt ihr als persönliches Fahrzeug speichern, später wieder rufen, in der Werkstatt verändern und in der **Garage mit vier Stellplätzen** unterbringen. [Gemeinsame Fahrten](docs/fahrzeuge.md) · [Eigene Fahrzeuge](docs/vehowner.md)
+
+### Vom ersten Alarm bis zur geteilten Beute
+
+Ein Ladenüberfall hat einen eigenen Koop-Ablauf. Der Kassierer reagiert, der Zustand der Kasse ändert sich, ihr sammelt die Beute ein und draußen beginnt die gemeinsame Flucht. Standardmäßig wird **50/50 geteilt**. Wer es darauf ankommen lassen will, kann auch „Finder behält alles“ ausprobieren.
+
+Bei der Fahndung spielt es eine Rolle, wie weit ihr voneinander entfernt seid. Um euch herum gleicht LuzLink Verkehr, Passanten, Tiere, Türen, eingesammelte Gegenstände, Uhrzeit und Wetter ab. Geht einer zu Boden, kann der andere helfen. **Beim Wiederbeleben mit dem Testbegleiter kann die Steuerung hängen bleiben.** Vor dem Test bitte [FIX27](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss) lesen.
+
+### Zwischen den Missionen
+
+Schickt euch Geld, gebt ein Medkit weiter, kauft Snacks oder ladet euch gegenseitig in die Unterkunft ein. Wenn beide zustimmen, schlaft ihr gemeinsam sechs Spielstunden weiter. Der Gast hat ein eigenes Koop-Profil. Besonders spannend ist deshalb der zweite Abend. Was ist nach dem erneuten Beitritt noch da? [Wirtschaft und Inventar](docs/wirtschaft.md) · [Läden und Garage](docs/laeden.md)
+
+### Eine Geschichte aus zwei Perspektiven
+
+Der experimentelle Story-Koop umfasst Einladungen zu Missionen, gemeinsame Ziele, Zwischensequenzen, Untertitel, Telefonate und Checkpoints. Ist eine Passage nur für eine Figur vorgesehen, kann der Gast über die Zuschauerkamera dabeibleiben oder wieder frei durch die Stadt ziehen. Vergleicht nach einer Zwischensequenz mal den letzten gesprochenen Satz und das erste neue Ziel auf beiden PCs.
+
+**Ein vollständiger Kampagnendurchlauf auf zwei PCs steht noch aus.** Für Spielstandübertragungen ausschließlich entbehrliche Testprofile verwenden und beide Originale getrennt sichern. [Story-Koop](docs/story-coop.md) · [Dialoge und Checkpoints](docs/dialoge.md)
+
+### Testet mit uns
+
+**[Alle Ingame-Tests und ihr Status](docs/ingame-tests.md)** · **[Ergebnis eintragen](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)** · [Bisherige Berichte](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+Playtest)
+
+Zehn Minuten Zeit? Probiert **CH10** mit einem fahrenden Auto oder **PR02** an einer Ladentür. Jede ID führt zur genauen Prüfung. Oben stehen die vier bekannten Probleme beim Einsteigen, auf der Karte, im dichten Verkehr und beim Wiederbeleben. Erfolgreiche Versuche helfen uns genauso wie Fehlerberichte. Deutsch und Englisch sind beide willkommen.
 
 ## Eure erste gemeinsame Fahrt
 

@@ -2,6 +2,14 @@
 
 [Propose a collaboration](https://github.com/acuteflower/luzlink/issues/new?template=collaboration.md) · [Report a session problem](https://github.com/acuteflower/luzlink/issues/new?template=session.md) · [Screenshot guide](https://github.com/acuteflower/luz/blob/main/docs/brand/ingame/README.md)
 
+## In-game tests · Im Spiel testen
+
+[Pick a case / Fall auswählen](docs/ingame-tests.md) · [Report a result / Ergebnis melden](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)
+
+A single case is enough. Include its ID, both builds, the setup, what each person saw and how often it happened. Passing runs are useful too. A GitHub issue is enough to get started. For a documentation PR, link the report in the test tracker and keep the original ID.
+
+Ein einziger Fall reicht. Für einen ersten Bericht braucht ihr keinen Code und keinen Fork. Nennt die ID, beide Builds, den Aufbau, die Sicht beider Spieler und die Zahl der Versuche. Bei einem Dokumentations-PR bitte den Bericht verlinken, den ursprünglichen Test beibehalten und die Zähler abgleichen.
+
 ## English
 
 You can contribute with two PCs, a translation, a guide or a small code change. Mod authors, launcher maintainers and creators are welcome to start with a short public proposal. Explain which part of the player experience you want to improve and what a first test would look like.
