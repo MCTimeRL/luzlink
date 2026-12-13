@@ -1,4 +1,5 @@
 #include "luzlink/diag.h"
+#include "luzlink/vehicles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,11 @@ MsgKind msgKindOf(uint8_t msgType) {
     case Msg::Animation: return MsgKind::Animation;
     case Msg::Vitals: return MsgKind::Vitals;
     case Msg::Appearance: return MsgKind::Appearance;
+    case Msg::Population: return MsgKind::Population;
+    case Msg::FarPresence: return MsgKind::FarPresence;
+    case Msg::VehicleDetail: return MsgKind::VehicleDetail;
+    case Msg::AimOrMelee: return MsgKind::AimOrMelee;
+    case Msg::StorySync: return MsgKind::StorySync;
     default: return MsgKind::Other;
     }
 }
@@ -58,6 +64,23 @@ EvKind evKindOf(uint8_t evKind) {
     case Ev::SyncCheck: return EvKind::SyncCheck;
     case Ev::Vitals: return EvKind::Vitals;
     case Ev::Appearance: return EvKind::Appearance;
+    case Ev::ProjectileExplosion: return EvKind::ProjectileExplosion;
+    case Ev::Wanted: return EvKind::Wanted;
+    case Ev::WorldProp: return EvKind::WorldProp;
+    case Ev::WorldState: return EvKind::WorldState;
+    case Ev::VehicleAction: return EvKind::VehicleAction;
+    case Ev::Comms: return EvKind::Comms;
+    case Ev::Damage: return EvKind::Damage;
+    case Ev::Melee: return EvKind::Melee;
+    case Ev::Downed: return EvKind::Downed;
+    case Ev::Robbery: return EvKind::Robbery;
+    case Ev::SaveTransfer: return EvKind::SaveTransfer;
+    case Ev::MissionState: return EvKind::MissionState;
+    case Ev::Dialogue: return EvKind::Dialogue;
+    case Ev::Cutscene: return EvKind::Cutscene;
+    case Ev::Economy: return EvKind::Economy;
+    case Ev::Presence: return EvKind::Presence;
+    case Ev::Resync: return EvKind::Resync;
     default: return EvKind::Other;
     }
 }
@@ -69,14 +92,17 @@ const char* ctrlKindName(CtrlKind k) {
 }
 
 const char* msgKindName(MsgKind k) {
-    static const char* const names[] = {"Ped", "Vehicle", "Combat", "World", "Animation", "Entity", "Vitals", "Appearance", "Other"};
+    static const char* const names[] = {"Ped",    "Vehicle",    "Combat",     "World", "Animation",
+                                        "Entity", "Vitals",     "Appearance", "Population", "FarPresence", "VehicleDetail", "AimOrMelee", "StorySync", "Other"};
     const size_t i = static_cast<size_t>(k);
     return i < static_cast<size_t>(MsgKind::Count) ? names[i] : "?";
 }
 
 const char* evKindName(EvKind k) {
-    static const char* const names[] = {"Profile",   "World",     "Probe",  "ProbeEcho", "Notice", "Role", "Pause",
-                                        "Motion",    "SyncCheck", "Animation", "Entity", "Vitals", "Appearance", "Other"};
+    static const char* const names[] = {"Profile",   "World",     "Probe",  "ProbeEcho", "Notice", "Role",   "Pause",
+                                        "Motion",    "SyncCheck", "Animation", "Entity", "Vitals", "Appearance",
+                                        "Explosion", "Wanted",    "WorldProp", "WorldState", "VehicleAction", "Comms",
+                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Other"};
     const size_t i = static_cast<size_t>(k);
     return i < static_cast<size_t>(EvKind::Count) ? names[i] : "?";
 }
@@ -186,6 +212,7 @@ bool decodeEvent(const std::vector<uint8_t>& message, SyncCheckEvent& out) {
 
 void TrafficLog::reset(uint32_t now) {
     cur_ = TrafficSec{};
+    path_ = PathKind::Unknown;
     windowAt_ = now;
     nextSec_ = 1;
     started_ = true;
@@ -214,7 +241,9 @@ void TrafficLog::onState(bool out, uint8_t msgType, size_t bytes) {
     slot.bytes += static_cast<uint32_t>(bytes);
 }
 
-void TrafficLog::onEvent(bool out, uint8_t evKind, size_t bytes) {
+void TrafficLog::onEvent(bool out, uint8_t evKind, size_t bytes, uint8_t subTag) {
+    if (evKind == static_cast<uint8_t>(Ev::VehicleAction) && subTag == kRadioTag && bytes == 10)
+        ++(out ? cur_.radioOut : cur_.radioIn);
     const size_t i = static_cast<size_t>(evKindOf(evKind));
     auto& slot = (out ? cur_.evOut : cur_.evIn)[i];
     slot.count++;
@@ -231,7 +260,13 @@ void TrafficLog::onPacket(bool out, size_t bytes) {
     }
 }
 
-void TrafficLog::onFrame(Sample sample, float errXY, float errZ, bool snapped, uint32_t tickUs) {
+void TrafficLog::onMeet(bool out, size_t bytes) {
+    onPacket(out, bytes);
+    (out ? cur_.meetOut : cur_.meetIn)++;
+}
+
+void TrafficLog::onFrame(Sample sample, float errXY, float errZ, bool snapped, uint32_t tickUs,
+                         const TickPhasesUs* phases) {
     switch (sample) {
     case Sample::Interpolated: cur_.sampleInterp++; break;
     case Sample::Extrapolated: cur_.sampleExtrap++; break;
@@ -251,6 +286,17 @@ void TrafficLog::onFrame(Sample sample, float errXY, float errZ, bool snapped, u
         tickSamples_++;
         tickSumUs_ += tickUs;
         if (tickUs > cur_.tickMaxUs) cur_.tickMaxUs = tickUs;
+    }
+    if (phases) {
+        auto& pk = cur_.tickPeakPhasesUs;
+        pk.total = std::max(pk.total, phases->total);
+        pk.pollNet = std::max(pk.pollNet, phases->pollNet);
+        pk.controllers = std::max(pk.controllers, phases->controllers);
+        pk.shared = std::max(pk.shared, phases->shared);
+        pk.worldState = std::max(pk.worldState, phases->worldState);
+        pk.sendLocal = std::max(pk.sendLocal, phases->sendLocal);
+        pk.draw = std::max(pk.draw, phases->draw);
+        pk.flushNet = std::max(pk.flushNet, phases->flushNet);
     }
 }
 
@@ -294,6 +340,7 @@ bool TrafficLog::advance(uint32_t now, const Link::Stats& stats, float pacerScal
     cur_.tickAvgUs = tickSamples_ ? static_cast<uint32_t>(tickSumUs_ / tickSamples_) : 0;
 
     if (history_.size() >= kHistory) history_.pop_front();
+    cur_.path = path_;
     history_.push_back(cur_);
 
     cur_ = TrafficSec{};
@@ -316,7 +363,9 @@ std::string TrafficLog::csvHeader() {
            "interp,extrap,held,early,err_avg_m,err_max_m,err_z_max_m,snaps,tick_avg_us,tick_max_us,sync,"
            "anim_in,anim_out,ev_anim_in,ev_anim_out,entity_in,entity_out,ev_entity_in,ev_entity_out,"
            "vitals_in,vitals_out,ev_vitals_in,ev_vitals_out,"
-           "appear_in,appear_out,ev_appear_in,ev_appear_out";
+           "appear_in,appear_out,ev_appear_in,ev_appear_out,"
+           "pop_in,pop_out,ev_wanted_in,ev_wanted_out,ev_worldprop_in,ev_worldprop_out,"
+           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out";
 }
 
 std::string TrafficLog::csvRow(const TrafficSec& s) {
@@ -328,7 +377,7 @@ std::string TrafficLog::csvRow(const TrafficSec& s) {
     auto cO = [&](CtrlKind k) { return s.ctrlOut[static_cast<size_t>(k)].count; };
     const uint32_t probeIn = eI(EvKind::Probe) + eI(EvKind::ProbeEcho);
     const uint32_t probeOut = eO(EvKind::Probe) + eO(EvKind::ProbeEcho);
-    char b[768];
+    char b[1024];
     std::snprintf(
         b, sizeof(b),
         "%u,%u,%u,%u,%u,%u,%.1f,%.1f,%.2f,%.2f,"
@@ -338,7 +387,7 @@ std::string TrafficLog::csvRow(const TrafficSec& s) {
         "%u,%u,%u,%u,%u,%u,"
         "%u,%u,%u,%u,%u,%u,"
         "%u,%u,%u,%u,%u,%u,"
-        "%u,%u,%u,%u,%.2f,%.2f,%.2f,%u,%u,%u,%s,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",
+        "%u,%u,%u,%u,%.2f,%.2f,%.2f,%u,%u,%u,%s,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%s,%u,%u,%u,%u,%u,%u,%u,%u",
         s.sec, s.timeMs, s.packetsIn, s.packetsOut, s.bytesIn, s.bytesOut, s.rttMs, s.rttVarMs, s.loss * 100.f,
         s.pacerScale, s.resent, s.rejected, s.statesHeld, s.statesDropped, s.stateBps, mI(MsgKind::Ped),
         mO(MsgKind::Ped), mI(MsgKind::Vehicle), mO(MsgKind::Vehicle), mI(MsgKind::Combat), mO(MsgKind::Combat),
@@ -352,8 +401,24 @@ std::string TrafficLog::csvRow(const TrafficSec& s) {
         mI(MsgKind::Animation), mO(MsgKind::Animation), eI(EvKind::Animation), eO(EvKind::Animation),
         mI(MsgKind::Entity), mO(MsgKind::Entity), eI(EvKind::Entity), eO(EvKind::Entity),
         mI(MsgKind::Vitals), mO(MsgKind::Vitals), eI(EvKind::Vitals), eO(EvKind::Vitals),
-        mI(MsgKind::Appearance), mO(MsgKind::Appearance), eI(EvKind::Appearance), eO(EvKind::Appearance));
-    return b;
+        mI(MsgKind::Appearance), mO(MsgKind::Appearance), eI(EvKind::Appearance), eO(EvKind::Appearance),
+        mI(MsgKind::Population), mO(MsgKind::Population), eI(EvKind::Wanted), eO(EvKind::Wanted),
+        eI(EvKind::WorldProp), eO(EvKind::WorldProp), eI(EvKind::ProjectileExplosion),
+        eO(EvKind::ProjectileExplosion), eI(EvKind::WorldState), eO(EvKind::WorldState),
+        mI(MsgKind::FarPresence), mO(MsgKind::FarPresence), eI(EvKind::VehicleAction), eO(EvKind::VehicleAction),
+        mI(MsgKind::VehicleDetail), mO(MsgKind::VehicleDetail), eI(EvKind::Comms), eO(EvKind::Comms),
+        mI(MsgKind::AimOrMelee), mO(MsgKind::AimOrMelee), eI(EvKind::Damage), eO(EvKind::Damage),
+        eI(EvKind::Melee), eO(EvKind::Melee), s.meetIn, s.meetOut, pathName(s.path, false), eI(EvKind::Downed),
+        eO(EvKind::Downed), eI(EvKind::Robbery), eO(EvKind::Robbery), s.radioIn, s.radioOut, eI(EvKind::Economy),
+        eO(EvKind::Economy));
+    return std::string(b) + "," + std::to_string(eI(EvKind::SaveTransfer)) + "," +
+           std::to_string(eO(EvKind::SaveTransfer)) + "," + std::to_string(eI(EvKind::Cutscene)) +
+           "," + std::to_string(eO(EvKind::Cutscene)) + "," + std::to_string(eI(EvKind::MissionState)) +
+           "," + std::to_string(eO(EvKind::MissionState)) + "," + std::to_string(mI(MsgKind::StorySync)) +
+           "," + std::to_string(mO(MsgKind::StorySync)) + "," + std::to_string(eI(EvKind::Dialogue)) +
+           "," + std::to_string(eO(EvKind::Dialogue)) + "," + std::to_string(eI(EvKind::Presence)) +
+           "," + std::to_string(eO(EvKind::Presence)) + "," + std::to_string(eI(EvKind::Resync)) +
+           "," + std::to_string(eO(EvKind::Resync));
 }
 
 std::string TrafficLog::report(const std::string& header, const SyncReport& sync) const {
@@ -379,6 +444,15 @@ std::string TrafficLog::report(const std::string& header, const SyncReport& sync
         out += line;
     }
 
+    for (auto k : {EvKind::SaveTransfer, EvKind::MissionState, EvKind::Cutscene, EvKind::Dialogue}) {
+        const auto i=static_cast<size_t>(k);
+        uint64_t in=0,outCount=0;
+        for (const auto& sec : history_) {
+            in+=sec.evIn[i].count;
+            outCount+=sec.evOut[i].count;
+        }
+        out+=std::string(evKindName(k))+" in/out (history): "+std::to_string(in)+"/"+std::to_string(outCount)+"\n";
+    }
     if (!notes_.empty()) {
         out += "\n--- Notable Events (last " + std::to_string(notes_.size()) + ") ---\n";
         for (const auto& n : notes_) {
@@ -388,21 +462,39 @@ std::string TrafficLog::report(const std::string& header, const SyncReport& sync
     }
 
     out += "\n--- Per-Second Traffic (last " + std::to_string(std::min<size_t>(history_.size(), 60)) + " s) ---\n";
-    out += "sec  pkt(i/o)   kB/s(i/o)   rtt/loss    ped(i/o) veh(i/o) cbt(i/o) ev(i/o) res/rej held errM  tickUs sync\n";
+    out += "sec  pkt(i/o)   kB/s(i/o)   rtt/loss    ped(i/o) veh(i/o) cbt(i/o) ev(i/o) res/rej held errM  tickAvg/Max(us) sync\n";
+    TickPhasesUs peak{};
+    uint32_t overallMaxUs = 0;
     const size_t start = history_.size() > 60 ? history_.size() - 60 : 0;
     for (size_t i = start; i < history_.size(); i++) {
         const TrafficSec& s = history_[i];
+        overallMaxUs = std::max(overallMaxUs, s.tickMaxUs);
+        const auto& p = s.tickPeakPhasesUs;
+        peak.total = std::max(peak.total, p.total);
+        peak.pollNet = std::max(peak.pollNet, p.pollNet);
+        peak.controllers = std::max(peak.controllers, p.controllers);
+        peak.shared = std::max(peak.shared, p.shared);
+        peak.worldState = std::max(peak.worldState, p.worldState);
+        peak.sendLocal = std::max(peak.sendLocal, p.sendLocal);
+        peak.draw = std::max(peak.draw, p.draw);
+        peak.flushNet = std::max(peak.flushNet, p.flushNet);
         std::snprintf(
             line, sizeof(line),
-            "%3u  %3u/%-3u   %4.1f/%-4.1f  %3.0fms/%3.0f%%   %2u/%-2u    %2u/%-2u    %2u/%-2u   %2u/%-2u  %2u/%-2u   %3u  %4.1f  %4u   %s\n",
+            "%3u  %3u/%-3u   %4.1f/%-4.1f  %3.0fms/%3.0f%%   %2u/%-2u    %2u/%-2u    %2u/%-2u   %2u/%-2u  %2u/%-2u   %3u  %4.1f  %4u/%-5u     %s\n",
             s.sec, s.packetsIn, s.packetsOut, s.bytesIn / 1000.f, s.bytesOut / 1000.f, s.rttMs, s.loss * 100.f,
             s.msgIn[static_cast<size_t>(MsgKind::Ped)].count, s.msgOut[static_cast<size_t>(MsgKind::Ped)].count,
             s.msgIn[static_cast<size_t>(MsgKind::Vehicle)].count, s.msgOut[static_cast<size_t>(MsgKind::Vehicle)].count,
             s.msgIn[static_cast<size_t>(MsgKind::Combat)].count, s.msgOut[static_cast<size_t>(MsgKind::Combat)].count,
             s.eventsInTotal(), s.eventsOutTotal(), s.resent, s.rejected, s.statesHeld, s.errMaxXY, s.tickAvgUs,
-            syncLevelName(s.sync, false));
+            s.tickMaxUs, syncLevelName(s.sync, false));
         out += line;
     }
+    std::snprintf(line, sizeof(line),
+                  "\n--- Tick Profiler Peak (us) ---\n"
+                  "max=%u  pollNet=%u  controllers=%u  shared=%u  worldState=%u  sendLocal=%u  draw=%u  flushNet=%u\n",
+                  overallMaxUs, peak.pollNet, peak.controllers, peak.shared, peak.worldState, peak.sendLocal,
+                  peak.draw, peak.flushNet);
+    out += line;
     return out;
 }
 
@@ -473,20 +565,20 @@ void SyncMonitor::reset(uint32_t now) {
 }
 
 void SyncMonitor::onFrame(uint32_t now, Sample sample, float errXY, float errZ, bool puppetAlive, bool peerPaused,
-                          bool flying) {
+                          bool flying, float speed) {
     if (peerPaused || flying || !puppetAlive) {
         localDriftSince_ = localDesyncSince_ = 0;
         localLevel_ = SyncLevel::Ok;
         heldSince_ = heldMs_ = 0;
         playoutLevel_ = SyncLevel::Ok;
-        if (!puppetAlive) smoothErrXY_ = smoothErrZ_ = 0;
+        smoothErrXY_ = smoothErrZ_ = 0;
         return;
     }
 
     // Puppet error with EMA smoothing and persistence hysteresis (no single-frame false alarms).
     smoothErrXY_ += (errXY - smoothErrXY_) * 0.2f;
     smoothErrZ_ += (std::fabs(errZ) - smoothErrZ_) * 0.2f;
-    const bool overDesync = smoothErrXY_ >= kDesyncLocalM || smoothErrZ_ >= kDesyncLocalZM;
+    const bool overDesync = smoothErrXY_ >= localThreshold(speed) || smoothErrZ_ >= kDesyncLocalZM;
     const bool overDrift = smoothErrXY_ >= kDriftLocalM || smoothErrZ_ >= kDesyncLocalZM * 0.6f;
     const bool clear = smoothErrXY_ < kDriftLocalM * 0.7f && smoothErrZ_ < kDesyncLocalZM * 0.5f;
 

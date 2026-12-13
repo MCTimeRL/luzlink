@@ -55,7 +55,7 @@ der tatsächliche Positions-Desync.
 
 | Achse | Abweichung (gelb) | DESYNC (rot) | Schutz vor Fehlalarm |
 |---|---|---|---|
-| **Puppe lokal** | geglätteter XY-Fehler ≥ 1,5 m für ≥ 1 s | XY ≥ 5,0 m oder Z ≥ 3,0 m für ≥ 1 s | ruht bei Partner-Pause & Skycam-Flug; Hysterese beim Entwarnen |
+| **Puppe lokal** | geglätteter XY-Fehler ≥ 1,5 m für ≥ 1 s | XY ≥ (5,0 + 0,35 × horizontales Zieltempo in m/s) m oder Z ≥ 3,0 m für ≥ 1 s | ruht bei Partner-Pause & Skycam-Flug; Hysterese beim Entwarnen |
 | **Playout** | `Sample::Held` ≥ 250 ms | `Sample::Held` ≥ 1,0 s | ruht bei Partner-Pause & Skycam-Flug |
 | **Spiegel** | Remote-Abgleich ≥ 2,0 m | Remote-Abgleich ≥ 6,0 m | Vergleich zum exakten Zeitstempel `T` (kein Latenz-Versatz) |
 | **Rollen** | Unterschied während Übergangsfrist | Unterschied ≥ 3 s (Rollen oder `swaps`) | 3 s Schonfrist für laufenden Tausch |

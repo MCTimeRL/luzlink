@@ -1,61 +1,36 @@
-# LuzLink
+[![LuzLink · GTA VI story mode co-op](https://raw.githubusercontent.com/acuteflower/luzlink/main/docs/brand/link.svg)](https://acuteflower.github.io/luz/luzlink.html)
 
-Two-player co-op for GTA VI story mode: Jason and Lucia, each playing one lead, one hosting over an encrypted, reliable UDP channel. A plugin for **[LuzHook](https://github.com/acuteflower/luz)** in the visual language of the Luz family.
+# LuzLink · Two-player co-op for GTA VI story mode
 
-> **0.12.0-rc.1 · Pre-Release (in testing)** · VODKA only · Build 1.0.2.1 · Direct peer-to-peer / LAN / Tailscale only. Never contacts Rockstar or Xbox services.
+**[↓ Download for Windows](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · [Website](https://acuteflower.github.io/luz/luzlink.html) · [Deutsch](README.de.md) · [LuzHook & SDK](https://github.com/acuteflower/luz) · [GitHub Issues](https://github.com/acuteflower/luzlink/issues/new/choose)
 
-## Highlights
+One of you drives. The other marks the next turn. Play Jason and Lucia on two PCs, share a car and switch leads without leaving the session. LuzLink is a GTA 6 story mode mod built on LuzHook.
 
-- **Encrypted, reliable channel (Protocol 5)** — ECDH P-256 + HKDF-SHA256 + AES-256-GCM via Windows CNG, 6-digit safety code, 128-packet replay window, selective ACK + RFC 6298 RTO.
-- **Co-op Card (`F4`)** — Native Luz glass UI (`luzui`): Host, Join, Reconnect, Fly to partner, Compatibility check (build, LuzLink, LuzHook, active mods), Diagnostics tab (live traffic, desync monitor, CSV net log, one-click diagnostic report).
-- **Roles & Character Swap** — Host keeps their lead, guest gets the other lead automatically (`Body` lifecycle with vehicle seat & full weapon/ammo transfer, SkyCam join flight, safe save backup before switching); swap leads together with `T` / D-pad Left.
-- **Shared World & Movement** — Time & weather sync, bandwidth pacing & upload budget, pause/reconnect/crash-resume, shared entities (vehicles, peds, objects, pickups), movement states, gestures & interactions, vitals (health, armour zones, stamina), and appearance/outfit kit synchronisation.
-- **Ghost & Offline Testing (`F9`)** — Local loopback ghost with simulated network lines (`perfect`, `LAN`, `DSL`, `far`, `poor`), `.lzlg` recording/playback, and `fakepeer.exe` for testing without a second PC.
+> **0.14.0 · Release Candidate** · Windows x64 · VODKA · GTA VI `1.0.2.1` / `1794606036`
 
-## Install
+> Use matching versions and separate save backups. Mission and save sync are experimental. A complete two-PC campaign has yet to be verified. No GTA Online or game files included.
 
-### Recommended: Luz Installer
-Download **`LuzInstaller.exe`** from **[Luz Releases](https://github.com/acuteflower/luz/releases)**. It detects your VODKA installation automatically, installs `LuzHook` as a required dependency alongside `LuzLink`, and keeps everything up to date (with live in-game hot-reload).
+## Your first shared drive
 
-### Manual
-1. Install **[Luz / LuzHook](https://github.com/acuteflower/luz/releases)** first (`LuzHook >= 1.0.0-rc.1`).
-2. Download `LuzLink-v0.12.0-rc.1-win64.zip` from [Releases](https://github.com/acuteflower/luzlink/releases).
-3. Copy `mods\Luz\LuzLink.asi` and `mods\Luz\LuzLink.luz.json` into your VODKA `mods\Luz\` folder.
-4. Start story mode and press <kbd>F4</kbd> for the co-op card.
+1. **Both players** · Close the game. Extract the entire `LuzLink-v0.14.0-win64.zip` and run `Install-LuzLink.cmd`. The bundle includes LuzHook. The script can request admin rights for a private-network UDP rule (27314–27339).
+2. **Host** · Load story mode, open **F4 → Session**, host and send your `LZ-` code privately.
+3. **Guest** · Use **F4 → Session → Join**. Paste the code or pick the host on LAN. If an `LR-` reply appears, send it back privately.
+4. **Meet up** · Compare the six digits over voice. Start in free roam, ping a parked car and check that both players see the passenger.
 
-## Keys
+| In game | Key | Try it |
+|---|---|---|
+| Navigate | **B** | Mark a spot, double-tap for danger |
+| Chat | **Y** | Enter sends, Esc cancels |
+| Swap roles | **T** | Request while standing together |
+| Revive | **E** | Hold for two seconds nearby |
+| Solo test | **F9** | Replay your movement with a local ghost |
 
-| Key | Action |
-|---|---|
-| <kbd>F4</kbd> | Open / close the LuzLink co-op card |
-| <kbd>T</kbd> / D-pad Left (hold) | Request lead swap next to your partner |
-| <kbd>F9</kbd> | Local ghost on / off |
-| <kbd>F10</kbd> | Puppet mode: P1 teleport / P2 velocity |
-| <kbd>F11</kbd> | Simulated line: perfect, LAN, DSL, far, poor |
-| <kbd>Shift</kbd>+<kbd>F11</kbd> | Hands up / down (on foot) |
-| <kbd>Shift</kbd>+<kbd>F9</kbd> | Start / save `.lzlg` recording (`mods\Luz\LuzLink\`) |
-| <kbd>Shift</kbd>+<kbd>F10</kbd> | Play back latest recording |
+## If you get stuck
 
-Settings: in-game via Luz (<kbd>F3</kbd>) → LuzLink, or `mods\Luz\settings\LuzLink.ini`.
+- **No F4 menu?** Check the active VODKA folder for `mods/LuzHook.dll`, `mods/Luz/LuzLink.asi` and `mods/Luz/LuzLink.luz.json`, then restart.
+- **No connection?** Try LAN first and check F4 → Diagnostics. Direct peers may see your IP. Keep codes, saves and raw logs private.
+- **Maintenance** · `Update-LuzLink.cmd` / `Uninstall-LuzLink.cmd` · [SHA-256](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
 
-## Building
+[Build & SDK](DEVELOPMENT.md) · [Verbindung](docs/verbinden.md) · [Discord](docs/discord.md) · [Story](docs/story-coop.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
-Requires Windows x64, Visual Studio 2022 (Desktop C++), CMake 3.21+, and a built **[acuteflower/luz](https://github.com/acuteflower/luz)** checkout beside this repository (`..\luzhook` or pass `-DLUZHOOK_DIR=...`):
-
-```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DLUZHOOK_DIR="..\luzhook"
-cmake --build build --config Release
-powershell -ExecutionPolicy Bypass -File tools\test.ps1
-powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.12.0-rc.1
-```
-
-## Documentation
-
-- [Masterplan](docs/masterplan.md) · [Konzept](docs/konzept.md) · [Testabend / Live Tests](docs/live-tests.md)
-- Subsystems: [Kanal](docs/kanal.md) · [Handshake](docs/handshake.md) · [Rollen](docs/rollen.md) · [Figur](docs/figur.md) · [Bewegung](docs/bewegung.md) · [Animationen](docs/animationen.md) · [Aussehen](docs/aussehen.md) · [Vitalwerte](docs/vitalwerte.md) · [Entities](docs/entities.md) · [Diagnose](docs/diagnose.md)
-- Research: [Netcode](docs/research/netcode.md) · [Jason & Lucia](docs/research/duo.md) · [Puppe](docs/research/puppet.md) · [Combat](docs/research/combat.md) · [Aussehen](docs/research/aussehen.md)
-- [Changelog](CHANGELOG.md)
-
----
-
-<sub>[MIT](LICENSE) · Independent fan project for offline / peer-to-peer story mode. Not affiliated with Rockstar Games or Take-Two Interactive.</sub>
+Independent fan project. No affiliation with Rockstar Games or Take-Two.

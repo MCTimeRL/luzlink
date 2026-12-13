@@ -5,18 +5,43 @@
 // Or a recording: Shift+F9 records your ride to mods\Luz\LuzLink\ghost-<time>.lzlg, Shift+F10 plays the newest one
 // back where it happened.
 #pragma once
+#include "luzlink/story.h"
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
 
 #include "appearance.h"
 #include "body.h"
+#include "comms.h"
+#include "damage.h"
+#include "dialogue.h"
+#include "downed.h"
+#include "economy.h"
+#include "explosions.h"
+#include "gunplay.h"
 #include "game.h"
 #include "gestures.h"
+#include "meeting.h"
+#include "mission.h"
+#include "storycoop.h"
+#include "presence.h"
+#include "presentation.h"
+#include "robbery.h"
+#include "shops.h"
 #include "skycam.h"
 #include "shared.h"
+#include "streaming.h"
+#include "vehdetail.h"
+#include "vehicles.h"
+#include "vehowner.h"
+#include "wanted.h"
+#include "worldprops.h"
+#include "worldstate.h"
 #include "luzlink/compat.h"
 #include "luzlink/diag.h"
+#include "luzlink/resync.h"
+#include "luzlink/discord.h"
 #include "luzlink/events.h"
 #include "luzlink/interp.h"
 #include "luzlink/link.h"
@@ -24,6 +49,7 @@
 #include "luzlink/roles.h"
 #include "luzlink/pacer.h"
 #include "luzlink/simnet.h"
+#include "luzlink/speech.h"
 #include "luzlink/udp.h"
 #include "luzlink/vitals.h"
 
@@ -38,14 +64,24 @@ public:
 
     // Key actions (from tick, queued by the keyboard handler).
     void toggleLive();
-    // Co-op (M2), from the lobby (F4). host: waits on [net] port, or the next free one; join: "ip" or "ip:port".
-    bool host();
+    // Co-op (M2), from the lobby (F4). host: waits on [net] port, or the next free one (KEEPKEY: with the last
+    // session's key, so its invite code stays good); join: an invite code (S1.10), "ip", "ip:port" or a name. A return
+    // code while hosting is punched.
+    bool host(bool keepKey = false);
     bool join(const std::string& target);
+    // S1.10 (docs/verbinden.md): the invite and return codes, the LAN list, the router.
+    MeetInfo meetInfo();
+    NetOptions netOptions() const { return meet_.options(); }
+    void listenLan(bool cardOpen);  // every frame: hosts on the LAN while the card is open and there is no session
+    void setLan(bool on);
+    void setUpnp(bool on);
+    void setIpv6(bool on);
     void leave();
     // The plugin is unloaded (reload, game exit): the partner hears a Bye at once instead of 5 s of silence. No
     // natives, only the socket: safe from DllMain. The puppet is LuzHook's to delete (entityTrack).
-    void goodbye();
+    void goodbye(bool tryOnly = false);
     void handsUp();
+    void storyAction(uint32_t generation, bool accept);
     bool inSession() const { return source_ == Source::Net; }
     const std::string& lastJoined() const { return netHost_; }
     uint16_t hostPort() const { return udp_.port(); }
@@ -74,9 +110,155 @@ public:
     // S1.9: diagnostics, per-second CSV netlog, snapshot report, optional real-session simulated line.
     void setNetLog(bool on);
     bool netLogOn() const { return netLogOn_; }
-    std::string saveDiagSnapshot();
+    std::string saveDiagSnapshot(const DiscordStats* discord = nullptr);
+    void requestResync();  // S12.6: manual "Welt neu abgleichen" over Ev::Resync (26)
     void setSimLine(int profile);  // 0 off, 1..4 LAN/DSL/far/poor
     int simLine() const { return simLine_; }
+    // S3.4: realistic proximity-based co-op wanted sync settings ([world]).
+    void setWantedMode(WantedMode mode);
+    void setWantedRadius(float radiusM);
+    // S3.5/S3.6: doors, pickups & destructible props settings ([world]).
+    void setDoorsEnabled(bool on);
+    void setPickupsEnabled(bool on);
+    void setObjectsEnabled(bool on);
+    // S5.2-S5.4: aiming, arm IK and projectiles seen by both ([combat]).
+    void setAimEnabled(bool on);
+    void setArmIk(bool on);
+    void setThrowables(bool on);
+    // S5.5/S5.6/S5.9: authoritative damage sync, friendly fire toggle & melee sync ([combat]).
+    void setFriendlyFire(bool on);
+    // S5.8/S5.10: downed/revive/co-op respawn & reload/weapon-wheel slow-mo settings ([combat]).
+    void downedKeys(bool reviveHeld, bool giveUpHeld) {
+        reviveHeld_ = reviveHeld;
+        giveUpHeld_ = giveUpHeld;
+    }
+    void setDownedEnabled(bool on);
+    void setNoWheelSlowmo(bool on);
+    void setReloadSync(bool on);
+    void triggerTestDown();
+    // S3.10: streaming distance parking & far-range blip settings ([world]).
+    void setStreamingEnabled(bool on);
+    void setFarBlipEnabled(bool on);
+    void setStreamingHideDist(float hideDistM);
+    // S10: text chat, 3D world pings (S10.4), partner blip, shared waypoint, partner HUD & edge arrows (S10.8*).
+    void chat(const std::string& text);
+    void placePing();
+    void setCommsBlip(bool on);
+    void setCommsColour(bool on);
+    void setWaypointMode(int mode);
+    void setCommsChat(bool on);
+    void setCommsPings(bool on);
+    void setCommsPingSound(bool on);
+    void setPartnerHud(bool on);
+    void setHudEdgeArrows(bool on);
+    int chatKey() const { return comms_.config().chatKey; }
+    int pingKey() const { return comms_.config().pingKey; }
+    // S4.2/S4.3: cooperative driver<->passenger seat swap inside a shared vehicle.
+    void driverSwap();
+    // S4.9: personal/garage vehicle bring-along, summon & partner access control.
+    void savePersonalVehicle();
+    void summonPersonalVehicle();
+    void setPersonalAccess(PersonalVehAccess access);
+    // S4.4-S4.7: vehicle damage, bidirectional remote damage, lights/horn & type profiles ([vehicles]).
+    void setVehDamage(bool on);
+    void setVehRemoteDamage(bool on);
+    void setVehLightsHorn(bool on);
+    void setVehTypeProfiles(bool on);
+    // S6.1-S6.5: co-op store robberies, hostages, loot split & hideout escape ([robbery]).
+    void setRobberyEnabled(bool on);
+    void setRobberyHostages(bool on);
+    void setRobberySplitMode(LootSplitMode mode);
+    void setRobberyHideoutEscape(bool on);
+    void claimRobberyLoot();
+    // S7.1/S7.6/S7.7: cash, guest co-op profile, shared safehouses/garages & inventory items ([economy]).
+    void setEconomyEnabled(bool on);
+    void setEconomyGuestProfile(bool on);
+    void setEconomyCashTransfers(bool on);
+    void setEconomyStarterCash(uint32_t amount);
+    void setEconomyProperties(bool on);
+    void setEconomyPropertyAccess(PropertyAccess access);
+    void setEconomyInventory(bool on);
+    void sendCashToPartner(uint32_t amount);
+    void registerCurrentProperty(PropertyKind kind = PropertyKind::Safehouse);
+    void invitePartnerToProperty();
+    void replyPropertyInvite(bool accept);
+    void saveVehicleToGarageSlot(uint8_t slotIndex);
+    void useInventoryItem(ItemKind kind);
+    void giveInventoryItem(ItemKind kind, uint16_t qty = 1);
+    // S7.2/S7.4/S7.5/S7.6: shops, weapon attachments, workshops, cooperative sleep & 4-slot garage ([economy]).
+    void setShopsEnabled(bool on);
+    void setWeaponModsEnabled(bool on);
+    void setWorkshopsEnabled(bool on);
+    void setSafehousesEnabled(bool on);
+    void setShopRealCash(bool on);
+    void buyFallbackSnack();
+    void buyFallbackAmmo();
+    void buyFallbackArmour();
+    void repairCurrentVehicle();
+    void washCurrentVehicle();
+    void toggleSleepRequest();
+    void cycleShopGarageSlot();
+    void saveShopGarageSlot();
+    void summonShopGarageSlot();
+    // S8.2: co-op mission start detection, guest suppression, 30 s SkyCam flight invite & cutscene release ([story]).
+    void setMissionEnabled(bool on);
+    void setMissionSuppressGuest(bool on);
+    void setMissionInviteOnStart(bool on);
+    void setMissionCutsceneRelease(bool on);
+    void sendMissionInvite();
+    void acceptMissionInvite();
+    void declineMissionInvite();
+    void toggleManualTestMission();
+    // S8.3, S8.5, S8.6, S8.10: far mission entities, character wheel & switch mode, dialogues & co-op save sync.
+    void setMissionSaveSync(bool on);
+    void setMissionFarEntities(bool on);
+    void setStoryWheelGuard(bool on);
+    void setStorySwitchMode(StorySwitchMode mode);
+    void saveCoopProgress();
+    void setDialogueEnabled(bool on);
+    void setDialogueSubtitles(bool on);
+    void setDialoguePhoneCalls(bool on);
+    void setDialogueSpeechReplay(bool on);
+    void sendTestDialogueLine();
+    // S8.1*/S8.4*/S8.7/S8.8/S8.9: save guard/staging, companion hints, cutscenes, objectives & solo spectate.
+    void setStoryAutosaveLock(bool on);
+    void setStorySaveStaging(bool on);
+    void setStoryCompanionHints(bool on);
+    void setStoryCutsceneSync(bool on);
+    void setStoryCutsceneSkipMutual(bool on);
+    void setStoryMissionObjectives(bool on);
+    void setStorySoloAutoSpectate(bool on);
+    void stageHostStorySave();
+    void restoreStorySaveGuard();
+    void requestCutsceneSkip();
+    void toggleManualCutscene();
+    void markStoryObjectiveHere();
+    void triggerStoryCheckpoint();
+    void flyToStoryObjective();
+    void toggleStorySoloMission();
+    void toggleStorySpectator();
+    bool flyToPosition(Vec3 target);
+    // S9.2/S9.3: interiors, RAGE portal-tracker refresh & parallel side activities ([world]).
+    void setPresenceInteriors(bool on);
+    void setPresencePortalRefresh(bool on);
+    void setPresenceSideActivities(bool on);
+    void cycleSideActivity();
+    void toggleSideActivity();
+    void sendPresenceInvite();
+    void acceptPresenceInvite();
+    void declinePresenceInvite();
+    void forceRefreshPuppetPortal();
+    // S11.2/S11.3: SkyCam switch filter/audio & smooth alpha/fade transitions ([hud]).
+    void setSkyCamFx(bool on);
+    void setSkyCamSound(bool on);
+    void setTransitions(bool on);
+    void previewSkyCam();
+    void previewTransition();
+    // S2.5 Look & Head, S2.8 Ambient Speech, S8.1* Save Activation & S8.5* Switch Guard.
+    void setLookEnabled(bool on);
+    void setSpeechEnabled(bool on);
+    void sendTestSpeechLine();
+    void activateStagedHostSave();
     bool resumeOn() const { return resumeOn_; }
     const std::string& name() const { return name_; }
     void setPort(uint16_t port);
@@ -113,6 +295,9 @@ public:
         Link::Refusal refusal;
         std::string why, code, peerName, peerAddr;
         uint64_t peerModel;
+        // S1.10: how the partner is reached, and whether the invite code vouched for the host's key.
+        PathKind path = PathKind::Unknown;
+        bool verified = false;
         // S1.3: both sides and how they compare (filled while connected or refused).
         PeerInfo meInfo, peerInfo;
         std::vector<Check> checks;
@@ -140,6 +325,7 @@ public:
         TrafficSec diagSec;
         bool diagHaveSec = false;
         SyncReport sync;
+        ResyncStats resyncStats{};
         bool netLogOn = false;
         std::string netLogFile;
         int simLine = 0;
@@ -152,8 +338,59 @@ public:
         uint32_t peerDamagedAgeMs = 0xFFFFFFFFu;
         // S2.6 appearance (outfit hash, equipped kits, dirt/wetness/sweat/blood).
         game::AppearanceSync::Info appearance;
+        // S3.1 shared world (shared vehicles, peds, objects, pickups, missions, handoffs).
+        game::SharedWorld::Info entities;
+        // S3.4 police & wanted sync (proximity-coupled or independent).
+        game::WantedController::Info wanted;
+        // S3.5/S3.6 doors, pickups & destructible props.
+        game::WorldPropController::Info worldProps;
+        // S3.7 explosions, script fires & entity fires.
+        game::ExplosionController::Info explosions;
+        // S5.2-S5.4 aiming, shot replay and projectiles (stats merged with the puppet's).
+        game::GunplayController::Info gunplay;
+        AimMode puppetAim = AimMode::Off;
+        // S5.5/S5.6/S5.7/S5.9 authoritative hit & damage sync, friendly fire & melee sync.
+        game::DamageController::Info damage;
+        // S5.8/S5.10 downed/revive/co-op respawn & reload sync state.
+        game::DownedController::Info downed;
+        // S3.9 runtime world state (IPLs, interior entity sets & story flow digest).
+        game::WorldStateController::Info worldState;
+        // S3.10 streaming, distance parking & 1 Hz far-range presence.
+        game::StreamingManager::Info streaming;
+        // S10 blip, waypoint, chat and the partner HUD's numbers.
+        game::PartnerComms::Info comms;
+        // S4.2/S4.3 passenger boarding, drive-by & cooperative driver swap.
+        game::VehicleController::Info vehicles;
+        // S4.4-S4.7 vehicle damage, lights/horn, live appearance & type profiles.
+        game::VehicleDetailController::Info vehDetail;
+        // S4.9/S4.10 personal vehicle bring-along, access control & NPC carjacking.
+        game::VehOwnerController::Info vehOwner;
+        // S6.1-S6.5 co-op store robberies, hostages, loot splitting & hideout escape.
+        game::RobberyController::Info robbery;
+        // S7.1/S7.6/S7.7 cash, guest co-op profile, shared safehouses/garages & inventory items.
+        game::EconomyController::Info economy;
+        // S7.2/S7.4/S7.5/S7.6 shops, weapon attachments, workshops, cooperative sleep & 4-slot garage.
+        game::ShopController::Info shops;
+        // S8.2/S8.3/S8.5/S8.10 co-op mission start, far mission range, switch mode & coordinated save sync.
+        game::MissionController::Info mission;
+        // S8.6 story/mission dialogues, subtitles, phone calls & optional puppet speech replay.
+        game::DialogueController::Info dialogue;
+        // S8.1*/S8.4*/S8.7/S8.8/S8.9 save guard/staging, companion hints, cutscenes, objectives & solo spectate.
+        game::StoryCoopController::Info storyCoop;
+        // S9.2/S9.3 interiors, portal-tracker refresh & parallel side activities.
+        game::PresenceController::Info presence;
+        // S11.2/S11.3 SkyCam switch filter/audio & smooth alpha/fade transitions.
+        game::PresentationController::Info presentation;
+        // S2.5 Look & Head, S2.8 Ambient Speech & S8.5* Switch Guard telemetry.
+        bool lookEnabled = true;
+        LookStats lookStats{};
+        bool speechEnabled = true;
+        SpeechStats speechStats{};
+        uint32_t switchSoloBlocked = 0;
         // S2.4 active local & partner pose (gestures / interactions).
         Pose myPose = Pose::Off, peerPose = Pose::Off;
+        StoryView story{};
+        uint32_t storyGeneration = 0;
         bool myHandsUp = false;
     };
     const Status& status() const { return status_; }
@@ -171,10 +408,12 @@ private:
     void feedFile(uint32_t now);
     void receive(uint32_t now);
     void take(const std::vector<uint8_t>& pkt, uint32_t now);  // one state message into the buffers
-    void pollNet(uint32_t now);
+    void pollNet(uint32_t now, bool& justConnected);
     void pumpUdp(uint32_t now);
     void sendUdp(Addr to, const std::vector<uint8_t>& data, uint32_t now);
     void reset();  // a new peer, a lost one: the puppet starts afresh
+    bool peerPosition(Vec3& out, bool* inVehicle) const;  // newest ped state, or the far presence
+    void tickComms(uint32_t now);
     void sendWorld(uint32_t now);
     void handlePeerVitalEdge(VitalEdge edge, uint32_t now);
     void draw(uint32_t now);
@@ -226,16 +465,30 @@ private:
     uint32_t netDelayMs_ = 120;    // delay= playout over a real line
     Udp udp_;
     Link link_;
+    Meeting meet_;                       // S1.10
+    std::vector<Link::Out> meetOut_;
+    bool keepMapping_ = false;           // another host() follows: the router keeps the port open
+    uint32_t wrongKeySeen_ = 0;
+    bool punchCode(const std::string& code);
     uint32_t linkGen_ = 0;
     uint32_t nextWorld_ = 0;  // host: when the world goes out next
     bool worldSaid_ = false;
     SkyCam sky_;              // the flight when you join (0.5.0)
     bool landPending_ = false;  // up in the sky, to be put beside the host
+    bool customLandPending_ = false;
+    Vec3 customLandPos_{};
+    bool previewSkyPending_ = false;
+    bool disconnectFadePending_ = false;
     void landBesideHost();
     Link::State linkWas_ = Link::State::Off;
     std::string name_;            // [net] name
     std::vector<ModInfo> mods_, peerMods_;
-    std::mutex netLock_;            // the link and the socket: the fiber's tick, LuzLink's pause beat thread
+    std::mutex netLock_;            // the link and the socket: pollNet/flushNet, LuzLink's pause beat thread
+    std::atomic<bool> inControllers_{false};  // true only during brief lockless controller/send phase, never draw/WAIT
+    bool checksDirty_ = true;
+    uint64_t checksMeModel_ = 0;
+    uint32_t checksRefreshedAt_ = 0;
+    uint32_t lastSlowTickLogAt_ = 0;
     bool pausedSent_ = false;     // we told the partner "paused"
     uint32_t droppedAt_ = 0;         // the connection went (S1.7: the body waits for a reconnect)
     bool resumeOn_ = true;        // [net] resume
@@ -247,13 +500,19 @@ private:
     uint16_t sentVehId_ = 0;
     uint64_t peerPedModel_ = 0, peerVehModel_ = 0;  // the partner's, for states without one
     uint16_t peerVehId_ = 0;
-    uint32_t mySpeech_ = 0, speechChecked_ = 0;  // S2.8: your figure's last line, polled every 100 ms
+    uint32_t speechChecked_ = 0;  // S2.8: your figure's last line, polled every 100 ms
     int speechLogs_ = 0;
-    bool speechOn_ = false;  // [ghost] speech=1 (S2.8 parked: T95, the game took half and none was heard)
+    bool speechOn_ = true;  // [ghost] speech=1 (S2.8 repaired via speechParamHash + allowRepeat)
+    SpeechSync speech_;
+    ResyncController resync_;  // S12.6 automatic + manual desync self-healing on Ev::Resync (26)
     void sendSpeech(uint32_t now);
     void rememberSession(bool hosting, const std::string& addr);
     void rolesTick(uint32_t now);
     Roles roles_;
+    StorySession story_;
+    bool wheelGuard_ = true;
+    uint32_t switchSoloBlocked_ = 0;
+    uint32_t lastSwitchBlockNotifyAt_ = 0;
     game::Body body_;
     uint32_t connectedAt_ = 0;    // S2.1: lets SkyCam wait briefly for RoleEvent::Assign before descending
     uint32_t holdSince_ = 0;     // the swap key held since (0: not)
@@ -278,6 +537,7 @@ private:
     FILE* netLogFp_ = nullptr;
     std::string netLogName_;
     uint32_t netLogFlushAt_ = 0;
+    float renderedSpeed_ = 0;
     uint32_t lastPeerSampleMs_ = 0;
     Vec3 lastPuppetRenderedPos_{};
     uint32_t worldCacheAt_ = 0;
@@ -290,6 +550,49 @@ private:
     bool myVitalsValid_ = false;
     // S2.6 appearance reader, change detector & puppet applier.
     game::AppearanceSync appearance_;
+    // S3.4 realistic co-op wanted & police controller.
+    game::WantedController wanted_;
+    // S3.5/S3.6 doors, pickups & destructible props controller.
+    game::WorldPropController worldProps_;
+    // S3.7 explosions & fire controller.
+    game::ExplosionController explosions_;
+    // S5.2-S5.4 aiming settings and projectiles seen by both.
+    game::GunplayController gunplay_;
+    game::GunplayController::Info gunplayInfo() const;  // the controller's numbers plus the puppet's
+    // S5.5/S5.6/S5.7/S5.9 authoritative hit & damage sync, friendly fire & melee sync.
+    game::DamageController damage_;
+    // S5.8/S5.10 downed/bleedout/revive/co-op respawn & reload sync controller.
+    game::DownedController downed_;
+    bool reviveHeld_ = false;
+    bool giveUpHeld_ = false;
+    // S3.9 runtime world state (IPLs & interior entity sets) controller.
+    game::WorldStateController worldState_;
+    // S3.10 streaming, collision pre-load & 1 Hz far-range presence manager.
+    game::StreamingManager streaming_;
+    // S10 partner blip, shared waypoint, text chat.
+    game::PartnerComms comms_;
+    // S4.2/S4.3 passenger boarding, drive-by & driver swap controller.
+    game::VehicleController vehCtrl_;
+    // S4.4-S4.7 vehicle damage, lights/horn, live appearance & type profiles controller.
+    game::VehicleDetailController vehDetail_;
+    // S4.9/S4.10 personal vehicle & NPC carjacking controller.
+    game::VehOwnerController vehOwner_;
+    // S6.1-S6.5 co-op store robberies, hostages, loot splitting & hideout escape controller.
+    game::RobberyController robbery_;
+    // S7.1/S7.6/S7.7 cash, guest co-op profile, shared safehouses/garages & inventory controller.
+    game::EconomyController economy_;
+    // S7.2/S7.4/S7.5/S7.6 shops, weapon attachments, workshops, cooperative sleep & 4-slot garage controller.
+    game::ShopController shops_;
+    // S8.2/S8.3/S8.5/S8.10 co-op mission start, far mission range, switch mode & save sync controller.
+    game::MissionController mission_;
+    // S8.6 co-op dialogues, subtitles, phone calls & puppet speech replay controller.
+    game::DialogueController dialogue_;
+    // S8.1*/S8.4*/S8.7/S8.8/S8.9 story co-op controller.
+    game::StoryCoopController storyCoop_;
+    // S9.2/S9.3 interiors, portal-tracker refresh & parallel side activities controller.
+    game::PresenceController presence_;
+    // S11.2/S11.3 SkyCam switch filter/audio & smooth alpha/fade transitions controller.
+    game::PresentationController presentation_;
 };
 
 }  // namespace luzlink

@@ -3,11 +3,13 @@
 #include <windows.h>
 
 #include <bcrypt.h>
+#include <dpapi.h>
 
 #include <algorithm>
 #include <cstring>
 
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "crypt32.lib")
 
 namespace luzlink::crypto {
 
@@ -20,6 +22,25 @@ bool ok(NTSTATUS s) { return s >= 0; }
 bool random(uint8_t* out, size_t n) {
     return ok(BCryptGenRandom(nullptr, out, static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 }
+
+namespace {
+
+Bytes dpapi(const Bytes& in, bool seal) {
+    if (in.empty() || in.size() > 4096) return {};
+    DATA_BLOB src{static_cast<DWORD>(in.size()), const_cast<BYTE*>(in.data())}, dst{};
+    const BOOL done = seal ? CryptProtectData(&src, L"LuzLink", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &dst)
+                           : CryptUnprotectData(&src, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &dst);
+    if (!done || !dst.pbData) return {};
+    Bytes out(dst.pbData, dst.pbData + dst.cbData);
+    SecureZeroMemory(dst.pbData, dst.cbData);
+    LocalFree(dst.pbData);
+    return out;
+}
+
+}  // namespace
+
+Bytes protect(const Bytes& plain) { return dpapi(plain, true); }
+Bytes unprotect(const Bytes& sealed) { return dpapi(sealed, false); }
 
 Hash sha256(const uint8_t* data, size_t n) {
     Hash h{};
@@ -74,6 +95,32 @@ bool KeyPair::generate() {
     public_[0] = 0x04;
     std::memcpy(public_.data() + 1, blob + sizeof(BCRYPT_ECCKEY_BLOB), 64);
     key_ = k;
+    return true;
+}
+
+Bytes KeyPair::exportPrivate() const {
+    if (!key_) return {};
+    uint8_t blob[sizeof(BCRYPT_ECCKEY_BLOB) + 96];
+    ULONG got = 0;
+    if (!ok(BCryptExportKey(static_cast<BCRYPT_KEY_HANDLE>(key_), nullptr, BCRYPT_ECCPRIVATE_BLOB, blob, sizeof(blob),
+                            &got, 0)) ||
+        got != sizeof(blob))
+        return {};
+    Bytes out(blob, blob + sizeof(blob));
+    SecureZeroMemory(blob, sizeof(blob));
+    return out;
+}
+
+bool KeyPair::importPrivate(const Bytes& blob) {
+    if (blob.size() != sizeof(BCRYPT_ECCKEY_BLOB) + 96) return false;
+    BCRYPT_KEY_HANDLE k = nullptr;
+    if (!ok(BCryptImportKeyPair(BCRYPT_ECDH_P256_ALG_HANDLE, nullptr, BCRYPT_ECCPRIVATE_BLOB, &k,
+                                const_cast<PUCHAR>(blob.data()), static_cast<ULONG>(blob.size()), 0)))
+        return false;
+    if (key_) BCryptDestroyKey(key_);
+    key_ = k;
+    public_[0] = 0x04;
+    std::memcpy(public_.data() + 1, blob.data() + sizeof(BCRYPT_ECCKEY_BLOB), 64);
     return true;
 }
 

@@ -1,5 +1,6 @@
 #include "gestures.h"
 #include "game.h"
+#include "safe_ecs.h"
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -43,12 +44,12 @@ bool GestureReader::known(const Animation& a) const {
 }
 
 bool GestureReader::handsActive(uint32_t now) const {
-    const Entity p = PLAYER::PLAYER_PED_ID();
+    const Entity p = activeLocalPed();
     return handsPed.valid() && p.valid() && handsPed == p && timeDiff(now, handsAt) < 3000;
 }
 
 bool GestureReader::handsUp(uint32_t now) {
-    const Entity p = PLAYER::PLAYER_PED_ID();
+    const Entity p = activeLocalPed();
     if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || ENTITY::IS_ENTITY_DEAD(p)) return false;
     // Toggle off early if hands are already raised.
     if (handsPed == p && timeDiff(now, handsAt) < 3000) {
@@ -56,8 +57,8 @@ bool GestureReader::handsUp(uint32_t now) {
         handsPed = {};
         return true;
     }
-    if (!PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) || !PED::IS_PED_ON_FOOT(p) ||
-        PLAYER::IS_PLAYER_FREE_AIMING(PLAYER::PLAYER_ID()) || PED::IS_PED_RAGDOLL(p) ||
+    if (!PLAYER::IS_PLAYER_CONTROL_ON(activeLocalPlayerId()) || !PED::IS_PED_ON_FOOT(p) ||
+        PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId()) || PED::IS_PED_RAGDOLL(p) ||
         ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_CLIMBING(p) ||
         PED::IS_PED_USING_ANY_SCENARIO(p, FALSE) || PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE) ||
         MOBILE::_IS_PED_MOBILE_PHONE_ACTIVE(p) || TASK::IS_PED_RUNNING_TASK_ITEM_INTERACTION(p, FALSE) ||
@@ -72,9 +73,9 @@ bool GestureReader::handsUp(uint32_t now) {
 Animation GestureReader::read(const PedState& ped) {
     localObject = {};
     Animation a;
-    const Entity p = PLAYER::PLAYER_PED_ID();
+    const Entity p = activeLocalPed();
     if (!ground(ped.move) || !p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) ||
-        PLAYER::IS_PLAYER_FREE_AIMING(PLAYER::PLAYER_ID())) {
+        PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId())) {
         handsPed = {};
         return a;
     }
@@ -129,12 +130,12 @@ Animation GestureReader::read(const PedState& ped) {
             a.pose = Pose::Door;
         } else if (itemAct) {
             a.pose = Pose::Item;
-            a.key = TASK::GET_ITEM_INTERACTION_STATE(p);
+            a.key = ecs::canUsePedIntelligence(p) ? TASK::GET_ITEM_INTERACTION_STATE(p) : 0u;
             itemId = TASK::GET_ITEM_INTERACTION_ITEM_ID(p, FALSE);
         } else {
             return {};
         }
-        Entity obj = PED::_GET_PED_INTERACTION_ENTITY(p);
+        Entity obj = ecs::canUsePedIntelligence(p) ? PED::_GET_PED_INTERACTION_ENTITY(p) : Entity{};
         if ((!obj.valid() || !ENTITY::DOES_ENTITY_EXIST(obj)) && itemAct && itemId)
             obj = TASK::_GET_ITEM_INTERACTION_ENTITY_FROM_PED(p, itemId);
         if (obj.valid() && ENTITY::DOES_ENTITY_EXIST(obj) && ENTITY::IS_ENTITY_AN_OBJECT(obj)) {
@@ -183,7 +184,7 @@ bool GesturePlayer::faceTarget(Entity p, const Animation& a, const GestureReader
 }
 
 void GesturePlayer::stop(Entity p) {
-    if (started_ && p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && p != PLAYER::PLAYER_PED_ID()) {
+    if (started_ && p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && p != activeLocalPed()) {
         if (active_.pose == Pose::Clip) TASK::STOP_ANIM_TASK(p, active_.key, active_.clip, -4.f);
         if (active_.pose == Pose::Hands) TASK::UPDATE_TASK_HANDS_UP_DURATION(p, 0);
         if (active_.pose == Pose::Scenario && PED::IS_PED_USING_ANY_SCENARIO(p, FALSE))
@@ -204,7 +205,7 @@ bool GesturePlayer::apply(Entity p, const Animation& a, const GestureReader& loc
         active_ = a;
         requestedAt_ = now;
     }
-    if (a.pose == Pose::Off || p == PLAYER::PLAYER_PED_ID()) return false;
+    if (a.pose == Pose::Off || p == activeLocalPed()) return false;
     if (a.pose == Pose::Clip && (!local.allowNodes || !local.known(a))) return false;
     if (a.pose == Pose::Scenario && length(at - a.point) > 2.f) {
         stop(p);

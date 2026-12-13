@@ -6,9 +6,12 @@
 // Runs on luzui's render thread. It never calls the game: it reads the fiber's View and pushes Commands (view.h).
 #pragma once
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <d2d1_1.h>
 
 #include "ui/cardlock.h"
 #include "ui/kit.h"
@@ -24,7 +27,8 @@ public:
 
     // Any thread.
     void toggle();
-    void close() { want_ = false, bridge_->open = false; }
+    // S10.5: the chat line (card_comms.cpp). While it is up, key() feeds it.
+    void openChat();
     // A key while open: VK, the character it types (0 none), Ctrl held.
     void key(uint32_t vk, wchar_t ch, bool ctrl);
 
@@ -32,13 +36,44 @@ public:
     void tick(double t) override;
     void paint(luz::ui::Gfx& g, float w, float h, double t) override;
     void onDeviceLost() override { kit_.drop(); }
+    void onStop() override;
 
 private:
     enum class K : uint8_t {
         Header, Host, Join, Last, Fly, Leave, Address, Status, Partner, Ping, Loss, Rate, Events, Crypto, Code,
         Probe, Name, Port, Panel, Tags, Compat, Roles, Swap, Resume, Pace, Upload,
-        DiagSync, DiagPuppet, DiagCheck, DiagStates, DiagEvents, DiagPerf, DiagAppearance, DiagNetLog, DiagSave, DiagSimLine,
-        Body, RestoreBody, Vitals, HandsUp
+        DiagSync, DiagPuppet, DiagCheck, DiagStates, DiagEvents, DiagPerf, DiagAppearance, DiagEntities, DiagTraffic,
+        DiagWanted, DiagWorldProps, DiagExplosions, DiagWorldState, DiagStreaming, DiagVehicles, DiagVehDetail,
+        DiagVehOwner, DiagNetLog, DiagSave, DiagSimLine, Body, RestoreBody, Vitals, StorySlot, HandsUp, DriverSwap,
+        SavePersonalVeh, SummonPersonalVeh, PersonalVehAccess, WantedMode, WantedRadius, WorldDoors, WorldPickups,
+        WorldObjects, StreamEnabled, StreamFarBlip, StreamHideDist, VehDamage, VehRemoteDamage, VehLightsHorn,
+        VehTypeProfiles, ChatOpen, PlacePing, DiagComms, CommsChat, CommsBlip, CommsColour, CommsWaypoint,
+        CommsPings, CommsPingSound, HudPartner, HudEdgeArrows,
+        CombatAim, CombatArmIk, CombatThrows, DiagGunplay, FriendlyFire, DiagCombat,
+        DownedEnabled, ReloadSync, NoWheelSlowmo, DiagDowned,
+        RobberyClaimLoot, DiagRobbery, RobEnabled, RobHostages, RobSplitMode, RobHideoutEscape,
+        DiagEconomy, EconEnabled, EconGuestProfile, EconCashTransfers, EconProperties, EconPropertyAccess, EconInventory,
+        EconSendCash, EconRegisterProp, EconInviteProp, EconAcceptInvite, EconSaveGarage, EconUseSnack, EconGiveMedkit,
+        DiagShops, ShopShops, ShopWeaponMods, ShopWorkshops, ShopSafehouses, ShopRealCash,
+        ShopBuySnack, ShopBuyAmmo, ShopBuyArmour, ShopRepairVeh, ShopWashVeh,
+        ShopToggleSleep, ShopGarageCycle, ShopGarageSave, ShopGarageSummon,
+        DiagMission, MissionEnabled, MissionSuppressGuest, MissionInviteOnStart, MissionCutsceneRelease,
+        MissionFlyToHost, MissionSendInvite, MissionToggleTest,
+        DiagDialogue, SaveCoopProgress, DialogueTestLine,
+        MissionSaveSync, MissionFarEntities, StoryWheelGuard, StorySwitchMode,
+        DialogueEnabled, DialogueSubtitles, DialoguePhoneCalls, DialogueSpeechReplay,
+        DiagStoryCoop, StoryAutosaveLock, StorySaveStaging, StoryCompanionHints, StoryCutsceneSync,
+        StoryCutsceneSkipMutual, StoryMissionObjectives, StorySoloAutoSpectate,
+        StoryStageSave, StoryRestoreGuard, StoryCutsceneSkip, StoryCutsceneToggle,
+        StoryMarkObjective, StoryTriggerCheckpoint, StoryFlyToObjective, StoryToggleSolo, StoryToggleSpectate,
+        DiagPresence, PresenceInteriors, PresencePortalRefresh, PresenceSideActivities,
+        PresenceCycleAct, PresenceToggleAct, PresenceSendInvite, PresenceAcceptInvite, PresenceRefreshPortal,
+        DiagPresentation, SkyCamFx, SkyCamSound, Transitions, PreviewSkyCam, PreviewTransition,
+        DiagLookSpeech, DiagResync, LookEnabled, SpeechEnabled, SpeechTestLine, StoryActivateSave,
+        DiscordStatus, DiscordPrepareInvite, DiscordAcceptReq, DiscordDeclineReq, DiscordRegisterUri,
+        DiagDiscord, DiscordEnabled, DiscordAllowJoin, DiscordAutoAccept, DiscordShowCharacter,
+        DiscordShowActivity, DiscordShowPartner, DiscordStatusDisplay,
+        Invite, Reply, MyCode, LanHost, Path, NetLan, NetUpnp, NetIpv6, DiagMeet  // S1.10
     };
     struct Row {
         K k;
@@ -55,7 +90,7 @@ private:
     std::wstring tr(const wchar_t* en, const wchar_t* de) const { return de_ ? de : en; }
     std::vector<Row> rows() const;
     bool selectable(const Row& r) const { return r.k != K::Header; }
-    bool textRow(K k) const { return k == K::Join || k == K::Name || k == K::Port; }
+    bool textRow(K k) const { return k == K::Join || k == K::Reply || k == K::Name || k == K::Port; }
     std::string* field(K k);
     void onKey(const Key& k, double t);
     void moveSel(int dir);
@@ -63,6 +98,7 @@ private:
     void say(const std::wstring& text, luz::ui::Tone tone, double t);
     std::wstring stateText() const;
     std::wstring refusalText() const;  // why the host said no, in a sentence (S1.3)
+    std::wstring target() const;       // whom a guest calls: the address, or the invite code's start
     const Check* checkOf(const Row& r) const;
     D2D1_COLOR_F fitColor(Fit f) const;
     D2D1_COLOR_F syncColor(SyncLevel l) const;
@@ -76,27 +112,45 @@ private:
                     bool chosen, bool hl, double t);
     void paintBar(luz::ui::Gfx& g, float right, float cy, float w, float v, D2D1_COLOR_F fill, bool hl);
     void paintHud(luz::ui::Gfx& g, float w, float h, double t, float alpha);
-
+    // S11.2/S11.3 full-screen switch filter, hop flash & alpha/fade transition veil (render thread only).
+    void paintPresentation(luz::ui::Gfx& g, float w, float h);
+    // Render-thread state close helper (never called from input threads).
+    void close() {
+        want_.store(false, std::memory_order_release);
+        bridge_->open.store(false, std::memory_order_release);
+    }
+    // S10 (card_comms.cpp). Render thread only.
+    void closeChat();
+    void chatKeyPressed(const Key& k);
+    void paintPartner(luz::ui::Gfx& g, float alpha);
+    void paintChat(luz::ui::Gfx& g, float w, float h, double t);
+    void paintPings(luz::ui::Gfx& g, float w, float h, double t, float alpha);
+    void paintEdgeArrows(luz::ui::Gfx& g, float w, float h, float alpha);
     std::wstring home_;
     Bridge* bridge_;
     bool de_ = false;
 
     // Between threads.
     std::atomic<bool> want_{false}, hud_{false};
+    std::atomic<bool> fxActive_{false};
+    std::atomic<bool> chatWant_{false};
+    std::atomic<bool> chatResetPending_{false};
+    std::atomic<float> amount_{0.f}, hudShown_{0.f};
     std::mutex keysLock_;
     std::vector<Key> keys_;
 
     // Render thread.
-    View view_;
+    std::shared_ptr<const View> view_ = std::make_shared<const View>();
     luz::ui::Kit kit_;
     luz::ui::CardLock lock_{3};
     luz::ui::ListMotion list_;
     bool isOpen_ = false;
-    float amount_ = 0, hudShown_ = 0;
     double openedAt_ = 0, last_ = 0, pageAt_ = -10, statusAt_ = -10, nextLook_ = 0;
     int pageDir_ = 1;
     int tab_ = 0, sel_ = 1;
-    std::string join_, name_, port_;
+    std::string join_, reply_, name_, port_;
+    std::string chat_;        // the line being typed (UTF-8)
+    bool chatFresh_ = true;   // cleared when it opens
     bool nameDirty_ = false, portDirty_ = false;
     std::wstring status_;
     luz::ui::Tone statusTone_ = luz::ui::Tone::Info;

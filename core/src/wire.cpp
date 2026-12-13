@@ -202,21 +202,60 @@ std::vector<uint8_t> entityPacket(const EntityMessage& m, bool event) {
     }
     w.u16(f.id);
     w.u32(m.epoch);
-    if (!event || m.action == Life::Create || m.action == Life::Give) {
-        w.u8(static_cast<uint8_t>(m.desc.kind));
-        if (event && m.action == Life::Create) {
-            w.u64(m.desc.model);
-            w.u16(m.desc.colour);
-            w.u16(m.desc.variant);
+    const bool hasDesc = event && (m.action == Life::Create || m.action == Life::Update);
+    const bool hasFrame = !event || m.action == Life::Create || m.action == Life::Give;
+    if (hasDesc || hasFrame) {
+        Description desc = m.desc;
+        if (hasDesc) sanitizeDescription(desc);
+        w.u8(static_cast<uint8_t>(desc.kind));
+        if (hasDesc) {
+            w.u64(desc.model);
+            w.u16(desc.colour);
+            w.u16(desc.variant);
+            w.u8(desc.flags);
+            if (desc.flags & kDescHasVehicleMods) {
+                w.u32(desc.baseItem);
+                w.u8(desc.dirt);
+                w.u8(static_cast<uint8_t>(desc.windowTint));
+                w.u32(desc.plateType);
+                w.u8(static_cast<uint8_t>(desc.modItems.size()));
+                for (uint32_t item : desc.modItems) w.u32(item);
+            }
+            if (desc.flags & kDescHasPlateText) {
+                w.u8(static_cast<uint8_t>(desc.plateText.size()));
+                w.put(desc.plateText.data(), desc.plateText.size());
+            }
+            if (desc.flags & kDescHasPedKits) {
+                w.u32(desc.outfitHash);
+                w.u32(desc.appearanceHash);
+                w.u8(static_cast<uint8_t>(desc.kits.size()));
+                for (const auto& k : desc.kits) {
+                    w.u32(k.kit);
+                    w.u32(k.variant);
+                    w.u32(k.flags);
+                    w.u32(k.extra);
+                }
+            }
         }
-        w.u32(f.timeMs);
-        putPos(w, f.pos);
-        putVel(w, f.vel);
-        putRot(w, f.rot);
-        if (m.desc.kind == Thing::Ped) w.u8(static_cast<uint8_t>(f.gait));
-        if (m.desc.kind == Thing::Vehicle) {
-            w.i16(q16(f.steering, 1.f / 32767));
-            w.u16(f.seats);
+        if (hasFrame) {
+            w.u32(f.timeMs);
+            putPos(w, f.pos);
+            putVel(w, f.vel);
+            putRot(w, f.rot);
+            if (desc.kind == Thing::Ped) {
+                w.u8(static_cast<uint8_t>(f.gait));
+                w.u8(f.pedFlags);
+                if (f.pedFlags & kPedFlagInVehicle) {
+                    w.u16(f.vehicleId);
+                    w.u8(static_cast<uint8_t>(f.seat));
+                }
+            }
+            if (desc.kind == Thing::Vehicle) {
+                w.i16(q16(f.steering, 1.f / 32767));
+                w.u16(f.seats);
+                w.u8(f.vehFlags);
+                if (f.vehFlags & kVehFlagTowed) w.u16(f.tractor);
+            }
         }
     }
     return w.bytes();
@@ -230,38 +269,100 @@ bool readEntity(const std::vector<uint8_t>& data, bool event, EntityMessage& out
     if (event) {
         if (r.u8() != static_cast<uint8_t>(Ev::Entity)) return false;
         m.action = static_cast<Life>(r.u8());
-        if (m.action > Life::Confirm) return false;
+        if (m.action > Life::Update) return false;
     }
     auto& f = m.frame;
     f.id = r.u16();
     m.epoch = r.u32();
     if (!(f.id & 0x7fff) || !m.epoch) return false;
-    if (!event || m.action == Life::Create || m.action == Life::Give) {
+    const bool hasDesc = event && (m.action == Life::Create || m.action == Life::Update);
+    const bool hasFrame = !event || m.action == Life::Create || m.action == Life::Give;
+    if (hasDesc || hasFrame) {
         m.desc.kind = static_cast<Thing>(r.u8());
         if (m.desc.kind > Thing::Pickup) return false;
-        if (event && m.action == Life::Create) {
+        if (hasDesc) {
             m.desc.model = r.u64();
             m.desc.colour = r.u16();
             m.desc.variant = r.u16();
+            m.desc.flags = r.u8();
             if (!m.desc.model) return false;
+            if ((m.desc.flags & ~kDescValidMask) != 0) return false;
+            if ((m.desc.flags & kDescHasVehicleMods) && m.desc.kind != Thing::Vehicle) return false;
+            if ((m.desc.flags & kDescHasPlateText) && m.desc.kind != Thing::Vehicle) return false;
+            if ((m.desc.flags & kDescHasPedKits) && m.desc.kind != Thing::Ped) return false;
+            if ((m.desc.flags & (kDescAnimal | kDescDangerousAnimal | kDescLargeAnimal)) &&
+                m.desc.kind != Thing::Ped)
+                return false;
+            if ((m.desc.flags & (kDescDangerousAnimal | kDescLargeAnimal)) && !(m.desc.flags & kDescAnimal))
+                return false;
+            if ((m.desc.flags & kDescAnimal) && (m.desc.flags & kDescHasPedKits)) return false;
+            if (m.desc.flags & kDescHasVehicleMods) {
+                m.desc.baseItem = r.u32();
+                m.desc.dirt = r.u8();
+                m.desc.windowTint = static_cast<int8_t>(r.u8());
+                m.desc.plateType = r.u32();
+                const uint8_t n = r.u8();
+                if (!r.ok() || n > kMaxEntityVehicleMods) return false;
+                m.desc.modItems.reserve(n);
+                for (uint8_t i = 0; i < n; ++i) m.desc.modItems.push_back(r.u32());
+            }
+            if (m.desc.flags & kDescHasPlateText) {
+                const uint8_t n = r.u8();
+                if (!r.ok() || n == 0 || n > kMaxPlateTextLen) return false;
+                const uint8_t* p = r.view(n);
+                if (!p) return false;
+                for (uint8_t i = 0; i < n; ++i)
+                    if (p[i] < 0x20 || p[i] > 0x7E) return false;
+                m.desc.plateText.assign(reinterpret_cast<const char*>(p), n);
+            }
+            if (m.desc.flags & kDescHasPedKits) {
+                m.desc.outfitHash = r.u32();
+                m.desc.appearanceHash = r.u32();
+                const uint8_t n = r.u8();
+                if (!r.ok() || n > kMaxOutfitKits) return false;
+                m.desc.kits.reserve(n);
+                for (uint8_t i = 0; i < n; ++i) {
+                    OutfitKit k;
+                    k.kit = r.u32();
+                    k.variant = r.u32();
+                    k.flags = r.u32();
+                    k.extra = r.u32();
+                    m.desc.kits.push_back(k);
+                }
+            }
+            sanitizeDescription(m.desc);
         }
-        f.timeMs = r.u32();
-        f.pos = getPos(r);
-        f.vel = getVel(r);
-        f.rot = getRot(r);
-        if (!inWorld(f.pos)) return false;
-        if (m.desc.kind == Thing::Ped) {
-            f.gait = static_cast<Move>(r.u8());
-            if (f.gait >= Move::Count) return false;
-        }
-        if (m.desc.kind == Thing::Vehicle) {
-            f.steering = r.i16() / 32767.f;
-            f.seats = r.u16();
-            if (f.steering < -1.f) return false;
+        if (hasFrame) {
+            f.timeMs = r.u32();
+            f.pos = getPos(r);
+            f.vel = getVel(r);
+            f.rot = getRot(r);
+            if (!inWorld(f.pos)) return false;
+            if (m.desc.kind == Thing::Ped) {
+                f.gait = static_cast<Move>(r.u8());
+                f.pedFlags = r.u8();
+                if (f.gait >= Move::Count) return false;
+                if (f.pedFlags & kPedFlagInVehicle) {
+                    f.vehicleId = r.u16();
+                    f.seat = static_cast<int8_t>(r.u8());
+                    if (!f.vehicleId || f.seat < -1 || f.seat > 15) return false;
+                }
+            }
+            if (m.desc.kind == Thing::Vehicle) {
+                f.steering = r.i16() / 32767.f;
+                f.seats = r.u16();
+                f.vehFlags = r.u8();
+                if (f.vehFlags & 0xc0) return false;
+                if (f.vehFlags & kVehFlagTowed) {
+                    f.tractor = r.u16();
+                    if (!(f.tractor & 0x7fff) || f.tractor == f.id) return false;
+                }
+                if (f.steering < -1.f) return false;
+            }
         }
     }
     if (!r.ok() || !r.atEnd()) return false;
-    out = m;
+    out = std::move(m);
     return true;
 }
 
@@ -271,7 +372,9 @@ uint8_t peekType(const uint8_t* data, size_t size) {
     if (t == static_cast<uint8_t>(Msg::Entity)) return t;
     return (t == static_cast<uint8_t>(Msg::Animation) || t == static_cast<uint8_t>(Msg::Ped) || t == static_cast<uint8_t>(Msg::Vehicle) ||
             t == static_cast<uint8_t>(Msg::Combat) || t == static_cast<uint8_t>(Msg::World) ||
-            t == static_cast<uint8_t>(Msg::Vitals) || t == static_cast<uint8_t>(Msg::Appearance))
+            t == static_cast<uint8_t>(Msg::Vitals) || t == static_cast<uint8_t>(Msg::Appearance) ||
+            t == static_cast<uint8_t>(Msg::VehicleDetail) || t == static_cast<uint8_t>(Msg::AimOrMelee) ||
+            t == static_cast<uint8_t>(Msg::FarPresence) || t == static_cast<uint8_t>(Msg::Population) || t == static_cast<uint8_t>(Msg::StorySync))
                ? t
                : 0;
 }

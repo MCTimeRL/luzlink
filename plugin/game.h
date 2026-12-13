@@ -6,6 +6,11 @@
 #include <string>
 
 #include "luzlink/state.h"
+#include "luzlink/vehicles.h"
+#include "luzlink/reconcile.h"
+#include "luzlink/aim.h"
+#include "luzlink/look.h"
+#include "luzlink/weapons.h"
 #include "luzlink/vitals.h"
 #include "gestures.h"
 #include "natives.h"
@@ -16,10 +21,56 @@ namespace luzlink::game {
 constexpr uint64_t kLeadA = 0x6B13B6B43F959856ull;  // player_story000_00: Lucia (T01)
 constexpr uint64_t kLeadB = 0xFBF1DAE41545B75Dull;  // player_story000_01: Jason (T01)
 
+struct LocalFrameCache {
+    uint32_t now = 0;
+    bool valid = false;
+    Entity me{};
+    int playerId = -1;
+    bool meValid = false;
+    bool meDead = false;
+    Vec3 myPos{};
+    float myHeading = 0.f;  // raw GET_ENTITY_HEADING (radians in GTA VI)
+    uint64_t myModel = 0;
+    bool inVehicle = false;
+    Entity myCar{};
+    int mySeat = -2;
+    Entity secondaryPed{};
+};
+
+const LocalFrameCache& beginLocalFrame(uint32_t now);
+const LocalFrameCache& localFrame();
+void invalidateLocalFrame();
+
+inline Vector3 toGame(Vec3 v) { return Vector3{v.x, v.y, v.z, 0}; }
+inline Vec3 fromGame(Vector3 v) { return Vec3{v.x, v.y, v.z}; }
+
+inline Entity activeLocalPed() {
+    const LocalFrameCache& f = localFrame();
+    return f.valid ? f.me : PLAYER::PLAYER_PED_ID();
+}
+inline int activeLocalPlayerId() {
+    const LocalFrameCache& f = localFrame();
+    return (f.valid && f.playerId >= 0) ? f.playerId : PLAYER::PLAYER_ID();
+}
+inline Vec3 activeLocalPos() {
+    const LocalFrameCache& f = localFrame();
+    if (f.valid && f.meValid) return f.myPos;
+    const Entity me = PLAYER::PLAYER_PED_ID();
+    return (me.valid() && ENTITY::DOES_ENTITY_EXIST(me)) ? fromGame(ENTITY::GET_ENTITY_COORDS(me, FALSE)) : Vec3{};
+}
+
+// Asynchronous 64-bit model prewarmer (0x9DB903CF05D701C5 REQUEST_MODEL + 0x622A2E49ED7C4747 HAS_MODEL_LOADED)
+// so spawnPed / spawnVehicle / spawnObject never stall the script fiber waiting for streaming.
+enum class WarmState : uint8_t { Loading, Ready, Failed };
+WarmState prewarmModel64(uint64_t modelKey, uint32_t nowMs, uint32_t timeoutMs = 4000);
+void tickPrewarmCleanup(uint32_t nowMs);
+void releasePrewarmedModels();
+
 // A steady millisecond / microsecond clock (QueryPerformanceCounter), the same on every thread.
 uint32_t nowMs();
 // S2.5: the puppet's head follows the partner's camera ([ghost] look, off by default: parked).
 void setLook(bool on);
+bool lookEnabled();
 // S2.8: the line PED spoke last (its speech context hash, 0: none yet).
 uint32_t lastSpeech(Entity ped);
 // S2.8: PED says CONTEXT in its own voice (PLAY_PED_AMBIENT_SPEECH_NATIVE). True when the game took it.
@@ -37,8 +88,8 @@ uint32_t leadCharacter(uint64_t model);
 // schedule gives it; VI_GET_SECONDARY_PLAYER_PED returns it.
 void wakeLead(Entity shell, uint64_t model);
 
-inline Vector3 toGame(Vec3 v) { return Vector3{v.x, v.y, v.z, 0}; }
-inline Vec3 fromGame(Vector3 v) { return Vec3{v.x, v.y, v.z}; }
+
+
 
 // Deletes an entity this script created (DELETE_ENTITY takes a pointer to the 16-byte reference and clears it).
 // False when the game kept it (not ours): it is then moved away, hidden and released.
@@ -58,14 +109,18 @@ class LocalReader {
 public:
     // False while there is no player. HAS_VEHICLE tells whether VEH was filled (the player drives or rides).
     bool read(uint32_t now, PedState& ped, VehicleState& veh, bool& hasVeh);
+    bool holdCover = false;
     // Every frame: counts your shots (IS_PED_SHOOTING is true in the frame of a shot).
     void frame();
+    uint16_t shots() const { return shots_; }
     // Your weapon, aim and shots so far (M3). False while there is no player.
     bool readCombat(uint32_t now, CombatState& out);
     // S2.7: health, body-part armour (zones 0..5) and stamina. False while there is no player.
     bool readVitals(uint32_t now, VitalsState& out);
 
 private:
+    CoverHold cover_{};
+    Entity coverPed_{};
     uint16_t shots_ = 0;
     uint32_t loggedWeapon_ = 0xFFFFFFFF;
     bool loggedAim_ = false, loggedShot_ = false;
@@ -103,12 +158,29 @@ public:
     // Moves it to STATE (and its vehicle to VEH when it sits in one).
     void apply(const PedState& state, const VehicleState* veh, PuppetMode mode, Entity local,
                const Animation& pose, const GestureReader& gestures, Entity sharedCar = {});
-    // The other player's weapon, aim and shots (M3), before apply: the weapon in its hand, its aim, its shots.
-    void setCombat(const CombatState& c);
+    // The other player's weapon, aim, shots and reload (M3 + S4.2 drive-by + S5.10 reload replay), before apply.
+    void setCombat(const CombatState& c, bool drivebySync = true, uint32_t* drivebyShotsOut = nullptr,
+                   bool reloadSync = true, bool* reloadTriggeredOut = nullptr);
+    // S5.3 ([combat] aim, arm_ik): whether the puppet raises its weapon when the partner aims.
+    void setAimOptions(bool aim, bool armIk) { aimEnabled_ = aim; armIk_ = armIk; }
+    AimMode aimMode() const { return aimMode_; }
+    const GunplayStats& gunplayStats() const { return gunplay_; }
+    void resetGunplayStats() { gunplay_ = {}; }
+    const LookStats& lookStats() const { return lookSmoother_.stats(); }
+    void resetLookStats() { lookSmoother_.reset(); lookWasActive_ = false; }
     // S2.7: partner vitals (kept invincible locally; dead halts movement without killing the ped).
     void setVitals(const VitalsState& v);
     // S2.7 / S5.6 hook: observes local hits on the invincible puppet without subtracting HP, clears last-damage state.
     bool pollHit(Entity local, uint32_t now, PuppetHit& out);
+    // S3.10: safely parks the puppet when partner is >320 m away (never deletes story leads / PERSCHAR),
+    // or freezes it briefly while REQUEST_COLLISION_AT_COORD streams the ground on re-entry.
+    void setPaused(bool paused);
+    void detailOptions(bool crouch, bool cover, bool rag) { crouch_ = crouch; cover_ = cover; rag_ = rag; }
+    void setFarParked(bool farParked, Vec3 safeNearLocal);
+    void setCollisionFreeze(bool freeze, Vec3 targetPos);
+    bool farParked() const { return farParked_; }
+    void setAlpha(int alpha);
+    void resetAlpha();
     void destroy();
     // S1.5 swap: lets go of the ped without deleting it (the player now is it), and takes BODY (the player's old one)
     // on as the puppet where the partner is. KEEP: the game's own lead, never deleted (parked by destroy).
@@ -136,7 +208,9 @@ private:
     bool keep_ = false;  // the game's own lead taken on in a swap: never deleted
     uint64_t vehModel_ = 0;
     uint16_t vehId_ = 0;
+    Boarding boarding_;
     bool seated_ = false;
+    int seatedSeat_ = -2;
     Vec3 lastTarget_{};
     bool haveTarget_ = false;
     float error_ = 0, errorZ_ = 0;
@@ -156,14 +230,25 @@ private:
     uint32_t weapon_ = 0xFFFFFFFF;     // in its hand now (0 unarmed), unknown at first
     uint16_t shots_ = 0;
     bool aiming_ = false;
+    bool reloading_ = false;           // S5.10: partner reload animation active on puppet
+    uint32_t lastReloadAt_ = 0;
     Vec3 aim_{};
     // S2.5: the head follows the partner's camera (look.h); SET_IK_TARGET each frame, checked once after 2 s.
-    bool haveAim_ = false, lookAtYou_ = false;
+    bool haveAim_ = false, lookAtYou_ = false, lookWasActive_ = false;
+    LookSmoother lookSmoother_;
     uint32_t lookSince_ = 0;
     int lookChecks_ = 0;
     void lookAround(Entity local);
-    uint32_t aimOrder_ = 0;            // since when it aims (0: not)
-    bool aimLogged_ = false;
+    // S5.2-S5.3: the aiming stance (aim.h, docs/kampf.md), stepped in apply().
+    void stepAim(const PedState& s);
+    void aimArms();
+    AimController aimCtl_;
+    AimMode aimMode_ = AimMode::Off;
+    AimWalkOrder aimWalk_;
+    uint32_t aimAt_ = 0, aimFlagAt_ = 0, vehAimAt_ = 0, pendingAimShots_ = 0, shotSeed_ = 1;
+    bool aimFlag_ = false, aimEnabled_ = true, armIk_ = true;
+    GunplayStats gunplay_;
+    int aimModeLogs_ = 0;
 
 
 
@@ -185,6 +270,13 @@ private:
     bool haveVitals_ = false;
     int hitLogs_ = 0;
     uint32_t lastHitLogAt_ = 0;
+    // S3.10 far-range parking & collision-wait freeze.
+    PauseFreeze pausePed_, pauseCar_;
+    bool crouch_ = false, cover_ = false, rag_ = false;
+    bool crouching_ = false, leaning_ = false, ragRequested_ = false;
+    void endPosture();
+    bool farParked_ = false;
+    bool collisionFrozen_ = false;
 };
 
 }  // namespace luzlink::game

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
+<defs><linearGradient id="sky" x2="1" y2=".5"><stop stop-color="#110f26"/><stop offset=".62" stop-color="#30204b"/><stop offset="1" stop-color="#733567"/></linearGradient><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffdf94"/><stop offset="1" stop-color="#fb598f"/></linearGradient><pattern id="grid" width="52" height="52" patternUnits="userSpaceOnUse"><path d="M52 0H0V52" fill="none" stroke="#fff" opacity=".09"/></pattern></defs>
+<rect width="1280" height="360" rx="26" fill="url(#sky)"/><rect width="1280" height="360" fill="url(#grid)"/>
+<circle cx="991" cy="180" r="141" fill="url(#sun)"/>
+<g fill="none" stroke="#352047" stroke-width="8"><path d="M830 212h320m-320 22h320m-320 24h320m-320 27h320m-320 25h320"/></g>
+<path d="M619 359L820 158q32-32 64 0l82 82q25 25 50 0l219-219" fill="none" stroke="#1b1534" stroke-width="38"/>
+<path d="M619 359L820 158q32-32 64 0l82 82q25 25 50 0l219-219" fill="none" stroke="#8ef8ed" stroke-width="5" stroke-dasharray="14 12"/>
+<g stroke="#19142b" stroke-width="10"><circle cx="782" cy="196" r="24" fill="#85fff1"/><circle cx="1115" cy="141" r="24" fill="#ff83ad"/></g>
+<g font-family="Segoe UI,Arial,sans-serif" fill="#fff6ef"><text x="74" y="86" font-size="24" letter-spacing="6" fill="#98f6ea">GTA VI  /  STORY MODE</text><text x="65" y="222" font-size="147" font-weight="900" letter-spacing="-8">Luz<tspan fill="#ff94b9">Link</tspan></text><text x="76" y="291" font-size="32" font-weight="600">Two players. One getaway.</text></g></svg>

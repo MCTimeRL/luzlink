@@ -12,9 +12,11 @@
 #include <string>
 
 #include "card.h"
+#include "discord_rpc.h"
 #include "ghost.h"
 #include "modlist.h"
 #include "natives.h"
+#include "notify.h"
 #include "view.h"
 
 namespace {
@@ -26,26 +28,36 @@ enum Action : uint32_t {
     kToggleRecord = 8,
     kTogglePlayback = 16,
     kHands = 32,
+    kPing3D = 64,
 };
 std::atomic<uint32_t> g_actions{0};
 std::atomic<bool> g_swapHeld{false};
+std::atomic<bool> g_reviveHeld{false};
+std::atomic<bool> g_giveUpHeld{false};
 // S1.7: the script fiber's last frame, and LuzLink's own thread that keeps the link alive while there is none.
 std::atomic<uint64_t> g_tickAt{0};
-std::atomic<bool> g_beatStop{false};  // T or the d-pad's left, held (S1.5: swap the lead beside the partner)  // the keyboard handler may run off the fiber: it only sets bits
+std::atomic<bool> g_beatStop{false};
+std::atomic<bool> g_unloading{false};
+std::atomic<bool> g_unregDone{false}, g_goodbyeDone{false}, g_socketsClosed{false};
+HANDLE g_beatStopEvent = nullptr;
 luzlink::Bridge g_bridge;
+luzlink::DiscordRpc g_discord;
 std::unique_ptr<luzlink::Card> g_card;
 DWORD g_fls = FLS_OUT_OF_INDEXES;
 HMODULE g_module;
-luzlink::Ghost* g_ghost;  // never deleted: its destructor would call natives off the fiber
+std::atomic<luzlink::Ghost*> g_ghost{nullptr};  // never deleted: its destructor would call natives off the fiber
 
-wchar_t typed(DWORD key, BYTE scan) {
+wchar_t typed(DWORD key, BYTE scan, bool text = false) {
+    // TEXT (the chat line): whatever the layout makes of the key.
     // An address needs digits, dots and a colon: those straight from the key, whatever the layout and Shift say (T60:
     // on a German layout "127.0.0.1:27320" arrived as "127.0.0.1.2320").
     const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-    if (key >= '0' && key <= '9' && !shift) return static_cast<wchar_t>(key);
-    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return static_cast<wchar_t>(L'0' + (key - VK_NUMPAD0));
-    if (key == VK_DECIMAL) return L'.';
-    if (key == VK_OEM_PERIOD) return shift ? L':' : L'.';
+    if (!text) {
+        if (key >= '0' && key <= '9' && !shift) return static_cast<wchar_t>(key);
+        if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return static_cast<wchar_t>(L'0' + (key - VK_NUMPAD0));
+        if (key == VK_DECIMAL) return L'.';
+        if (key == VK_OEM_PERIOD) return shift ? L':' : L'.';
+    }
     BYTE state[256] = {};
     for (int vk : {VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU})
         if (GetAsyncKeyState(vk) & 0x8000) state[vk] = 0x80;
@@ -55,20 +67,59 @@ wchar_t typed(DWORD key, BYTE scan) {
     return n == 1 && buf[0] >= 32 ? buf[0] : 0;
 }
 
+void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUpNow);
+
+void shutdownPlugin(bool isProcessExit) {
+    g_unloading.store(true, std::memory_order_release);
+    g_beatStop.store(true, std::memory_order_release);
+    if (HANDLE ev = g_beatStopEvent) SetEvent(ev);
+    g_discord.stop();
+    luzlink::Meeting::stopWorkers();
+    if (!g_unregDone.exchange(true, std::memory_order_acq_rel)) keyboardHandlerUnregister(onKey);
+    if (!g_goodbyeDone.exchange(true, std::memory_order_acq_rel)) {
+        if (luzlink::Ghost* g = g_ghost.load(std::memory_order_acquire)) g->goodbye(isProcessExit);
+    }
+    if (!g_socketsClosed.exchange(true, std::memory_order_acq_rel)) luzlink::closeAllSockets();
+    luz::ui::requestStop();
+}
+
 void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUpNow) {
-    if (key == 'T' || key == VK_GAMEPAD_DPAD_LEFT) g_swapHeld = !isUpNow && !g_bridge.open;
-    if (isUpNow || !g_card) return;
+    if (g_unloading.load(std::memory_order_acquire)) return;
+    if (key == 'T' || key == VK_GAMEPAD_DPAD_LEFT) g_swapHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
+    if (key == 'E' || key == VK_GAMEPAD_X) g_reviveHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
+    if (key == VK_BACK || key == VK_GAMEPAD_B) g_giveUpHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
+    static std::atomic<uint32_t> s_opener{0};  // S10.5: the key that opened the chat, until it is let go
+    if (isUpNow && key == s_opener) s_opener = 0;
+    luzlink::Card* const card = g_card.get();
+    if (isUpNow || !card) return;
     const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     if (key == VK_F4 && !shift) {  // F4: F8 belongs to World Smith
-        if (!wasDownBefore) g_card->toggle();
+        if (!wasDownBefore) card->toggle();
         return;
     }
     if (g_bridge.open) {  // the card takes every key, repeats included (holding Backspace)
         const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);
-        g_card->key(key, ctrl ? 0 : typed(key, scan), ctrl);
+        card->key(key, ctrl ? 0 : typed(key, scan), ctrl);
+        return;
+    }
+    if (g_bridge.chatOpen) {  // S10.5: the chat line takes every key; its own opening key does not repeat into it
+        if (wasDownBefore && (key == s_opener || key == VK_RETURN || key == VK_ESCAPE)) return;
+        const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+        card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl);
         return;
     }
     if (wasDownBefore) return;
+    if (key == g_bridge.chatKey && g_bridge.chatReady && !shift && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
+        !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+        s_opener = key;
+        card->openChat();
+        return;
+    }
+    if (key == g_bridge.pingKey && g_bridge.pingReady && !shift && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
+        !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+        g_actions.fetch_or(kPing3D);
+        return;
+    }
     uint32_t a = 0;
     if (key == VK_F9) a = shift ? kToggleRecord : kToggleLive;
     else if (key == VK_F10) a = shift ? kTogglePlayback : kCycleMode;
@@ -77,11 +128,11 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
 }
 
 // LuzHook deletes a plugin's script fibers before it frees the plugin: the fiber's FLS value going away is the sign
-// to end the render thread, which then lets go of the module itself (as in Luz and LuzMenu).
+// to end the render thread and tear down input & sockets immediately before any reload copy starts.
 void WINAPI onScriptGone(void* value) {
     if (value) {
-        luz::ui::requestStop();
-        g_beatStop = true;
+        luzlink::game::PresentationController::stopAudio();
+        shutdownPlugin(false);
     }
 }
 
@@ -89,10 +140,14 @@ void WINAPI onScriptGone(void* value) {
 // for it, ten times a second, so the partner sees "paused" instead of a lost connection. It holds a reference on
 // this module and lets go of it as it ends (as luzui's render thread), so unloading waits for it.
 DWORD WINAPI pauseBeat(void*) {
-    while (!g_beatStop) {
-        Sleep(100);
-        const uint64_t at = g_tickAt;
-        if (g_ghost && at && GetTickCount64() - at > 1500) g_ghost->pauseBeat();  // a hitch (a spawn) is no pause
+    while (!g_beatStop.load(std::memory_order_acquire) && !g_unloading.load(std::memory_order_acquire)) {
+        if (HANDLE ev = g_beatStopEvent) WaitForSingleObject(ev, 100);
+        else Sleep(100);
+        if (g_beatStop.load(std::memory_order_acquire) || g_unloading.load(std::memory_order_acquire)) break;
+        const uint64_t at = g_tickAt.load(std::memory_order_acquire);
+        if (luzlink::Ghost* g = g_ghost.load(std::memory_order_acquire)) {
+            if (at && GetTickCount64() - at > 1500) g->pauseBeat();  // a hitch (a spawn) is no pause
+        }
     }
     FreeLibraryAndExitThread(g_module, 0);
 }
@@ -127,9 +182,13 @@ void scriptBody() {
     const std::wstring home = homePath();
     const std::wstring ini = home + L"\\settings\\LuzLink.ini";
     // On the heap, not the fiber's stack: LuzHook deletes the fiber before DllMain, which still says goodbye with it.
-    g_ghost = new Ghost();
-    Ghost& ghost = *g_ghost;
-    ghost.load(home);
+    auto* const ghostPtr = new Ghost();
+    ghostPtr->load(home);
+    g_ghost.store(ghostPtr, std::memory_order_release);
+    Ghost& ghost = *ghostPtr;
+    const bool uiGerman = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    g_discord.load(home + L"\\LuzLink", ini, uiGerman);
+    g_discord.start(&g_bridge);
     {
         HMODULE self = nullptr;
         if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&pauseBeat), &self)) {
@@ -150,14 +209,15 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.12.0, protocol 5: shared entities; F4 co-op card, F9 ghost, F10 mode, F11 "
-            "line, Shift+F9 record, Shift+F10 play)");
+    logLine("LuzLink: loaded (0.14.0, protocol 5: S1-S13 co-op + S12.6 resync; F4 co-op card, F9 ghost, F10 mode, F11 "
+            "line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
         if (a & kToggleLive) ghost.toggleLive();
         if (a & kCycleMode) ghost.cycleMode();
         if (a & kCycleNet) ghost.cycleNet();
         if (a & kHands) ghost.handsUp();
+        if (a & kPing3D) ghost.placePing();
         if (a & kToggleRecord) ghost.toggleRecording();
         if (a & kTogglePlayback) ghost.togglePlayback();
         for (const Command& c : g_bridge.take()) {
@@ -169,12 +229,179 @@ void scriptBody() {
             case Cmd::Probe: ghost.probe(); break;
             case Cmd::Swap: ghost.swapToggle(); break;
             case Cmd::RestoreBody: ghost.restoreBody(); break;
+            case Cmd::StorySlot: ghost.storyAction(static_cast<uint32_t>(c.value),c.text=="accept"); break;
             case Cmd::HandsUp: ghost.handsUp(); break;
             case Cmd::Resume: ghost.setResume(c.value != 0); break;
             case Cmd::Upload: ghost.setUpload(static_cast<uint32_t>(c.value)); break;
             case Cmd::NetLog: ghost.setNetLog(c.value != 0); break;
-            case Cmd::DiagSave: ghost.saveDiagSnapshot(); break;
+            case Cmd::DiagSave: {
+                const auto dState = g_discord.state();
+                ghost.saveDiagSnapshot(&dState.stats);
+                break;
+            }
+            case Cmd::ResyncNow: ghost.requestResync(); break;
             case Cmd::SimLine: ghost.setSimLine(c.value); break;
+            case Cmd::WantedMode:
+                ghost.setWantedMode(static_cast<WantedMode>(std::clamp(c.value, 0, 2)));
+                break;
+            case Cmd::WantedRadius:
+                ghost.setWantedRadius(static_cast<float>(c.value));
+                break;
+            case Cmd::WorldDoors: ghost.setDoorsEnabled(c.value != 0); break;
+            case Cmd::WorldPickups: ghost.setPickupsEnabled(c.value != 0); break;
+            case Cmd::WorldObjects: ghost.setObjectsEnabled(c.value != 0); break;
+            case Cmd::CombatAim: ghost.setAimEnabled(c.value != 0); break;
+            case Cmd::CombatArmIk: ghost.setArmIk(c.value != 0); break;
+            case Cmd::CombatThrows: ghost.setThrowables(c.value != 0); break;
+            case Cmd::FriendlyFire: ghost.setFriendlyFire(c.value != 0); break;
+            case Cmd::DownedEnabled: ghost.setDownedEnabled(c.value != 0); break;
+            case Cmd::NoWheelSlowmo: ghost.setNoWheelSlowmo(c.value != 0); break;
+            case Cmd::ReloadSync: ghost.setReloadSync(c.value != 0); break;
+            case Cmd::RobberyEnabled: ghost.setRobberyEnabled(c.value != 0); break;
+            case Cmd::RobberyHostages: ghost.setRobberyHostages(c.value != 0); break;
+            case Cmd::RobberySplitMode:
+                ghost.setRobberySplitMode(c.value == 1 ? LootSplitMode::TakerKeepsAll : LootSplitMode::Split5050);
+                break;
+            case Cmd::RobberyHideoutEscape: ghost.setRobberyHideoutEscape(c.value != 0); break;
+            case Cmd::RobberyClaimLoot: ghost.claimRobberyLoot(); break;
+            case Cmd::EconEnabled: ghost.setEconomyEnabled(c.value != 0); break;
+            case Cmd::EconGuestProfile: ghost.setEconomyGuestProfile(c.value != 0); break;
+            case Cmd::EconCashTransfers: ghost.setEconomyCashTransfers(c.value != 0); break;
+            case Cmd::EconProperties: ghost.setEconomyProperties(c.value != 0); break;
+            case Cmd::EconPropertyAccess:
+                ghost.setEconomyPropertyAccess(static_cast<PropertyAccess>(std::clamp(c.value, 0, 2)));
+                break;
+            case Cmd::EconInventory: ghost.setEconomyInventory(c.value != 0); break;
+            case Cmd::EconSendCash: ghost.sendCashToPartner(static_cast<uint32_t>(std::max(100, c.value))); break;
+            case Cmd::EconRegisterProp: ghost.registerCurrentProperty(PropertyKind::Safehouse); break;
+            case Cmd::EconInviteProp: ghost.invitePartnerToProperty(); break;
+            case Cmd::EconReplyPropInvite: ghost.replyPropertyInvite(c.value != 0); break;
+            case Cmd::EconSaveGarage: ghost.saveVehicleToGarageSlot(static_cast<uint8_t>(std::clamp(c.value, 0, 3))); break;
+            case Cmd::EconUseSnack: ghost.useInventoryItem(ItemKind::Snack); break;
+            case Cmd::EconGiveMedkit: ghost.giveInventoryItem(ItemKind::Medkit, 1); break;
+            case Cmd::ShopShops: ghost.setShopsEnabled(c.value != 0); break;
+            case Cmd::ShopWeaponMods: ghost.setWeaponModsEnabled(c.value != 0); break;
+            case Cmd::ShopWorkshops: ghost.setWorkshopsEnabled(c.value != 0); break;
+            case Cmd::ShopSafehouses: ghost.setSafehousesEnabled(c.value != 0); break;
+            case Cmd::ShopRealCash: ghost.setShopRealCash(c.value != 0); break;
+            case Cmd::ShopBuySnack: ghost.buyFallbackSnack(); break;
+            case Cmd::ShopBuyAmmo: ghost.buyFallbackAmmo(); break;
+            case Cmd::ShopBuyArmour: ghost.buyFallbackArmour(); break;
+            case Cmd::ShopRepairVeh: ghost.repairCurrentVehicle(); break;
+            case Cmd::ShopWashVeh: ghost.washCurrentVehicle(); break;
+            case Cmd::ShopToggleSleep: ghost.toggleSleepRequest(); break;
+            case Cmd::ShopGarageCycle: ghost.cycleShopGarageSlot(); break;
+            case Cmd::ShopGarageSave: ghost.saveShopGarageSlot(); break;
+            case Cmd::ShopGarageSummon: ghost.summonShopGarageSlot(); break;
+            case Cmd::MissionEnabled: ghost.setMissionEnabled(c.value != 0); break;
+            case Cmd::MissionSuppressGuest: ghost.setMissionSuppressGuest(c.value != 0); break;
+            case Cmd::MissionInviteOnStart: ghost.setMissionInviteOnStart(c.value != 0); break;
+            case Cmd::MissionCutsceneRelease: ghost.setMissionCutsceneRelease(c.value != 0); break;
+            case Cmd::MissionSendInvite: ghost.sendMissionInvite(); break;
+            case Cmd::MissionAcceptInvite: ghost.acceptMissionInvite(); break;
+            case Cmd::MissionDeclineInvite: ghost.declineMissionInvite(); break;
+            case Cmd::MissionToggleTest: ghost.toggleManualTestMission(); break;
+            case Cmd::MissionSaveSync: ghost.setMissionSaveSync(c.value != 0); break;
+            case Cmd::MissionFarEntities: ghost.setMissionFarEntities(c.value != 0); break;
+            case Cmd::StoryWheelGuard: ghost.setStoryWheelGuard(c.value != 0); break;
+            case Cmd::StorySwitchMode:
+                ghost.setStorySwitchMode(
+                    c.value == 1 ? StorySwitchMode::Swap
+                    : c.value == 2 ? StorySwitchMode::Block
+                                   : StorySwitchMode::Restore);
+                break;
+            case Cmd::SaveCoopProgress: ghost.saveCoopProgress(); break;
+            case Cmd::DialogueEnabled: ghost.setDialogueEnabled(c.value != 0); break;
+            case Cmd::DialogueSubtitles: ghost.setDialogueSubtitles(c.value != 0); break;
+            case Cmd::DialoguePhoneCalls: ghost.setDialoguePhoneCalls(c.value != 0); break;
+            case Cmd::DialogueSpeechReplay: ghost.setDialogueSpeechReplay(c.value != 0); break;
+            case Cmd::DialogueTestLine: ghost.sendTestDialogueLine(); break;
+            case Cmd::StoryAutosaveLock: ghost.setStoryAutosaveLock(c.value != 0); break;
+            case Cmd::StorySaveStaging: ghost.setStorySaveStaging(c.value != 0); break;
+            case Cmd::StoryCompanionHints: ghost.setStoryCompanionHints(c.value != 0); break;
+            case Cmd::StoryCutsceneSync: ghost.setStoryCutsceneSync(c.value != 0); break;
+            case Cmd::StoryCutsceneSkipMutual: ghost.setStoryCutsceneSkipMutual(c.value != 0); break;
+            case Cmd::StoryMissionObjectives: ghost.setStoryMissionObjectives(c.value != 0); break;
+            case Cmd::StorySoloAutoSpectate: ghost.setStorySoloAutoSpectate(c.value != 0); break;
+            case Cmd::StoryStageSave: ghost.stageHostStorySave(); break;
+            case Cmd::StoryRestoreGuard: ghost.restoreStorySaveGuard(); break;
+            case Cmd::StoryCutsceneSkip: ghost.requestCutsceneSkip(); break;
+            case Cmd::StoryCutsceneToggle: ghost.toggleManualCutscene(); break;
+            case Cmd::StoryMarkObjective: ghost.markStoryObjectiveHere(); break;
+            case Cmd::StoryTriggerCheckpoint: ghost.triggerStoryCheckpoint(); break;
+            case Cmd::StoryFlyToObjective: ghost.flyToStoryObjective(); break;
+            case Cmd::StoryToggleSolo: ghost.toggleStorySoloMission(); break;
+            case Cmd::StoryToggleSpectate: ghost.toggleStorySpectator(); break;
+            case Cmd::PresenceInteriors: ghost.setPresenceInteriors(c.value != 0); break;
+            case Cmd::PresencePortalRefresh: ghost.setPresencePortalRefresh(c.value != 0); break;
+            case Cmd::PresenceSideActivities: ghost.setPresenceSideActivities(c.value != 0); break;
+            case Cmd::PresenceCycleAct: ghost.cycleSideActivity(); break;
+            case Cmd::PresenceToggleAct: ghost.toggleSideActivity(); break;
+            case Cmd::PresenceSendInvite: ghost.sendPresenceInvite(); break;
+            case Cmd::PresenceAcceptInvite: ghost.acceptPresenceInvite(); break;
+            case Cmd::PresenceDeclineInvite: ghost.declinePresenceInvite(); break;
+            case Cmd::PresenceRefreshPortal: ghost.forceRefreshPuppetPortal(); break;
+            case Cmd::SkyCamFx: ghost.setSkyCamFx(c.value != 0); break;
+            case Cmd::SkyCamSound: ghost.setSkyCamSound(c.value != 0); break;
+            case Cmd::Transitions: ghost.setTransitions(c.value != 0); break;
+            case Cmd::PreviewSkyCam: ghost.previewSkyCam(); break;
+            case Cmd::PreviewTransition: ghost.previewTransition(); break;
+            case Cmd::LookEnabled: ghost.setLookEnabled(c.value != 0); break;
+            case Cmd::SpeechEnabled: ghost.setSpeechEnabled(c.value != 0); break;
+            case Cmd::SpeechTestLine: ghost.sendTestSpeechLine(); break;
+            case Cmd::StoryActivateSave: ghost.activateStagedHostSave(); break;
+            case Cmd::StreamEnabled: ghost.setStreamingEnabled(c.value != 0); break;
+            case Cmd::StreamFarBlip: ghost.setFarBlipEnabled(c.value != 0); break;
+            case Cmd::StreamHideDist: ghost.setStreamingHideDist(static_cast<float>(c.value)); break;
+            case Cmd::DriverSwap: ghost.driverSwap(); break;
+            case Cmd::SavePersonalVeh: ghost.savePersonalVehicle(); break;
+            case Cmd::SummonPersonalVeh: ghost.summonPersonalVehicle(); break;
+            case Cmd::PersonalVehAccess:
+                ghost.setPersonalAccess(static_cast<PersonalVehAccess>(std::clamp(c.value, 0, 2)));
+                break;
+            case Cmd::VehDamage: ghost.setVehDamage(c.value != 0); break;
+            case Cmd::VehRemoteDamage: ghost.setVehRemoteDamage(c.value != 0); break;
+            case Cmd::VehLightsHorn: ghost.setVehLightsHorn(c.value != 0); break;
+            case Cmd::VehTypeProfiles: ghost.setVehTypeProfiles(c.value != 0); break;
+            case Cmd::Chat: ghost.chat(c.text); break;
+            case Cmd::CommsBlip: ghost.setCommsBlip(c.value != 0); break;
+            case Cmd::CommsColour: ghost.setCommsColour(c.value != 0); break;
+            case Cmd::CommsWaypoint: ghost.setWaypointMode(c.value); break;
+            case Cmd::CommsChat: ghost.setCommsChat(c.value != 0); break;
+            case Cmd::HudPartner: ghost.setPartnerHud(c.value != 0); break;
+            case Cmd::PlacePing: ghost.placePing(); break;
+            case Cmd::CommsPings: ghost.setCommsPings(c.value != 0); break;
+            case Cmd::CommsPingSound: ghost.setCommsPingSound(c.value != 0); break;
+            case Cmd::HudEdgeArrows: ghost.setHudEdgeArrows(c.value != 0); break;
+            case Cmd::NetLan: ghost.setLan(c.value != 0); break;
+            case Cmd::NetUpnp: ghost.setUpnp(c.value != 0); break;
+            case Cmd::NetIpv6: ghost.setIpv6(c.value != 0); break;
+            case Cmd::DiscordEnabled: g_discord.setEnabled(c.value != 0); break;
+            case Cmd::DiscordAllowJoin: g_discord.setAllowJoin(c.value != 0); break;
+            case Cmd::DiscordAutoAccept: g_discord.setAutoAcceptFriends(c.value != 0); break;
+            case Cmd::DiscordShowCharacter: g_discord.setShowCharacter(c.value != 0); break;
+            case Cmd::DiscordShowActivity: g_discord.setShowActivity(c.value != 0); break;
+            case Cmd::DiscordShowPartner: g_discord.setShowPartner(c.value != 0); break;
+            case Cmd::DiscordStatusDisplay:
+                g_discord.setStatusDisplay(static_cast<uint8_t>(std::clamp(c.value, 0, 2)));
+                break;
+            case Cmd::DiscordAcceptReq: g_discord.respondJoinRequest(c.text, true); break;
+            case Cmd::DiscordDeclineReq: g_discord.respondJoinRequest(c.text, false); break;
+            case Cmd::DiscordPrepareInvite:
+                g_discord.setEnabled(true);
+                g_discord.setAllowJoin(true);
+                if (!ghost.inSession()) ghost.host();
+                notify(uiGerman ? "Discord-Einladung bereit: Nutze + -> Zum Spielen einladen in Discord."
+                                : "Discord invite ready: use + -> Invite to Play in Discord.",
+                       1, true);
+                break;
+            case Cmd::DiscordRegisterUri: {
+                std::string uriMsg;
+                const bool ok = c.value != 0 ? g_discord.registerUriHandler(uriMsg)
+                                             : g_discord.unregisterUriHandler(uriMsg);
+                notify(uriMsg, ok ? 1 : 3, true);
+                break;
+            }
             case Cmd::Name: ghost.setName(c.text); break;
             case Cmd::Port: ghost.setPort(static_cast<uint16_t>(c.value)); break;
             case Cmd::Panel:
@@ -189,33 +416,96 @@ void scriptBody() {
             }
         }
         g_tickAt = GetTickCount64();
-        // S1.7: after a restart, back into the last session once the player has been in the world for 3 s.
-        if (!resumeTried) {
-            const Entity me = PLAYER::PLAYER_PED_ID();
-            if (!me.valid()) inWorldSince = 0;
-            else if (!inWorldSince) inWorldSince = GetTickCount64();
-            else if (GetTickCount64() - inWorldSince > 3000) resumeTried = true, ghost.resume();
-        }
         ghost.swapKey(g_swapHeld);
+        ghost.downedKeys(g_reviveHeld, g_giveUpHeld);
         if (ghost.status().swapNear) blockGameKey('T');  // beside the partner T is the swap's
+        if (ghost.status().downed.peerNearRevivable) blockGameKey('E');  // S5.8: beside downed partner E revives
         ghost.tick();
+        g_tickAt = GetTickCount64();
+        // S13.5 / S1.7: cold-start Discord pending-discord-join.txt takes priority over last-session resume once in world.
+        if (!resumeTried) {
+            if (!game::localFrame().meValid) inWorldSince = 0;
+            else if (!inWorldSince) inWorldSince = GetTickCount64();
+            else if (GetTickCount64() - inWorldSince > 3000) {
+                resumeTried = true;
+                std::string pendingDiscordCode;
+                if (DiscordRpc::consumePendingJoinFile(home + L"\\LuzLink", pendingDiscordCode)) {
+                    logLine("LuzLink: S13.5 cold-start pending-discord-join.txt -> auto-joining host");
+                    notify(uiGerman ? "Discord-Kaltstart: Verbinde automatisch mit Koop-Einladung..."
+                                    : "Discord cold-start: auto-joining co-op invite...",
+                           1, true);
+                    ghost.join(pendingDiscordCode);
+                } else {
+                    ghost.resume();
+                }
+            }
+        }
 
         // The card: keys and the pad stay away from the game. LuzHook hands the pad's buttons to onKey as VK_GAMEPAD_*.
         const bool open = g_bridge.open;
+        // S10.5: the chat line has the keyboard, and a moment longer, so Enter or Esc do not reach the game.
+        static uint64_t chatAt = 0;
+        if (g_bridge.chatOpen) chatAt = GetTickCount64();
+        if (!open && chatAt && GetTickCount64() - chatAt < 400) blockGameInput(LH_BLOCK_KEYBOARD);
+        bool addrsUpdated = false;
         if (open) {
             blockGameInput(LH_BLOCK_KEYBOARD | LH_BLOCK_PAD_NAV);
             if (!addrsAt || GetTickCount() - addrsAt > 5000) {
                 addrs = localAddresses();
                 addrsAt = GetTickCount();
+                addrsUpdated = true;
             }
         }
 
+        ghost.listenLan(open);  // S1.10: hosts on the LAN, for the open card
         const Ghost::Status& s = ghost.status();
-        View v;
-        v.session = s.source == Ghost::Source::Net;
+        auto vp = std::make_shared<View>();
+        View& v = *vp;
+
+        // Throttle slow View fields (meet, addresses) to 4 Hz or change events instead of rebuilding at 60+ Hz.
+        static uint32_t nextMeetAt = 0;
+        static MeetInfo cachedMeet;
+        static bool prevOpen = false, prevSession = false, prevGuest = false;
+        static int prevLinkState = -1;
+        static uint16_t prevListenPort = 0, prevCfgPort = 0;
+        static std::vector<View::Address> cachedAddrs;
+        const uint32_t frameNowMs = game::nowMs();
+        const bool curSession = (s.source == Ghost::Source::Net);
+        const int curLinkState = static_cast<int>(s.link);
+        const uint16_t curDisplayPort = (curSession && !s.guest) ? s.port : ghost.port();
+        const bool meetVisible = open || (curSession && s.link != Link::State::Connected);
+        if (meetVisible && (!nextMeetAt || luzlink::timeDiff(frameNowMs, nextMeetAt) >= 0 || open != prevOpen ||
+                            curSession != prevSession || curLinkState != prevLinkState)) {
+            nextMeetAt = frameNowMs + 250;
+            cachedMeet = ghost.meetInfo();
+            for (auto& h : cachedMeet.lan) h.lead = leadOf(h.model);
+        } else if (!meetVisible) {
+            nextMeetAt = 0;
+        }
+        if (open && (addrsUpdated || open != prevOpen || curSession != prevSession || s.guest != prevGuest ||
+                     s.port != prevListenPort || ghost.port() != prevCfgPort)) {
+            cachedAddrs.clear();
+            for (const auto& ad : addrs)
+                cachedAddrs.push_back({ad.ip + ":" + std::to_string(curDisplayPort), ad.kind});
+        }
+        prevOpen = open;
+        prevSession = curSession;
+        prevGuest = s.guest;
+        prevLinkState = curLinkState;
+        prevListenPort = s.port;
+        prevCfgPort = ghost.port();
+
+        if (meetVisible) v.meet = cachedMeet;
+        v.path = s.path;
+        v.verified = s.verified;
+        {
+            const NetOptions o = ghost.netOptions();
+            v.netLan = o.lan, v.netUpnp = o.upnp, v.netIpv6 = o.ipv6;
+        }
+        v.session = curSession;
         v.guest = s.guest;
         v.flying = s.flying;
-        v.state = static_cast<int>(s.link);
+        v.state = curLinkState;
         v.refusal = static_cast<int>(s.refusal);
         v.why = s.why;
         v.peerAddr = s.peerAddr;
@@ -223,11 +513,11 @@ void scriptBody() {
         v.peerLead = leadOf(s.peerModel);
         v.lastJoined = ghost.lastJoined();
         v.message = s.message;
-        v.messageAge = game::nowMs() - s.messageAt;
+        v.messageAge = frameNowMs - s.messageAt;
         v.port = ghost.port();
         v.listenPort = s.port;
         v.name = ghost.name();
-        for (const auto& ad : addrs) v.addresses.push_back({ad.ip + ":" + std::to_string(v.session && !v.guest ? s.port : ghost.port()), ad.kind});
+        v.addresses = cachedAddrs;
         v.encrypted = s.encrypted;
         v.code = s.code;
         v.rttMs = s.stats.rttMs;
@@ -302,26 +592,251 @@ void scriptBody() {
     v.appearFailed = s.appearance.outfitsFailed;
     v.appearSurfApplied = s.appearance.surfacesApplied;
     v.appearMethod = s.appearance.lastMethod;
+    v.entEnabled = s.entities.config.enabled;
+    v.entMissions = s.entities.config.missions;
+    v.entPedHandoff = s.entities.config.pedHandoff;
+    v.entAppearance = s.entities.config.appearance;
+    v.entSdkBridge = s.entities.usingSdkBridge;
+    v.entStats = s.entities.stats;
+    v.popEnabled = s.entities.popConfig.enabled;
+    v.popSuppressGuest = s.entities.popConfig.suppressGuest;
+    v.popMaxAmbient = s.entities.popConfig.maxAmbient;
+    v.popEnterDist = s.entities.popConfig.enterDist;
+    v.popLeaveDist = s.entities.popConfig.leaveDist;
+    v.popStats = s.entities.popStats;
+    v.wantedMode = s.wanted.config.mode;
+    v.wantedRadiusM = s.wanted.config.radiusM;
+    v.wantedStats = s.wanted.stats;
+    v.wantedIncidentSuppressed = s.wanted.incidentSuppressed;
+    v.worldDoorsEnabled = s.worldProps.config.doorsEnabled;
+    v.worldPickupsEnabled = s.worldProps.config.pickupsEnabled;
+    v.worldObjectsEnabled = s.worldProps.config.objectsEnabled;
+    v.worldWatchedDoors = s.worldProps.watchedDoors;
+    v.worldDeferredDoors = s.worldProps.pendingDoorApplies;
+    v.worldPropStats = s.worldProps.stats;
+    v.explEnabled = s.explosions.config.enabled;
+    v.explAllowDamage = s.explosions.config.allowRemoteDamage;
+    v.explSyncFires = s.explosions.config.syncFires;
+    v.explStats = s.explosions.stats;
+    v.gunAim = s.gunplay.config.aim;
+    v.gunArmIk = s.gunplay.config.armIk;
+    v.gunThrows = s.gunplay.config.throwables;
+    v.gunMode = s.puppetAim;
+    v.gunStats = s.gunplay.stats;
+    v.gunTracked = s.gunplay.tracked;
+    v.gunRemote = s.gunplay.remote;
+    v.combatDamageEnabled = s.damage.config.damageEnabled;
+    v.combatFriendlyFire = s.damage.config.friendlyFire;
+    v.combatEffectiveFF = s.damage.effectiveFriendlyFire;
+    v.combatMeleeSync = s.damage.config.meleeSync;
+    v.combatPeerInMelee = s.damage.peerInMelee;
+    v.combatStats = s.damage.stats;
+    v.downedEnabled = s.downed.config.enabled;
+    v.downedNoWheelSlowmo = s.downed.config.noWheelSlowmo;
+    v.downedReloadSync = s.downed.config.reloadSync;
+    v.downedLocalPhase = s.downed.localPhase;
+    v.downedPeerPhase = s.downed.peerPhase;
+    v.downedLocalBleedMs = s.downed.localBleedoutLeftMs;
+    v.downedPeerBleedMs = s.downed.peerBleedoutLeftMs;
+    v.downedGiveUpHold = s.downed.localGiveUpProgress;
+    v.downedReviveHold = s.downed.localReviveProgress;
+    v.downedPeerNear = s.downed.peerNearRevivable;
+    v.downedRevivingPeer = s.downed.localRevivingPeer;
+    v.downedStats = s.downed.stats;
+    v.worldStateEnabled = s.worldState.config.enabled;
+    v.worldStateStats = s.worldState.stats;
+    v.streamEnabled = s.streaming.config.enabled;
+    v.streamFarBlip = s.streaming.config.farBlip;
+    v.streamBlipActive = s.streaming.farBlipActive;
+    v.streamShowDistM = s.streaming.config.showDistM;
+    v.streamHideDistM = s.streaming.config.hideDistM;
+    v.streamStats = s.streaming.stats;
+    v.vehRedirect = s.vehicles.config.passengerRedirect;
+    v.vehAutoTakeover = s.vehicles.config.autoTakeover;
+    v.vehAutoSwap = s.vehicles.config.autoAcceptSwap;
+    v.vehDriveby = s.vehicles.config.drivebySync;
+    v.vehInSharedCar = s.vehicles.inSharedCar;
+    v.vehSameVehicle = s.vehicles.sameVehicle;
+    v.vehCanSwapDriver = s.vehicles.canSwapDriver;
+    v.vehSharedId = s.vehicles.sharedVehId;
+    v.vehLocalSeat = s.vehicles.localSeat;
+    v.vehPeerSeat = s.vehicles.peerSeat;
+    v.vehSwapPhase = s.vehicles.swapPhase;
+    v.vehStats = s.vehicles.stats;
+    v.vehDamage = s.vehDetail.config.damage;
+    v.vehRemoteDamage = s.vehDetail.config.remoteDamage;
+    v.vehLightsHorn = s.vehDetail.config.lightsAndHorn;
+    v.vehTypeProfiles = s.vehDetail.config.typeProfiles;
+    v.vehLiveAppearance = s.vehDetail.config.liveAppearance;
+    v.vehDetailStats = s.vehDetail.stats;
+    v.vehPersonalEnabled = s.vehOwner.config.personalEnabled;
+    v.vehBringOnJoin = s.vehOwner.config.bringOnJoin;
+    v.vehCarjackSync = s.vehOwner.config.carjackSync;
+    v.vehHasSavedPersonal = s.vehOwner.hasSavedPersonal;
+    v.vehSavedModCount = static_cast<uint32_t>(s.vehOwner.savedModCount);
+    v.vehLocalPersonalId = s.vehOwner.localPersonalId;
+    v.vehLocalAccess = s.vehOwner.localAccess;
+    v.vehPeerPersonalId = s.vehOwner.peerPersonalId;
+    v.vehPeerAccess = s.vehOwner.peerAccess;
+    v.vehOwnerStats = s.vehOwner.stats;
+    v.robEnabled = s.robbery.config.enabled;
+    v.robHostages = s.robbery.config.hostages;
+    v.robSplitMode = s.robbery.config.splitMode;
+    v.robHideoutEscape = s.robbery.config.hideoutEscape;
+    v.robCashSdk = s.robbery.cashSdkAvailable;
+    v.robPendingCash = s.robbery.pendingCashDelta;
+    v.robStats = s.robbery.stats;
+    v.econEnabled = s.economy.config.enabled;
+    v.econGuestProfile = s.economy.config.guestProfile;
+    v.econCashTransfers = s.economy.config.cashTransfers;
+    v.econStarterCash = s.economy.config.starterCash;
+    v.econProperties = s.economy.config.propertiesEnabled;
+    v.econPropertyAccess = s.economy.config.propertyAccess;
+    v.econInventory = s.economy.config.inventoryEnabled;
+    v.econCashSdk = s.economy.cashSdkAvailable;
+    v.econGuestProfileLoaded = s.economy.guestProfileLoaded;
+    v.econSpCashBackedUp = s.economy.spCashBackedUp;
+    v.econSpBackupCash = s.economy.spBackupCash;
+    v.econPendingCash = s.economy.pendingCashDelta;
+    v.econPendingInvite = s.economy.pendingInvite;
+    v.econStats = s.economy.stats;
+    v.shopShops = s.shops.config.shopsEnabled;
+    v.shopWeaponMods = s.shops.config.weaponModsEnabled;
+    v.shopWorkshops = s.shops.config.workshopsEnabled;
+    v.shopSafehouses = s.shops.config.safehousesEnabled;
+    v.shopRealCash = s.shops.config.realCash;
+    v.shopCashSdk = s.shops.cashSdkAvailable;
+    v.shopGarageSlot = s.shops.activeGarageSlot;
+    v.shopGarageOccupied = s.shops.garageOccupied;
+    v.shopGarageLabels = s.shops.garageLabels;
+    v.shopStats = s.shops.stats;
+    {
+        const auto& cm = s.comms;
+        v.commsChat = cm.config.chat;
+        v.commsBlip = cm.config.blip;
+        v.commsColour = cm.config.colour;
+        v.hudPartner = cm.config.hud;
+        v.commsPings = cm.config.pings;
+        v.commsPingSound = cm.config.pingSound;
+        v.hudEdgeArrows = cm.config.edgeArrows;
+        v.commsWaypoint = static_cast<int>(cm.config.waypoint);
+        v.chatKey = cm.config.chatKey;
+        v.pingKey = cm.config.pingKey;
+        const uint32_t now = game::nowMs();
+        for (const auto& line : cm.chat) v.chat.push_back({line.mine, line.name, line.text, now - line.atMs});
+        v.commsStats = cm.stats;
+        v.commsBlipMode = static_cast<int>(cm.blip);
+        v.commsEntityFailed = cm.entityFailed;
+        v.commsMarker = cm.markerShown;
+        v.commsPeerWaypoint = cm.peerWaypoint;
+        v.commsWaypointM = cm.waypointDistanceM;
+        v.partnerDistanceM = cm.distanceM;
+        v.partnerBearing = cm.bearing;
+        v.partnerInVehicle = cm.inVehicle;
+        v.partnerFar = cm.farAway;
+        auto projectPing = [&](const game::ResolvedPing& src) {
+            View::PingHudEntry out{};
+            if (!src.active || !cm.config.pings) return out;
+            out.active = true;
+            out.mine = src.mine;
+            out.kind = src.kind;
+            out.targetNetId = src.targetNetId;
+            out.distanceM = src.distanceM;
+            out.ageMs = src.ageMs;
+            out.ttlMs = src.ttlMs;
+            out.sender = src.sender;
+            float sx = 0.5f, sy = 0.5f;
+            out.onScreen = toScreen(src.worldPos, sx, sy);
+            out.screenX = sx;
+            out.screenY = sy;
+            out.edge = computeEdgeArrow(out.onScreen, sx, sy, src.bearing);
+            return out;
+        };
+        v.localPing = projectPing(cm.localPing);
+        v.peerPing = projectPing(cm.peerPing);
+        g_bridge.chatKey = static_cast<uint32_t>(cm.config.chatKey);
+        g_bridge.chatReady = v.session && v.state == 2 && cm.config.chat;
+        g_bridge.pingKey = static_cast<uint32_t>(cm.config.pingKey);
+        g_bridge.pingReady = v.session && v.state == 2 && cm.config.pings;
+    }
     v.myPose = s.myPose;
     v.peerPose = s.peerPose;
+    v.story = s.story;
+    v.storyGeneration = s.storyGeneration;
+    v.missionEnabled = s.mission.config.enabled;
+    v.missionSuppressGuest = s.mission.config.suppressGuestMissions;
+    v.missionInviteOnStart = s.mission.config.inviteOnStart;
+    v.missionCutsceneRelease = s.mission.config.releasePuppetCutscene;
+    v.missionSaveSync = s.mission.config.saveSync;
+    v.missionFarEntities = s.mission.config.farMissionEntities;
+    v.storyWheelGuard = s.mission.config.wheelGuard;
+    v.storySwitchMode = s.mission.config.switchMode;
+    v.missionGuestSuppressedApplied = s.mission.guestFlagApplied;
+    v.missionFlowSdk = s.mission.flowSdkAvailable;
+    v.missionInvite = s.mission.pendingInvite;
+    v.missionObjective = s.mission.objective;
+    v.missionStats = s.mission.stats;
+    v.dlgEnabled = s.dialogue.config.enabled;
+    v.dlgSubtitles = s.dialogue.config.subtitles;
+    v.dlgPhoneCalls = s.dialogue.config.phoneCalls;
+    v.dlgSpeechReplay = s.dialogue.config.speechReplay;
+    v.dlgSubtitle = s.dialogue.subtitle;
+    v.dlgPeerPhone = s.dialogue.peerPhone;
+    v.dlgLocalPhoneMode = s.dialogue.localPhoneMode;
+    v.dlgSpeechReplayed = s.dialogue.speechReplayed;
+    v.dlgSpeechSilent = s.dialogue.speechSilent;
+    v.dlgStats = s.dialogue.stats;
+    v.storyCoopCfg = s.storyCoop.config;
+    v.storyCoopStats = s.storyCoop.stats;
+    v.storyCoopCurtain = s.storyCoop.curtainActive;
+    v.storyCoopSpecCam = s.storyCoop.spectatorCamCreated;
+    v.storyCoopLockedFiles = s.storyCoop.lockedFileCount;
+    v.presenceCfg = s.presence.config;
+    v.presenceStats = s.presence.stats;
+    v.presenceInvite = s.presence.pendingInvite;
+    v.presencePinnedInterior = s.presence.pinnedLocalInterior;
+    v.presencePinnedReady = s.presence.pinnedInteriorReady;
+    v.presenceSelectedAct = s.presence.selectedActivity;
+    v.presCfg = s.presentation.config;
+    v.presStats = s.presentation.stats;
+    v.presOverlay = s.presentation.overlay;
+    v.lookEnabled = s.lookEnabled;
+    v.lookStats = s.lookStats;
+    v.speechEnabled = s.speechEnabled;
+    v.speechStats = s.speechStats;
+    v.storyCoopSaveActivated = s.storyCoop.coopSaveActivated;
+    v.storyCoopActivatedSlot = s.storyCoop.activatedSlotName;
+    v.switchSoloBlocked = s.switchSoloBlocked;
+    v.resyncStats = s.resyncStats;
+    {
+        const auto dState = g_discord.state();
+        v.discordCfg = dState.cfg;
+        v.discordStats = dState.stats;
+        v.discordJoinRequests = dState.pendingRequests;
+    }
     v.myHandsUp = s.myHandsUp;
     v.resume = ghost.resumeOn();
     v.panel = panel;
         v.tags = tags;
         if (s.source == Ghost::Source::Live) v.ghost = "ghost: " + std::string(s.puppetName ? s.puppetName : "") + " follows you";
         else if (s.source == Ghost::Source::File) v.ghost = "playing a recording";
-        if (s.puppetAlive && s.source == Ghost::Source::Net && !s.flying) {
+        if (s.puppetAlive && s.source == Ghost::Source::Net && !s.flying &&
+            s.streaming.stats.zone == StreamZone::Near) {
             float x, y;
             if (toScreen(s.puppetPos + Vec3{0, 0, 1.15f}, x, y)) {
-                const Entity me = PLAYER::PLAYER_PED_ID();
-                const Vec3 mine = me.valid() ? game::fromGame(ENTITY::GET_ENTITY_COORDS(me, FALSE)) : s.puppetPos;
+                const auto& lf = game::localFrame();
+                const Vec3 mine = lf.meValid ? lf.myPos : s.puppetPos;
                 v.tagShown = true;
                 v.tagX = x;
                 v.tagY = y;
                 v.tagMetres = length(s.puppetPos - mine);
             }
         }
-        g_bridge.publish(std::move(v));
+        // S10.8*: compute off-screen partner edge compass arrow from existing tagShown + partnerBearing (zero extra natives!).
+        if (v.session && v.state == 2 && !s.flying && v.hudEdgeArrows && v.partnerDistanceM >= 0.f) {
+            v.partnerEdge = computeEdgeArrow(v.tagShown, v.tagX, v.tagY, v.partnerBearing);
+        }
+        g_bridge.publish(std::move(vp));
         WAIT(0);
     }
 }
@@ -354,9 +869,9 @@ void scriptMain() {
         scriptBody();
     } __except (noteFault(GetExceptionInformation())) {
     }
-    luz::ui::requestStop();
-    g_beatStop = true;
-    g_ghost = nullptr;  // half-done: nobody touches it any more (DllMain's goodbye neither)
+    g_ghost.store(nullptr, std::memory_order_release);  // half-done: nobody touches it any more
+    luzlink::game::PresentationController::stopAudio();
+    shutdownPlugin(false);
     for (;;) WAIT(0);
 }
 
@@ -366,18 +881,24 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         DisableThreadLibraryCalls(module);
+        g_beatStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         g_card = std::make_unique<luzlink::Card>(homePath(), &g_bridge);
         g_fls = FlsAlloc(onScriptGone);
         scriptRegister(module, scriptMain);
         keyboardHandlerRegister(onKey);
     } else if (reason == DLL_PROCESS_DETACH) {
-        keyboardHandlerUnregister(onKey);
-        if (g_ghost) g_ghost->goodbye();  // the partner hears it at once
-        luzlink::closeAllSockets();  // its objects are never destroyed on unload: the port would stay taken
+        shutdownPlugin(reserved != nullptr);
         scriptUnregister(module);
         if (g_fls != FLS_OUT_OF_INDEXES) FlsFree(g_fls);
-        if (!reserved) g_card.reset();
-        else (void)g_card.release();  // the process ends: leave the GPU objects to it
+        if (!reserved) {
+            if (g_beatStopEvent) {
+                CloseHandle(g_beatStopEvent);
+                g_beatStopEvent = nullptr;
+            }
+            g_card.reset();
+        } else {
+            (void)g_card.release();  // the process ends: leave the GPU objects to it
+        }
     }
     return TRUE;
 }

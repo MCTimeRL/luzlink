@@ -20,14 +20,15 @@
 #include <vector>
 
 #include "luzlink/crypto.h"
+#include "luzlink/path.h"
 #include "luzlink/wire.h"
 
 namespace luzlink {
 
 class TrafficLog;
 
-// An IPv4 address and port: ip << 16 | port, ip in network order as read (a.b.c.d = a<<24|b<<16|c<<8|d). 0: none.
-using Addr = uint64_t;
+// Addr (path.h). IPv4: ip << 16 | port, ip in network order as read (a.b.c.d = a<<24|b<<16|c<<8|d). 0: none.
+// addrIp and addrPort are for IPv4 addresses only (isAddr6 first).
 inline Addr makeAddr(uint32_t ip, uint16_t port) { return (static_cast<uint64_t>(ip) << 16) | port; }
 inline uint32_t addrIp(Addr a) { return static_cast<uint32_t>(a >> 16); }
 inline uint16_t addrPort(Addr a) { return static_cast<uint16_t>(a & 0xFFFF); }
@@ -40,7 +41,11 @@ constexpr uint16_t kProtocol = 5;
 constexpr uint16_t kDefaultPort = 27315;
 
 // Packet types (the first byte, in the clear).
-enum class Packet : uint8_t { OldHello = 3, Hello = 0x10, Welcome = 0x11, Refuse = 0x12, Data = 0x20 };
+enum class Packet : uint8_t {
+    OldHello = 3, Hello = 0x10, Welcome = 0x11, Refuse = 0x12,
+    Punch = 0x13, Beacon = 0x14, RelayHello = 0x15,  // S1.10 (invite.h): not the link's, the connector's
+    Data = 0x20,
+};
 
 // Who a side is: sent in Hello and Welcome, bound into the keys.
 struct PeerInfo {
@@ -99,7 +104,26 @@ public:
 
     // HOST: waits for anyone. GUEST: calls PEER.
     void start(Role role, Addr peer, const PeerInfo& me, uint32_t now);
+    // S1.10: a guest that calls all these at once (each after its delay); the first that answers wins. With EXPECT
+    // (from an invite code) only the host whose key has that fingerprint is taken, from wherever it answers.
+    void start(Role role, const std::vector<Candidate>& peers, const PeerInfo& me, uint32_t now,
+               const Fingerprint* expect = nullptr);
     void stop();  // a Bye to the peer (in the outbox), then Off
+    // Another way to the same host (a punch arrived from there): called as well, at once.
+    void addCandidate(Addr a, PathKind kind, uint32_t now);
+    // S1.10, a host: this key for every handshake instead of a fresh one each, so an invite code can name it. Kept
+    // by the caller; set before start(). Null: a fresh key each time.
+    void setIdentity(std::shared_ptr<crypto::KeyPair> identity) { identity_ = std::move(identity); }
+    // S1.10, a host: what the peer's address means here (the relay; whether the router forwards the port).
+    void setHostPaths(Addr relay, bool mapped) { relay_ = relay, mapped_ = mapped; }
+    // How the peer is reached (Unknown while not connected).
+    PathKind path() const { return state_ == State::Connected ? path_ : PathKind::Unknown; }
+    // The guest: the host proved the key the invite code names, so nobody can be in between.
+    bool verified() const { return keyed_ && verified_; }
+    // Guest: answers from someone with another key than the code names.
+    uint32_t wrongKey() const { return wrongKey_; }
+    // Silence of the current address after which a genuine packet from a new one moves the connection (NAT drift).
+    static constexpr uint32_t kMigrateAfterMs = 2000;
 
     // Every frame: calls, timeouts.
     void tick(uint32_t now);
@@ -164,6 +188,8 @@ private:
     void reset();
     void newAttempt(uint32_t now);
     void hello(uint32_t now);
+    const Candidate* candidate(Addr a) const;
+    PathKind pathOf(Addr a) const;
     void lose(const std::string& why, uint32_t now);
     void refuse(Addr to, Refusal why, uint32_t session, uint32_t now);
     void onHello(Addr from, const uint8_t* data, size_t size, uint32_t now);
@@ -183,7 +209,15 @@ private:
     Role role_ = Role::Host;
     State state_ = State::Off;
     Refusal refusal_ = Refusal::None;
-    Addr peer_ = 0, call_ = 0;  // call_: whom the guest calls
+    Addr peer_ = 0;
+    std::vector<Candidate> calls_;  // whom the guest calls
+    std::vector<Addr> helloFrom_;   // host: the ways this guest's Hello came
+    std::shared_ptr<crypto::KeyPair> identity_;
+    Fingerprint expect_{};
+    bool expecting_ = false, verified_ = false, mapped_ = false;
+    Addr relay_ = 0;
+    PathKind path_ = PathKind::Unknown;
+    uint32_t calledSince_ = 0, wrongKey_ = 0, refusedHintAt_ = 0;
     PeerInfo me_, peerInfo_;
     PeerInfo turned_;
     Refusal turnedWhy_ = Refusal::None;
@@ -203,7 +237,7 @@ private:
     uint32_t budgetAt_ = 0;
 
     // Handshake.
-    std::unique_ptr<crypto::KeyPair> keys_;
+    std::shared_ptr<crypto::KeyPair> keys_;
     std::array<uint8_t, 16> nonce_{};
     std::vector<uint8_t> helloPkt_, welcomePkt_;  // the guest's Hello and the host's Welcome, as sent
     uint32_t handshakes_ = 0, handshakeSecond_ = 0;

@@ -18,6 +18,21 @@ Der folgende Befund stammt aus der Codeprüfung. Neue Beobachtungen im Spiel ste
   erfassen nur Teilphasen. Für B04 jeweils im Stand, beim Schleichen, Anlehnen und Verlassen
   vergleichen. TASK_DUCK ist eine Annäherung. Der SDK-Eintrag GET_PED_CROUCH_MOVEMENT hat
   zwei Entity-Parameter und widersprüchliche Aliase. Kein gesicherter Schleichschalter.
-- SET_PED_CAN_RAGDOLL erlaubt einen Sturz. Es löst ihn nicht aus. Das SDK nennt
-  _REQUEST_RAGDOLL_FOR_PED mit undokumentiertem Request. Vor einem erzwungenen Sturz zuerst
-  Parameter und Rückkehr zur normalen Bewegung prüfen. Kein SET_PED_TO_RAGDOLL im SDK.
+
+## Handlerprüfung am 13.12.2026 · Build 1794606036
+
+Mit `native_handler.py` aus LuzHook geprüft. Die Signaturen belegen den Aufruf,
+die sichtbare Wirkung braucht B04/B05.
+
+- S1.7 nutzt `_IS_ENTITY_FROZEN` (0xA848BFF0F7C2B682), `SET_ENTITY_VELOCITY`
+  (0x91692E90E3664484) und `FREEZE_ENTITY_POSITION` (0x294E68AB82610485).
+- OV-02 nutzt `SET_ENTITY_COORDS_NO_OFFSET` (0x53E25C7ADC65CCAE) beim sanften
+  Abgleich. Der Erhalt des Schrittzyklus mit TRUE, TRUE, FALSE, −1 bleibt visuell zu prüfen.
+- B04 · `TASK_SET_CROUCH_MOVEMENT` (0x19790927DA74AB5D) liest vier Zellen.
+  Der ganzzahlige Modus akzeptiert 0 bis 4. Versuch mit 1/TRUE und 0/FALSE zum Lösen.
+  `TASK_PUT_PED_DIRECTLY_INTO_COVER` (0x941E0131BE8DC6C1) liest 13 Zellen.
+  Zielpunkt, Richtung und die Zuordnung zur lokalen Deckungsfläche sind im Spiel offen.
+- B05 · `SET_PED_CAN_RAGDOLL` erlaubt den Sturz. `_REQUEST_RAGDOLL_FOR_PED`
+  (0x54B629567F80CD9A) erhält über den dritten Slot einen Zeiger auf 16 ausgerichtete
+  64-Bit-Zellen gemäß [VISE-Befund](native-quellen.md). Zelle 0 enthält unten 0x4349E22B
+  und oben 350 ms, Zelle 1 enthält 750 ms, der Rest ist null. Die Rückgabe wird protokolliert.

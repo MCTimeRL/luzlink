@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "game.h"
+#include "safe_ecs.h"
 #include "weaponlist.h"
 
 namespace luzlink::game {
@@ -118,7 +119,7 @@ Body::SeatSnap Body::captureSeat(Entity ped) const {
     SeatSnap s;
     if (!ped.valid() || !PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE, FALSE, FALSE)) return s;
     const Entity veh = PED::GET_VEHICLE_PED_IS_USING(ped, FALSE);
-    if (!veh.valid() || !ENTITY::DOES_ENTITY_EXIST(veh)) return s;
+    if (!veh.valid() || !ENTITY::DOES_ENTITY_EXIST(veh) || !ecs::canUsePedSeat(ped)) return s;
     const int seat = PED::GET_SEAT_PED_IS_USING(ped);
     if (seat < -1) return s;
     s.vehicle = veh;
@@ -127,7 +128,7 @@ Body::SeatSnap Body::captureSeat(Entity ped) const {
 }
 
 void Body::placeInSeat(Entity ped, const SeatSnap& s) const {
-    if (!ped.valid() || !s.valid() || !ENTITY::DOES_ENTITY_EXIST(s.vehicle)) return;
+    if (!ped.valid() || !s.valid() || !ENTITY::DOES_ENTITY_EXIST(s.vehicle) || !ecs::canUsePedSeat(ped)) return;
     if (VEHICLE::IS_VEHICLE_SEAT_FREE(s.vehicle, s.seat)) {
         PED::SET_PED_INTO_VEHICLE(ped, s.vehicle, s.seat);
         return;
@@ -215,8 +216,10 @@ void Body::applyImmediateState(Entity next, const Loadout& lo, bool applyWeapons
 
 void Body::stepWeaponQueue() {
     if (!ctrl_.weaponQueue().pending()) return;
-    const Entity me = PLAYER::PLAYER_PED_ID();
-    if (!me.valid() || !ENTITY::DOES_ENTITY_EXIST(me) || ENTITY::IS_ENTITY_DEAD(me) ||
+    const auto& lf = localFrame();
+    const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
+    if (!(lf.valid ? lf.meValid : (me.valid() && ENTITY::DOES_ENTITY_EXIST(me))) ||
+        (lf.valid ? lf.meDead : (ENTITY::IS_ENTITY_DEAD(me) != FALSE)) ||
         STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())
         return;
 
@@ -290,25 +293,27 @@ BodyContext Body::readContext(uint32_t nowMs, const Hooks& hooks) const {
     c.skyCamReady = hooks.skyCamReady;
     c.partnerPuppetMatchesTarget = hooks.puppetMatchesTarget;
 
-    const Entity me = PLAYER::PLAYER_PED_ID();
-    if (!me.valid() || !ENTITY::DOES_ENTITY_EXIST(me)) return c;
+    const auto& lf = localFrame();
+    const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
+    if (!(lf.valid ? lf.meValid : (me.valid() && ENTITY::DOES_ENTITY_EXIST(me)))) return c;
 
     c.hasPlayer = true;
-    c.currentLead = leadOfModel(modelOf(me));
+    c.currentLead = leadOfModel((lf.valid && lf.myModel) ? lf.myModel : modelOf(me));
     c.currentIsOriginal = !pool_.hasOriginal() || pool_.isOriginal(toKey(me));
     c.currentIsPerschar = PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(me).valid();
     // Only trigger EmergencyUnpark for entities we personally parked (never fight LuzMenu's Invisible/Freeze).
     c.currentParked = isParkedByUs(me) &&
                       (!ENTITY::IS_ENTITY_VISIBLE(me) || ENTITY::GET_ENTITY_COLLISION_DISABLED(me));
-    c.dead = ENTITY::IS_ENTITY_DEAD(me) != 0;
+    c.dead = lf.valid ? lf.meDead : (ENTITY::IS_ENTITY_DEAD(me) != 0);
     c.switching = STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() != 0;
-    c.cutscene = nativeExists(kCutscenePlaying) && ANIMSCENE::IS_CUTSCENE_PLAYING() != 0;
+    c.cutscene = nativeExists(kCutscenePlaying) && ecs::hasScriptThreadTable() && ANIMSCENE::IS_CUTSCENE_PLAYING() != 0;
     c.ragdoll = PED::IS_PED_RAGDOLL(me) != 0;
     c.falling = PED::IS_PED_FALLING(me) != 0;
-    c.enteringVehicle = PED::IS_PED_GETTING_INTO_A_VEHICLE(me) != 0;
-    c.controlOn = !nativeExists(kPlayerControlOn) || PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) != 0;
-    c.inVehicle = PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) != 0;
-    if (c.inVehicle) c.seat = PED::GET_SEAT_PED_IS_USING(me);
+    c.enteringVehicle = ecs::canUsePedIntelligence(me) && PED::IS_PED_GETTING_INTO_A_VEHICLE(me) != 0;
+    const int playerId = (lf.valid && lf.playerId >= 0) ? lf.playerId : PLAYER::PLAYER_ID();
+    c.controlOn = !nativeExists(kPlayerControlOn) || PLAYER::IS_PLAYER_CONTROL_ON(playerId) != 0;
+    c.inVehicle = lf.valid ? lf.inVehicle : (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) != 0);
+    if (c.inVehicle) c.seat = lf.valid ? lf.mySeat : (ecs::canUsePedSeat(me) ? PED::GET_SEAT_PED_IS_USING(me) : -2);
     c.saveInProgress = nativeExists(kAutoSavePending) && MISC::_IS_AUTO_SAVE_PENDING() != 0;
     return c;
 }
@@ -342,12 +347,12 @@ void Body::restore() {
 }
 
 bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
-    (void)nowMs;
     prunePool();
     const uint64_t model = modelOfLead(target);
-    const Entity me = PLAYER::PLAYER_PED_ID();
-    if (!me.valid() || !ENTITY::DOES_ENTITY_EXIST(me) || !model) return false;
-    const Lead curLead = leadOfModel(modelOf(me));
+    const auto& lf = localFrame();
+    const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
+    if (!(lf.valid ? lf.meValid : (me.valid() && ENTITY::DOES_ENTITY_EXIST(me))) || !model) return false;
+    const Lead curLead = leadOfModel((lf.valid && lf.myModel) ? lf.myModel : modelOf(me));
     if (!pool_.hasOriginal()) pool_.recordOriginal(toKey(me), curLead);
 
     if (restoringOriginal && pool_.isOriginal(toKey(me))) {
@@ -389,6 +394,10 @@ bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
     // When switching inside a vehicle, place/spawn the new ped clear of the car roof before seating it.
     const Vec3 stagingPos = seat.valid() ? Vec3{at.x, at.y, at.z + 3.f} : at;
     if (!next.valid()) {
+        if (prewarmModel64(model, nowMs) == WarmState::Loading) {
+            note_ = "streaming lead model";
+            return false;
+        }
         Ped p;
         if (!spawnPed(model, toGame(stagingPos), heading, &p) || !p.valid()) {
             note_ = "the game refused to spawn the lead (LuzHook.log says why)";
@@ -430,6 +439,7 @@ bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
     }
 
     if (seat.valid()) placeInSeat(next, seat);
+    beginLocalFrame(nowMs);
     // Park the body we left behind and keep it in the 2-slot pool for reuse (never delete a story lead).
     park(me, seat.valid());
     if (!pool_.isOriginal(toKey(me))) {
@@ -498,6 +508,7 @@ Entity Body::swapInto(Entity body) {
     }
 
     if (seat.valid()) placeInSeat(body, seat);
+    beginLocalFrame(nowMs());
     // Ensure body is removed from parked pool if it was ever listed there.
     if (!pool_.isOriginal(toKey(body))) pool_.forget(toKey(body));
     const bool isOrig = pool_.isOriginal(toKey(body));
@@ -556,8 +567,7 @@ void Body::tick(uint32_t nowMs, const Hooks& hooks) {
     for (const auto& a : acts) {
         switch (a.kind) {
         case BodyAction::Kind::EmergencyUnpark: {
-            const Entity me = PLAYER::PLAYER_PED_ID();
-            unpark(me);
+            unpark(activeLocalPed());
             logLine("LuzLink: body: emergency unpark on active player ped (respawn/game switch guard)");
             break;
         }

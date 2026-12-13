@@ -1,11 +1,241 @@
 #include "shared.h"
-#include "spawnlist.h"
+
+#include <windows.h>
+
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
+#include "appearance.h"
+#include "safe_ecs.h"
+#include "spawnlist.h"
+#include "vehdetail.h"
+
 namespace luzlink::game {
 namespace {
+
+// Verified GTA VI 1.0.2.1 native IDs (docs/research/entities.md).
+// Note: _GET_CURRENT_VEHICLE_ITEM, GET_VEHICLE_DIRT_LEVEL, and _IS_PED_A_COP are replaced by lock-free SEH ECS readers
+// in safe_ecs.h; SET_VEHICLE_STEER_BIAS is removed (unguarded 0x04EC2D10).
+constexpr uint64_t kGetModItemsOnVehicle = 0xA94B764BC661FD57ull;
+constexpr uint64_t kAddModItemToVehicle = 0xF8D9720AB9633C40ull;
+constexpr uint64_t kRemoveModItemFromVehicle = 0xBAF45734DD937C4Eull;
+constexpr uint64_t kApplyVehiclePresetByHash = 0x6641A3E95C5A9BCFull;
+constexpr uint64_t kSetVehicleDirtLevel = 0x116EA2F58A73CB9Full;
+constexpr uint64_t kGetVehicleWindowTint = 0x7B4F18B61EF608ECull;
+constexpr uint64_t kGetVehiclePlateType = 0x326D86CE4371B078ull;
+constexpr uint64_t kGetPedNearbyPeds = 0x8173B594DC070A03ull;
+constexpr uint64_t kGetPedNearbyVehicles = 0x05DEF27D30079634ull;
+constexpr uint64_t kIsModelValid = 0xF848F103C6D37271ull;
+constexpr uint64_t kIsModelInCdimage = 0x8E930071290C4928ull;
+constexpr uint64_t kIsModelAVehicle = 0xD21824F5CAB09D98ull;
+constexpr uint64_t kIsModelAPed = 0x292E82253C0F6216ull;
+constexpr uint64_t kIsModelAnObject = 0xF3059961D8B11E46ull;
+// Verified GTA VI 1.0.2.1 police/law checks for S3.4 (docs/research/fahndung.md).
+constexpr uint64_t kIsLawEnforcementVehicle = 0x1A222320871FDED3ull;
+// Verified GTA VI 1.0.2.1 population & density native IDs for S3.3 (docs/research/verkehr.md, F13).
+// Persistent upper caps (never reset per render frame -> gap-free at ~17-21 Hz VODKA script tickrate):
+constexpr uint64_t kSetVehicleDensityMultiplierCap = 0x5500241FDEFFE663ull;
+constexpr uint64_t kClearAmbientVehicleRangeMultiplier = 0x3210EACB106ACAB4ull;
+constexpr uint64_t kClearParkedVehicleDensityMultiplier = 0xEDDCDDDD92A5C845ull;
+constexpr uint64_t kSetMaxAmbientPedDensityMultiplier = 0x370CEFE995818886ull;
+// Per-frame belt-and-suspenders multipliers (reset every engine frame by 0x0062F310 / 0x0095C700):
+constexpr uint64_t kSetVehicleDensityThisFrame = 0x03D84ECC9F9C8B14ull;
+constexpr uint64_t kSetRandomVehicleDensityThisFrame = 0x6F1E15F3E06E2BBBull;
+constexpr uint64_t kSetParkedVehicleDensityThisFrame = 0xC729E2B501205689ull;
+constexpr uint64_t kSetVehicleDensityOnRoadsThisFrame = 0x48E24B3273B0167Dull;
+constexpr uint64_t kSetPedDensityThisFrame = 0x20E10293D13ADD21ull;
+constexpr uint64_t kSetAmbientPedDensityThisFrame = 0x1DF591DA54F2AAC0ull;
+constexpr uint64_t kSetScenarioPedDensityThisFrame = 0x5E3FC76785AA9EBCull;
+constexpr uint64_t kGetEntityPopulationType = 0x492847A4521D779Dull;
+// Verified GTA VI 1.0.2.1 pickup protection & OV-07 interior/scenario guards (docs/research/welt-props.md).
+constexpr uint64_t kBlockPickupFromPlayerCollection = 0x8F449242470AF9DFull;
+constexpr uint64_t kSetPickupNotLootable = 0x0DE5F3C56D17809Full;
+constexpr uint64_t kPreventCollectionOfPortablePickup = 0x91D6BFDC6D5104A0ull;
+constexpr uint64_t kIsDynamicObject = 0x1FC35DBBC3E4B1EFull;
+constexpr uint64_t kGetInteriorFromEntity = 0xA89B909E4BE89767ull;
+constexpr uint64_t kIsPedUsingAnyScenario = 0x7F07AEBCA854B5CFull;
+// Verified GTA VI 1.0.2.1 S3.8 wildlife & S3.7 fire-flag native IDs (docs/research/tiere.md, explosionen.md).
+constexpr uint64_t kGetIsAnimal = 0x0BAB99D665EFF0E3ull;
+constexpr uint64_t kGetIsDangerousAnimal = 0x78CFC908AAEA8DE0ull;
+constexpr uint64_t kGetIsLargeAnimal = 0xCE42637BF7010096ull;
+constexpr uint64_t kIsEntityOnFire = 0x31DA83C1E4283C8Eull;
+// Verified GTA VI 1.0.2.1 S4.6 light-channel state & setter (docs/research/fahrzeuge.md).
+constexpr uint64_t kGetLightsStateS46 = 0x67AB7A0838693A63ull;
+constexpr uint64_t kSetVehLightsS46 = 0x6AD351829D60F5F1ull;
+constexpr int kHeadlightChannelHash = static_cast<int>(0xC6A2C4F2u);
+// Verified GTA VI 1.0.2.1 S5.5/S5.6/S5.7 damage & ragdoll impulse natives (docs/research/kampf.md).
+constexpr uint64_t kApplyDamageToPed = 0x29C0E72B968EA831ull;
+constexpr uint64_t kApplyForceToEntity = 0xCCC0F63B0EA170A2ull;
+
+bool isAnimalEntity(Entity e) { return ecs::isAnimalSafe(e); }
+
+void protectRemotePickupCopy(Entity e) {
+    if (!e.valid()) return;
+    if (nativeExists(kBlockPickupFromPlayerCollection)) OBJECT::BLOCK_PICKUP_FROM_PLAYER_COLLECTION(e, TRUE);
+    if (nativeExists(kSetPickupNotLootable)) OBJECT::SET_PICKUP_NOT_LOOTABLE(e, TRUE);
+    if (nativeExists(kPreventCollectionOfPortablePickup)) OBJECT::PREVENT_COLLECTION_OF_PORTABLE_PICKUP(e, TRUE, TRUE);
+}
+
+using GetVehModsFn = int (*)(Vehicle, uint32_t*, int, uint32_t*);
+using ApplyVehModsFn = BOOL (*)(Vehicle, uint32_t, const uint32_t*, int);
+using GetNearbyFn = int (*)(Ped, BOOL, Entity*, int);
+
+struct EntityBridge {
+    bool resolved = false;
+    GetVehModsFn getVehMods = nullptr;
+    ApplyVehModsFn applyVehMods = nullptr;
+    GetNearbyFn getNearby = nullptr;
+};
+
+EntityBridge& bridge() {
+    static EntityBridge b;
+    if (!b.resolved) {
+        b.resolved = true;
+        if (HMODULE h = GetModuleHandleW(L"LuzHook.dll")) {
+            b.getVehMods = reinterpret_cast<GetVehModsFn>(GetProcAddress(h, "getVehicleModItems"));
+            b.applyVehMods = reinterpret_cast<ApplyVehModsFn>(GetProcAddress(h, "applyVehicleModItems"));
+            b.getNearby = reinterpret_cast<GetNearbyFn>(GetProcAddress(h, "getNearbyEntities"));
+        }
+    }
+    return b;
+}
+
+bool memReadable(uint64_t p, size_t n) { return ecs::readableRange(p, n); }
+
+bool memRead(uint64_t p, void* out, size_t n) {
+    if (!memReadable(p, n)) return false;
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(p), n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Identical SEH direct fallbacks so LuzLink.asi hot-reloads cleanly before LuzHook.dll is restarted.
+int fallbackGetVehicleModItems(Vehicle veh, uint32_t* outItems, int cap, uint32_t* outBaseItem) {
+    if (outBaseItem) *outBaseItem = 0;
+    if (!veh.valid()) return -1;
+    if (outBaseItem) *outBaseItem = ecs::readCurrentVehicleItemSafe(veh);
+    if (!nativeExists(kGetModItemsOnVehicle)) return -1;
+    alignas(16) uint64_t arr = 0;
+    VEHICLE::_GET_MOD_ITEMS_ON_VEHICLE(veh, reinterpret_cast<Any>(&arr));
+    if (!arr) return 0;
+    uint8_t hdr[0x28] = {};
+    if (!memRead(arr, hdr, sizeof(hdr))) return -1;
+    uint32_t count = 0, stride = 0;
+    std::memcpy(&count, hdr + 0x08, 4);
+    std::memcpy(&stride, hdr + 0x10, 4);
+    const uint8_t arrFlags = hdr[0x14];
+    if (count == 0) return 0;
+    if (count > 512 || stride < 4 || stride > 32 || (arrFlags & 1u) != 0) return -1;
+    const uint32_t toRead = (outItems && cap > 0) ? std::min<uint32_t>(count, static_cast<uint32_t>(cap)) : 0u;
+    for (uint32_t i = 0; i < toRead; ++i) {
+        uint32_t item = 0;
+        if (!memRead(arr + 0x28ull + static_cast<uint64_t>(i) * stride, &item, 4)) return static_cast<int>(i);
+        outItems[i] = item;
+    }
+    return static_cast<int>(count);
+}
+
+BOOL fallbackApplyVehicleModItems(Vehicle veh, uint32_t baseItem, const uint32_t* items, int count) {
+    if (!veh.valid() || count < 0 || (count > 0 && !items)) return FALSE;
+    const int n = std::min<int>(count, static_cast<int>(kMaxEntityVehicleMods));
+    BOOL did = FALSE;
+    if (baseItem != 0 && nativeExists(kApplyVehiclePresetByHash)) {
+        _UNNAMED::_APPLY_VEHICLE_PRESET_BY_HASH(veh, static_cast<int>(baseItem));
+        did = TRUE;
+    }
+    std::array<uint32_t, kMaxEntityVehicleMods> cur{};
+    const int curCount = fallbackGetVehicleModItems(veh, cur.data(), static_cast<int>(cur.size()), nullptr);
+    const int curN = (curCount > 0) ? std::min<int>(curCount, static_cast<int>(cur.size())) : 0;
+    auto has = [](const uint32_t* p, int len, uint32_t v) {
+        for (int i = 0; i < len; ++i)
+            if (p[i] == v) return true;
+        return false;
+    };
+    if (curN > 0 && nativeExists(kRemoveModItemFromVehicle) && ecs::canMutateVehModItems(veh)) {
+        for (int i = 0; i < curN; ++i) {
+            if (cur[i] != 0 && !has(items, n, cur[i])) {
+                VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE(veh, static_cast<int>(cur[i]));
+                did = TRUE;
+            }
+        }
+    }
+    if (n > 0 && nativeExists(kAddModItemToVehicle) && ecs::canMutateVehModItems(veh)) {
+        for (int i = 0; i < n; ++i) {
+            if (items[i] != 0 && !(curN > 0 && has(cur.data(), curN, items[i]))) {
+                VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE(veh, static_cast<int>(items[i]));
+                did = TRUE;
+            }
+        }
+    }
+    return did || (baseItem == 0 && n == 0 && curN == 0);
+}
+
+int fallbackGetNearbyEntities(Ped center, BOOL vehicles, Entity* out, int cap) {
+    if (!center.valid()) return -1;
+    alignas(16) uint64_t arr = 0;
+    if (vehicles) {
+        if (!nativeExists(kGetPedNearbyVehicles)) return -1;
+        PED::GET_PED_NEARBY_VEHICLES(center, reinterpret_cast<Any>(&arr));
+    } else {
+        if (!nativeExists(kGetPedNearbyPeds)) return -1;
+        PED::GET_PED_NEARBY_PEDS(center, reinterpret_cast<Any>(&arr), -1);
+    }
+    if (!arr) return 0;
+    uint8_t hdr[0x28] = {};
+    if (!memRead(arr, hdr, sizeof(hdr))) return -1;
+    uint32_t count = 0, stride = 0;
+    std::memcpy(&count, hdr + 0x08, 4);
+    std::memcpy(&stride, hdr + 0x10, 4);
+    const uint8_t arrFlags = hdr[0x14];
+    if (count == 0) return 0;
+    if (count > 512 || stride != sizeof(Entity) || (arrFlags & 1u) != 0) return -1;
+    const uint32_t toRead = (out && cap > 0) ? std::min<uint32_t>(count, static_cast<uint32_t>(cap)) : 0u;
+    uint32_t written = 0;
+    for (uint32_t i = 0; i < toRead; ++i) {
+        Entity e{};
+        if (!memRead(arr + 0x28ull + static_cast<uint64_t>(i) * sizeof(Entity), &e, sizeof(e))) break;
+        if (e.valid()) out[written++] = e;
+    }
+    return static_cast<int>(written);
+}
+
+int readVehMods(Vehicle v, std::vector<uint32_t>& outItems, uint32_t& outBase) {
+    outItems.clear();
+    outBase = ecs::readCurrentVehicleItemSafe(v);
+    std::array<uint32_t, kMaxEntityVehicleMods> buf{};
+    const auto& b = bridge();
+    // Pass nullptr for outBase to SDK bridge so an unupdated LuzHook.dll never calls unguarded _GET_CURRENT_VEHICLE_ITEM.
+    const int n = b.getVehMods ? b.getVehMods(v, buf.data(), static_cast<int>(buf.size()), nullptr)
+                               : fallbackGetVehicleModItems(v, buf.data(), static_cast<int>(buf.size()), nullptr);
+    if (n <= 0) return n;
+    const int take = std::min<int>(n, static_cast<int>(buf.size()));
+    outItems.reserve(static_cast<size_t>(take));
+    for (int i = 0; i < take; ++i)
+        if (buf[i] != 0) outItems.push_back(buf[i]);
+    return n;
+}
+
+bool applyVehMods(Vehicle v, uint32_t baseItem, const std::vector<uint32_t>& items) {
+    if (!ecs::canMutateVehModItems(v)) return baseItem == 0 && items.empty();
+    const auto& b = bridge();
+    const uint32_t* ptr = items.empty() ? nullptr : items.data();
+    const int cnt = static_cast<int>(items.size());
+    return (b.applyVehMods ? b.applyVehMods(v, baseItem, ptr, cnt)
+                           : fallbackApplyVehicleModItems(v, baseItem, ptr, cnt)) != FALSE;
+}
+
+int scanNearby(Ped center, bool vehicles, Entity* out, int cap) {
+    const auto& b = bridge();
+    return b.getNearby ? b.getNearby(center, vehicles ? TRUE : FALSE, out, cap)
+                       : fallbackGetNearbyEntities(center, vehicles ? TRUE : FALSE, out, cap);
+}
+
 bool exists(Entity e) { return e.valid() && ENTITY::DOES_ENTITY_EXIST(e); }
 Vec3 position(Entity e) { return fromGame(ENTITY::GET_ENTITY_COORDS(e, FALSE)); }
 
@@ -17,6 +247,7 @@ bool contains(const SpawnShelf& shelf, uint64_t model) {
     }
     return false;
 }
+
 Thing objectKind(Entity e) {
     // The SDK catalogue separates pickup props from the rest of the level assets.
     const auto model = modelOf(e);
@@ -30,33 +261,280 @@ Thing objectKind(Entity e) {
     return Thing::Object;
 }
 
-bool allowed(const Description& d) {
-    if (!d.model || d.model == kLeadA || d.model == kLeadB) return false;
-    if (d.kind == Thing::Vehicle) return contains(kVehicles, d.model);
-    if (d.kind == Thing::Ped) return contains(kPeds, d.model);
-    for (auto& shelf : kProps)
-        if (contains(shelf, d.model)) return true;
-    return false;
+EntityFrame sampleFrame(const SharedThing& s, uint32_t t, uint32_t maxExtrapMs = 250) {
+    EntityFrame f = s.frame;
+    if (!s.mine && s.history.sample(t, f, maxExtrapMs) == Sample::Empty) f.vel = {};
+    return f;
 }
 
-Entity spawn(const Description& d, const EntityFrame& f) {
+int iniInt(const std::wstring& ini, const wchar_t* sec, const wchar_t* key, int def) {
+    return static_cast<int>(GetPrivateProfileIntW(sec, key, def, ini.c_str()));
+}
+
+void writeIniBool(const std::wstring& ini, const wchar_t* key, bool on) {
+    if (!ini.empty()) WritePrivateProfileStringW(L"entities", key, on ? L"1" : L"0", ini.c_str());
+}
+
+}  // namespace
+
+Entity playerCar() {
+    const auto& lf = localFrame();
+    if (lf.valid) return lf.myCar;
+    const Entity me = PLAYER::PLAYER_PED_ID();
+    return me.valid() && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)
+        ? PED::GET_VEHICLE_PED_IS_USING(me, FALSE) : Entity{};
+}
+
+void SharedWorld::indexBind(NetId id, Entity e) {
+    if (id != 0 && e.valid()) byEntity_[e] = id;
+}
+
+void SharedWorld::indexUnbind(Entity e) {
+    if (e.valid()) byEntity_.erase(e);
+}
+
+void SharedWorld::rebuildIndex() {
+    byEntity_.clear();
+    for (const auto& [id, b] : bindings_) {
+        if (b.ref.valid()) byEntity_[b.ref] = id;
+    }
+}
+
+void SharedWorld::queueAdoption(Entity e, Thing kind, EntityPriority priority, bool mission) {
+    if (!e.valid() || idOf(e) != 0) return;
+    for (const auto& q : pendingAdoptions_) {
+        if (q.entity == e) return;
+    }
+    if (pendingAdoptions_.size() >= 32) return;
+    pendingAdoptions_.push_back({e, kind, priority, mission});
+}
+
+bool SharedWorld::allowedModel(const Description& d) const {
+    if (!d.model || d.model == kLeadA || d.model == kLeadB) return false;
+    const uint64_t cacheKey = d.model ^ (static_cast<uint64_t>(d.kind) << 61);
+    if (const auto it = allowedCache_.find(cacheKey); it != allowedCache_.end()) return it->second;
+    bool ok = false;
+    if (d.kind == Thing::Vehicle) {
+        if (contains(kVehicles, d.model)) ok = true;
+        else if (nativeExists(kIsModelValid) && nativeExists(kIsModelAVehicle))
+            ok = lh::invoke<BOOL>(kIsModelValid, d.model) != FALSE &&
+                 lh::invoke<BOOL>(kIsModelAVehicle, d.model) != FALSE;
+    } else if (d.kind == Thing::Ped) {
+        if (contains(kPeds, d.model)) ok = true;
+        else if (nativeExists(kIsModelValid) && nativeExists(kIsModelAPed))
+            ok = lh::invoke<BOOL>(kIsModelValid, d.model) != FALSE &&
+                 lh::invoke<BOOL>(kIsModelAPed, d.model) != FALSE;
+    } else {
+        for (auto& shelf : kProps) {
+            if (contains(shelf, d.model)) {
+                ok = true;
+                break;
+            }
+        }
+        if (!ok && nativeExists(kIsModelValid) && nativeExists(kIsModelInCdimage) && nativeExists(kIsModelAnObject))
+            ok = lh::invoke<BOOL>(kIsModelValid, d.model) != FALSE &&
+                 lh::invoke<BOOL>(kIsModelInCdimage, d.model) != FALSE &&
+                 lh::invoke<BOOL>(kIsModelAnObject, d.model) != FALSE;
+    }
+    if (allowedCache_.size() < 512) allowedCache_[cacheKey] = ok;
+    return ok;
+}
+
+Entity SharedWorld::spawnCopy(const Description& d, const EntityFrame& f, uint32_t now, bool& outLoading) {
+    outLoading = false;
     Entity e{};
-    if (!allowed(d)) return {};
+    if (!allowedModel(d)) return {};
+    const WarmState ws = prewarmModel64(d.model, now);
+    if (ws == WarmState::Loading) {
+        outLoading = true;
+        return {};
+    }
+    if (ws == WarmState::Failed) return {};
     const Vector3 p = toGame(f.pos);
     const bool ok = d.kind == Thing::Vehicle ? spawnVehicle(d.model, p, f.rot.z, &e) :
-                    d.kind == Thing::Ped ? spawnPed(d.model, p, f.rot.z * kPi / 180.f, &e) :
-                                           spawnObject(d.model, p, &e);
+                    d.kind == Thing::Ped     ? spawnPed(d.model, p, f.rot.z * kPi / 180.f, &e) :
+                                               spawnObject(d.model, p, &e);
     if (!ok || !exists(e)) return {};
     entityTrack(e);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
-    if (d.kind == Thing::Ped) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(e, TRUE);
-    if ((d.kind == Thing::Object || d.kind == Thing::Pickup) && d.colour <= 31)
-        OBJECT::SET_OBJECT_TINT_INDEX(e, d.colour);
+    if (d.kind == Thing::Ped) {
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(e, TRUE);  // S5.6: allow local hit detection on invincible remote ped copy
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(e, TRUE);
+        PED::SET_PED_CAN_RAGDOLL(e, FALSE);
+        ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
+        ENTITY::SET_ENTITY_ALPHA(e, 255, FALSE);
+    } else if (d.kind == Thing::Pickup) {
+        protectRemotePickupCopy(e);
+    }
     return e;
 }
 
-EntityFrame read(Entity e, Thing kind, uint32_t now) {
+void SharedWorld::load(const std::wstring& iniPath) {
+    cfg_.enabled = iniInt(iniPath, L"entities", L"enabled", 1) != 0;
+    cfg_.missions = iniInt(iniPath, L"entities", L"missions", 1) != 0;
+    cfg_.pedHandoff = iniInt(iniPath, L"entities", L"ped_handoff", 1) != 0;
+    cfg_.appearance = iniInt(iniPath, L"entities", L"appearance", 1) != 0;
+    cfg_.probe = iniInt(iniPath, L"entities", L"probe", 0) != 0;
+    const auto& b = bridge();
+    char line[192];
+    std::snprintf(line, sizeof(line),
+                  "LuzLink: entities (S3.1): enabled=%d missions=%d ped_handoff=%d appearance=%d probe=%d bridge=%s",
+                  cfg_.enabled ? 1 : 0, cfg_.missions ? 1 : 0, cfg_.pedHandoff ? 1 : 0,
+                  cfg_.appearance ? 1 : 0, cfg_.probe ? 1 : 0,
+                  (b.getVehMods && b.applyVehMods && b.getNearby) ? "LuzHook-SDK" : "direct-fallback");
+    logLine(line);
+
+    // S3.3 traffic & pedestrian sharing ([world] in LuzLink.ini).
+    PopulationConfig pcfg;
+    pcfg.enabled = iniInt(iniPath, L"world", L"traffic", 1) != 0;
+    pcfg.maxAmbient = static_cast<uint8_t>(std::clamp(iniInt(iniPath, L"world", L"traffic_budget", 24), 0, 32));
+    pcfg.enterDist = static_cast<float>(std::clamp(iniInt(iniPath, L"world", L"traffic_radius", 115), 60, 130));
+    pcfg.leaveDist = std::min(145.f, pcfg.enterDist + 15.f);
+    pcfg.suppressGuest = iniInt(iniPath, L"world", L"traffic_suppress", 1) != 0;
+    pcfg.guestCleanupRadius = std::min(110.f, pcfg.enterDist - 5.f);
+    pcfg.probe = iniInt(iniPath, L"world", L"traffic_probe", 0) != 0;
+    pop_.configure(pcfg);
+    pop_.reset(true);
+    restoreDensityCaps();  // hot-reload safety: never leave persistent caps stuck at 0 after Insert reload
+    wildlifeEnabled_ = iniInt(iniPath, L"world", L"wildlife", 1) != 0;
+    std::snprintf(line, sizeof(line),
+                  "LuzLink: traffic (S3.3) & wildlife (S3.8): enabled=%d budget=%u radius=%.0f/%.0f m suppress=%d "
+                  "wildlife=%d probe=%d",
+                  pop_.config().enabled ? 1 : 0, unsigned(pop_.config().maxAmbient), pop_.config().enterDist,
+                  pop_.config().leaveDist, pop_.config().suppressGuest ? 1 : 0, wildlifeEnabled_ ? 1 : 0,
+                  pop_.config().probe ? 1 : 0);
+    logLine(line);
+}
+
+void SharedWorld::setWildlifeEnabled(bool on, const std::wstring& iniPath) {
+    wildlifeEnabled_ = on;
+    if (!iniPath.empty()) WritePrivateProfileStringW(L"world", L"wildlife", on ? L"1" : L"0", iniPath.c_str());
+}
+
+void SharedWorld::setMissionRange(bool active, float farRangeM) {
+    missionFarActive_ = active;
+    missionFarRangeM_ = std::clamp(farRangeM, 80.f, 250.f);
+    cfg_.missionEnterDist = active ? std::min(missionFarRangeM_, 235.f) : EntitySync::kEnter;
+    cfg_.missionLeaveDist = active ? missionFarRangeM_ : EntitySync::kLeave;
+}
+
+void SharedWorld::setEnabled(bool on, const std::wstring& iniPath) {
+    cfg_.enabled = on;
+    writeIniBool(iniPath, L"enabled", on);
+}
+
+void SharedWorld::setMissions(bool on, const std::wstring& iniPath) {
+    cfg_.missions = on;
+    writeIniBool(iniPath, L"missions", on);
+}
+
+void SharedWorld::setPedHandoff(bool on, const std::wstring& iniPath) {
+    cfg_.pedHandoff = on;
+    writeIniBool(iniPath, L"ped_handoff", on);
+}
+
+void SharedWorld::setAppearance(bool on, const std::wstring& iniPath) {
+    cfg_.appearance = on;
+    writeIniBool(iniPath, L"appearance", on);
+}
+
+SharedWorld::Info SharedWorld::info() const {
+    Info out;
+    out.config = cfg_;
+    out.stats = sync_.stats();
+    out.stats.spawnFailures = spawnFailures_;
+    out.stats.lastError = lastError_;
+    out.popConfig = pop_.config();
+    out.popStats = pop_.stats();
+    const auto& b = bridge();
+    out.usingSdkBridge = b.getVehMods && b.applyVehMods && b.getNearby;
+    return out;
+}
+
+bool SharedWorld::isProtected(Entity e, Entity me, Entity puppet, Entity secondary,
+                              const std::function<bool(Entity)>& bodyOwns) const {
+    if (!e.valid() || e == me || e == puppet || (secondary.valid() && e == secondary)) return true;
+    if (bodyOwns && bodyOwns(e)) return true;
+    if (ENTITY::IS_ENTITY_A_PED(e)) {
+        if (PED::IS_PED_A_PLAYER(e)) return true;
+        if (PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(e).valid()) return true;
+    }
+    const uint64_t m = modelOf(e);
+    if (!m || m == kLeadA || m == kLeadB) return true;
+    return false;
+}
+
+Description SharedWorld::readDescription(Entity e, Thing kind, bool mission, bool allowHeavy) const {
+    Description d;
+    d.kind = kind;
+    d.model = modelOf(e);
+    if (mission) d.flags |= kDescMission;
+    if (kind == Thing::Object || kind == Thing::Pickup) {
+        d.colour = static_cast<uint16_t>(std::clamp(OBJECT::GET_OBJECT_TINT_INDEX(e), 0, 31));
+    } else if (kind == Thing::Vehicle && cfg_.appearance && allowHeavy) {
+        readVehMods(e, d.modItems, d.baseItem);
+        float dirt = 0.f;
+        if (ecs::readVehicleDirtLevelSafe(e, dirt) && std::isfinite(dirt))
+            d.dirt = static_cast<uint8_t>(std::lround(std::clamp(dirt, 0.f, 1.f) * 255.f));
+        if (nativeExists(kGetVehicleWindowTint)) {
+            const int tint = VEHICLE::_GET_VEHICLE_WINDOW_TINT(e);
+            if (tint >= -1 && tint <= 31) d.windowTint = static_cast<int8_t>(tint);
+        }
+        if (nativeExists(kGetVehiclePlateType))
+            d.plateType = static_cast<uint32_t>(VEHICLE::GET_VEHICLE_PLATE_TYPE(e));
+    } else if (kind == Thing::Ped) {
+        if (isAnimalEntity(e)) {
+            d.flags |= kDescAnimal;
+            if (ecs::isDangerousAnimalSafe(e)) d.flags |= kDescDangerousAnimal;
+            if (ecs::isLargeAnimalSafe(e)) d.flags |= kDescLargeAnimal;
+        } else if (cfg_.appearance && allowHeavy) {
+            readPedOutfitKitsBridge(e, d.kits, &d.outfitHash, &d.appearanceHash);
+        }
+    }
+    sanitizeDescription(d);
+    return d;
+}
+
+bool SharedWorld::applyDescription(Entity e, const Description& d, std::string* methodOut) const {
+    if (!exists(e)) return false;
+    if (d.kind == Thing::Object || d.kind == Thing::Pickup) {
+        if (d.colour <= 31) OBJECT::SET_OBJECT_TINT_INDEX(e, d.colour);
+        if (methodOut) *methodOut = "tint";
+        return true;
+    }
+    if (!cfg_.appearance) {
+        if (methodOut) *methodOut = "appearance-off";
+        return true;
+    }
+    if (d.kind == Thing::Vehicle) {
+        bool ok = true;
+        if (d.flags & kDescHasVehicleMods) {
+            if (d.baseItem != 0 || !d.modItems.empty())
+                ok = applyVehMods(e, d.baseItem, d.modItems);
+            if (methodOut) *methodOut = ok ? "veh-mods" : "veh-mods-fail";
+        } else {
+            if (methodOut) *methodOut = "veh-default";
+        }
+        // S4.4: always sync dirt level [0..1] even on stock vehicles with no mod items.
+        if (nativeExists(kSetVehicleDirtLevel))
+            VEHICLE::SET_VEHICLE_DIRT_LEVEL(e, std::clamp(d.dirt / 255.f, 0.f, 1.f));
+        return ok;
+    }
+    if (d.kind == Thing::Ped) {
+        if (d.flags & kDescAnimal) {
+            if (methodOut) *methodOut = "animal-default";
+            return true;
+        }
+        if ((d.flags & kDescHasPedKits) && (d.outfitHash != 0 || !d.kits.empty()))
+            return applyPedOutfitKitsBridge(e, d.outfitHash, d.kits, methodOut);
+        if (methodOut) *methodOut = "ped-default";
+        return true;
+    }
+    return true;
+}
+
+EntityFrame SharedWorld::readFrame(Entity e, Thing kind, uint32_t now) const {
     EntityFrame f;
     f.timeMs = now;
     f.pos = position(e);
@@ -64,104 +542,943 @@ EntityFrame read(Entity e, Thing kind, uint32_t now) {
     auto degrees = [](float angle) { return std::remainder(angle, 360.f); };
     f.rot = {degrees(f.rot.x), degrees(f.rot.y), degrees(f.rot.z)};
     if (kind == Thing::Vehicle) {
-        const float angle = VEHICLE::_GET_VEHICLE_STEERING_ANGLE(e);
-        if (std::isfinite(angle)) f.steering = std::clamp(angle, -1.f, 1.f);
+        // Steering stays 0: 0x44C7D18B3358FD04 ("_GET_VEHICLE_STEERING_ANGLE", only a medium-confidence name) faulted
+        // on live cars twice on 2026-12-13 and the game froze each time. Never call it (richtlinien §4).
         const int seats = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(e), 0, 15);
         for (int i = 0; i <= seats; ++i)
             if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(e, i - 1).valid()) f.seats |= static_cast<uint16_t>(1u << i);
+        if (VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING(e)) f.vehFlags |= kVehFlagEngineOn;
+        if (nativeExists(kGetLightsStateS46) && VEHICLE::_GET_LIGHTS_STATE(e, kHeadlightChannelHash) != FALSE)
+            f.vehFlags |= kVehFlagLightsOn;
+        if (VEHICLE::IS_VEHICLE_SIREN_ON(e)) f.vehFlags |= kVehFlagSirenOn;
+        if (ENTITY::IS_ENTITY_DEAD(e)) f.vehFlags |= kVehFlagDead;
     } else if (kind == Thing::Ped) {
-        f.gait = movementOf(e, PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE));
+        const bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE) != FALSE;
+        f.gait = movementOf(e, inVeh);
+        if (PED::IS_PED_DEAD_OR_DYING(e, TRUE)) f.pedFlags |= kPedFlagDead;
+        if (PED::IS_PED_RAGDOLL(e)) f.pedFlags |= kPedFlagRagdoll;
+        if (PED::IS_PED_FLEEING(e)) f.pedFlags |= kPedFlagFleeing;
+        if (PED::IS_PED_IN_COMBAT(e, Entity{})) f.pedFlags |= kPedFlagCombat;
+        if (nativeExists(kIsEntityOnFire) && FIRE::IS_ENTITY_ON_FIRE(e) != FALSE) f.pedFlags |= kPedFlagOnFire;
+        if (isAnimalEntity(e) && (f.pedFlags & (kPedFlagCombat | kPedFlagFleeing)))
+            f.pedFlags |= kPedFlagAnimalAlerted;
+        if (inVeh) {
+            const Entity veh = PED::GET_VEHICLE_PED_IS_USING(e, FALSE);
+            const NetId vid = idOf(veh);
+            if (vid != 0) {
+                f.pedFlags |= kPedFlagInVehicle;
+                f.vehicleId = vid;
+                f.seat = ecs::canUsePedSeat(e) ? static_cast<int8_t>(std::clamp(PED::GET_SEAT_PED_IS_USING(e), -1, 15))
+                                               : int8_t{-1};
+            }
+        }
     }
     return f;
 }
 
-EntityFrame sample(const SharedThing& s, uint32_t t) {
-    EntityFrame f = s.frame;
-    if (!s.mine && s.history.sample(t, f) == Sample::Empty) f.vel = {};
-    return f;
-}
+void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, const EntityFrame& f, Binding& b,
+                               uint32_t now, bool localRidingOrEntering) {
+    if (kind == Thing::Ped) {
+        const bool isAnimal = (desc.flags & kDescAnimal) != 0;
+        // Seated in a shared vehicle: seat cleanly and skip ground velocity / walking tasks.
+        if ((f.pedFlags & kPedFlagInVehicle) && f.vehicleId != 0) {
+            const auto vit = bindings_.find(f.vehicleId);
+            if (vit != bindings_.end() && exists(vit->second.ref)) {
+                const Entity car = vit->second.ref;
+                const bool inCar = PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE) != FALSE &&
+                                   PED::GET_VEHICLE_PED_IS_USING(e, FALSE) == car;
+                if (!inCar || PED::GET_SEAT_PED_IS_USING(e) != f.seat) {
+                    const Entity occupant = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, f.seat);
+                    if (!occupant.valid() || occupant == e) PED::SET_PED_INTO_VEHICLE(e, car, f.seat);
+                }
+                b.lastGait = Move::Vehicle;
+                return;
+            }
+        }
+        // Exited vehicle: detach immediately if still seated.
+        if (PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE)) {
+            TASK::CLEAR_PED_TASKS_IMMEDIATELY(e, FALSE, FALSE);
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
+        }
 
-void follow(Entity e, Thing kind, const EntityFrame& f) {
+        const bool dead = b.killedConfirmed || (f.pedFlags & kPedFlagDead) != 0;
+        const bool rag = (f.pedFlags & kPedFlagRagdoll) != 0 || f.gait == Move::Ragdoll;
+        if (dead || rag) {
+            PED::SET_PED_CAN_RAGDOLL(e, TRUE);
+            if (dead && !b.deadApplied) {
+                ENTITY::SET_ENTITY_INVINCIBLE(e, FALSE);
+                ENTITY::SET_ENTITY_HEALTH(e, 0, Entity{}, FALSE, FALSE);
+                b.deadApplied = true;
+            }
+            const Vec3 miss = f.pos - position(e);
+            if (length(miss) > 4.f)
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
+            b.lastGait = Move::Ragdoll;
+            return;
+        }
+
+        if (b.deadApplied) {
+            ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
+            ENTITY::SET_ENTITY_CAN_BE_DAMAGED(e, TRUE);
+            b.deadApplied = false;
+        }
+        PED::SET_PED_CAN_RAGDOLL(e, FALSE);
+
+        const Vec3 here = position(e);
+        const Vec3 miss = f.pos - here;
+        const float error = length(miss);
+        const bool snap = error > 8.f;
+        if (snap) {
+            TASK::CLEAR_PED_TASKS_IMMEDIATELY(e, FALSE, FALSE);
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
+            ENTITY::SET_ENTITY_HEADING(e, f.rot.z * kPi / 180.f);
+        }
+
+        // S3.8: Airborne wildlife (birds / leaping predators) uses direct 3D velocity & attitude guidance instead of
+        // ground-clamped TASK_GO_TO_COORD_ANY_MEANS so birds stay in flight.
+        const bool airborneAnimal =
+            isAnimal && (std::fabs(f.vel.z) > 0.4f || ((desc.flags & kDescLargeAnimal) == 0 && std::fabs(miss.z) > 1.0f));
+        if (airborneAnimal) {
+            if (error > 4.f) ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
+            ENTITY::SET_ENTITY_ROTATION(e, toGame(f.rot), 2, FALSE);
+            const Vec3 pull = snap ? Vec3{} : miss * (error > 2.5f ? 5.f / error : 2.f);
+            ENTITY::SET_ENTITY_VELOCITY(e, toGame(f.vel + pull));
+            b.lastGait = f.gait;
+            return;
+        }
+
+        const float speed = length(Vec3{f.vel.x, f.vel.y, 0.f});
+        const bool moving = f.gait == Move::Walk || f.gait == Move::Run || f.gait == Move::Sprint || speed > 0.35f;
+        if (moving) {
+            const float pace = f.gait == Move::Sprint ? 3.f : f.gait == Move::Run ? 2.f : 1.f;
+            if (b.lastGait != f.gait || !b.nextTaskMs || timeDiff(now, b.nextTaskMs) >= 0) {
+                const Vec3 ahead = f.pos + Vec3{f.vel.x, f.vel.y, 0.f} * 0.5f;
+                TASK::TASK_GO_TO_COORD_ANY_MEANS(e, toGame(ahead), pace, Entity{}, FALSE, 0, 0.f);
+                b.nextTaskMs = now + 400;
+            }
+            TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(e, pace);
+            const Vec3 pull = snap ? Vec3{} : miss * (error > 2.5f ? 5.f / error : 1.8f);
+            ENTITY::SET_ENTITY_VELOCITY(e, toGame(f.vel + pull));
+        } else {
+            if (b.lastGait == Move::Walk || b.lastGait == Move::Run || b.lastGait == Move::Sprint)
+                TASK::CLEAR_PED_TASKS(e, FALSE, FALSE);
+            TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(e, 0.f);
+            if (!isAnimal && (f.pedFlags & kPedFlagHandsUp) && (!b.nextTaskMs || timeDiff(now, b.nextTaskMs) >= 0)) {
+                TASK::TASK_HANDS_UP(e, 1500, Entity{}, -1, 0);
+                b.nextTaskMs = now + 900;
+            }
+            if (!snap && error > 0.35f) {
+                const Vec3 pull = miss * (error > 2.f ? 4.f / error : 2.f);
+                ENTITY::SET_ENTITY_VELOCITY(e, toGame(pull));
+            }
+            ENTITY::SET_ENTITY_HEADING(e, f.rot.z * kPi / 180.f);
+        }
+        b.lastGait = f.gait;
+        return;
+    }
+
+    // Vehicles, Objects, Pickups (S4.7 type-aware physics profiles).
+    const VehicleProfile vprof =
+        (kind == Thing::Vehicle && vehTypeProfiles_) ? vehicleProfile(VehicleDetailController::classifyModel(desc.model))
+                                                     : VehicleProfile{};
     const Vec3 miss = f.pos - position(e);
     const float error = length(miss);
-    const bool place = error > 8.f || kind == Thing::Pickup || kind == Thing::Object;
+    // S4.2 + S4.7: raise snap threshold for high-speed aircraft or while local player rides/boards.
+    float snapThreshold = kind == Thing::Vehicle ? vprof.snapDistanceM : 8.f;
+    if (kind == Thing::Vehicle && localRidingOrEntering) snapThreshold = std::max(snapThreshold, 14.f);
+    const bool place = error > snapThreshold || kind == Thing::Pickup || kind == Thing::Object;
     if (place) ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
     ENTITY::SET_ENTITY_ROTATION(e, toGame(f.rot), 2, FALSE);
-    const Vec3 pull = place ? Vec3{} : miss * (error > 3.f ? 6.f / error : 2.f);
+    const float maxPull = (kind == Thing::Vehicle && vprof.isAir) ? 14.f : 6.f;
+    const float gain = kind == Thing::Vehicle ? vprof.pullGain : 2.f;
+    Vec3 pull = place ? Vec3{} : miss * (error * gain > maxPull ? maxPull / error : gain);
+    if (kind == Thing::Vehicle) pull.z *= vprof.pullZScale;
     ENTITY::SET_ENTITY_VELOCITY(e, toGame(f.vel + pull));
     if (kind == Thing::Vehicle) {
         ENTITY::SET_ENTITY_ANGULAR_VELOCITY(e, Vector3{});
-        VEHICLE::SET_VEHICLE_STEER_BIAS(e, f.steering);
-        if (f.seats & 1) VEHICLE::SET_VEHICLE_HANDBRAKE(e, FALSE);
-    } else if (kind == Thing::Ped) {
-        const float gait = f.gait == Move::Sprint ? 3.f : f.gait == Move::Run ? 2.f : f.gait == Move::Walk ? 1.f : 0.f;
-        TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(e, gait);
+        if ((f.seats & 1) && !vprof.isAir && !vprof.isWater && ecs::canSetVehicleHandbrake(e))
+            VEHICLE::SET_VEHICLE_HANDBRAKE(e, FALSE);
+        const bool eng = (f.vehFlags & kVehFlagEngineOn) != 0;
+        if (eng != b.lastEngine) {
+            VEHICLE::SET_VEHICLE_ENGINE_ON(e, eng ? TRUE : FALSE, TRUE, TRUE);
+            b.lastEngine = eng;
+        }
+        const bool lights = (f.vehFlags & kVehFlagLightsOn) != 0;
+        if (lights != b.lastLights) {
+            if (nativeExists(kSetVehLightsS46)) VEHICLE::SET_VEHICLE_LIGHTS(e, lights ? 2 : 1);
+            b.lastLights = lights;
+        }
+        const bool siren = (f.vehFlags & kVehFlagSirenOn) != 0;
+        if (siren != b.lastSiren) {
+            VEHICLE::SET_VEHICLE_SIREN(e, siren ? TRUE : FALSE);
+            b.lastSiren = siren;
+        }
     }
 }
-}  // namespace
 
-Entity playerCar() {
-    const Entity me = PLAYER::PLAYER_PED_ID();
-    return me.valid() && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)
-        ? PED::GET_VEHICLE_PED_IS_USING(me, FALSE) : Entity{};
+Entity SharedWorld::entityOf(NetId id) const {
+    const auto it = bindings_.find(id);
+    return (it != bindings_.end() && exists(it->second.ref)) ? it->second.ref : Entity{};
+}
+
+SharedWorld::VehicleMeta SharedWorld::vehicleMeta(NetId id) const {
+    VehicleMeta m{};
+    if (id == 0) return m;
+    const auto sit = sync_.items().find(id);
+    if (sit == sync_.items().end() || sit->second.desc.kind != Thing::Vehicle) return m;
+    const auto& s = sit->second;
+    m.known = true;
+    m.mine = s.mine;
+    m.pinned = s.pinned;
+    m.asking = s.asking;
+    m.engineOn = (s.frame.vehFlags & kVehFlagEngineOn) != 0;
+    m.seatsMask = s.frame.seats;
+    const auto bit = bindings_.find(id);
+    if (bit != bindings_.end() && exists(bit->second.ref)) {
+        m.ref = bit->second.ref;
+        const int maxP = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(m.ref), 0, 15);
+        m.maxPassengers = static_cast<int8_t>(maxP);
+        uint16_t liveMask = 0;
+        for (int i = 0; i <= maxP; ++i) {
+            if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(m.ref, i - 1).valid()) liveMask |= static_cast<uint16_t>(1u << i);
+        }
+        m.seatsMask |= liveMask;
+        if (VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING(m.ref)) m.engineOn = true;
+    }
+    return m;
+}
+
+bool SharedWorld::requestVehicleOwnership(Link& link, NetId id, uint32_t now) {
+    if (id == 0) return false;
+    auto it = bindings_.find(id);
+    if (it == bindings_.end() || !exists(it->second.ref)) return false;
+    if (it->second.asked && timeDiff(now, it->second.asked) < 500) return false;
+    if (sync_.request(link, id)) {
+        it->second.asked = now;
+        return true;
+    }
+    return false;
+}
+
+bool SharedWorld::markPersonalVehicle(NetId id) {
+    if (id == 0) return false;
+    const auto* s = sync_.find(id);
+    if (!s || !s->mine || s->desc.kind != Thing::Vehicle) return false;
+    sync_.promote(id, EntityPriority::PlayerVehicle, false);
+    if ((s->desc.flags & kDescPersonalVehicle) != 0) return true;
+    Description updated = s->desc;
+    updated.flags |= kDescPersonalVehicle;
+    return sync_.updateDescription(id, std::move(updated));
+}
+
+bool SharedWorld::promoteEntity(NetId id, EntityPriority minPriority) {
+    return id != 0 && sync_.promote(id, minPriority, false);
+}
+
+bool SharedWorld::readVehicleDescription(Entity veh, Description& out) const {
+    if (!exists(veh) || !ENTITY::IS_ENTITY_A_VEHICLE(veh)) return false;
+    out = readDescription(veh, Thing::Vehicle, false);
+    if (out.model == 0) return false;
+    out.flags |= kDescPersonalVehicle;
+    sanitizeDescription(out);
+    return true;
+}
+
+Entity SharedWorld::spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingDeg, uint32_t now,
+                                         Link* evictLink, NetId* outId) {
+    if (desc.kind != Thing::Vehicle || !allowedModel(desc)) return {};
+    Entity veh{};
+    if (!spawnVehicle(desc.model, toGame(pos), headingDeg, &veh) || !exists(veh)) return {};
+    VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(veh, FALSE, 0, FALSE);
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(veh, TRUE, TRUE);
+    applyDescription(veh, desc, nullptr);
+    const NetId id = adopt(veh, Thing::Vehicle, now, EntityPriority::PlayerVehicle, false, evictLink);
+    if (id != 0) {
+        markPersonalVehicle(id);
+        if (outId) *outId = id;
+    }
+    return veh;
+}
+
+void SharedWorld::classifyPickup(uint64_t model, PickupMeta& out) const {
+    out.kind = PickupKind::GenericProp;
+    out.itemHash = static_cast<uint32_t>(model & 0xFFFFFFFFull);
+    out.amount = 1;
+    // Infer typed pickup category from spawnlist prop name when known (safe fallback: GenericProp).
+    for (const auto& shelf : kProps) {
+        for (int i = 0; i < shelf.count; ++i) {
+            const auto& group = shelf.groups[i];
+            for (int j = 0; j < group.count; ++j) {
+                if (group.models[j].key != model) continue;
+                const char* n = group.models[j].name;
+                if (!n) return;
+                std::string low(n);
+                std::transform(low.begin(), low.end(), low.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (low.find("cash") != std::string::npos || low.find("money") != std::string::npos ||
+                    low.find("wallet") != std::string::npos || low.find("gold") != std::string::npos) {
+                    out.kind = PickupKind::Cash;
+                    out.amount = 100;
+                } else if (low.find("med") != std::string::npos || low.find("health") != std::string::npos ||
+                           low.find("firstaid") != std::string::npos) {
+                    out.kind = PickupKind::Health;
+                    out.amount = 50;
+                } else if (low.find("armour") != std::string::npos || low.find("armor") != std::string::npos ||
+                           low.find("vest") != std::string::npos) {
+                    out.kind = PickupKind::Armour;
+                    out.amount = 50;
+                } else if (low.find("ammo") != std::string::npos || low.find("mag") != std::string::npos) {
+                    out.kind = PickupKind::Ammo;
+                    out.amount = 30;
+                }
+                return;
+            }
+        }
+    }
+}
+
+bool SharedWorld::lookupOwnedPickup(NetId id, PickupMeta& out) const {
+    out = {};
+    const auto* s = sync_.find(id);
+    if (!s || !s->mine || s->desc.kind != Thing::Pickup) return false;
+    const auto it = bindings_.find(id);
+    out.owned = true;
+    classifyPickup(s->desc.model, out);
+    out.pos = (it != bindings_.end() && exists(it->second.ref)) ? position(it->second.ref) : s->frame.pos;
+    return true;
+}
+
+bool SharedWorld::removeById(Link& link, NetId id) {
+    const auto it = bindings_.find(id);
+    if (it != bindings_.end()) {
+        release(it->second, true);
+        bindings_.erase(it);
+    }
+    return sync_.remove(link, id);
+}
+
+void SharedWorld::forEachProp(
+    const std::function<void(NetId, Thing, bool mine, bool visible, Entity, const Description&, Vec3)>& fn) const {
+    if (!fn) return;
+    for (const auto& [id, s] : sync_.items()) {
+        if (s.desc.kind != Thing::Pickup && s.desc.kind != Thing::Object) continue;
+        const auto it = bindings_.find(id);
+        const Entity ref = it != bindings_.end() ? it->second.ref : Entity{};
+        fn(id, s.desc.kind, s.mine, s.visible, ref, s.desc, s.frame.pos);
+    }
+}
+
+void SharedWorld::forEachOwned(const std::function<void(NetId, Thing, Entity, Vec3)>& fn) const {
+    if (!fn) return;
+    for (const auto& [id, s] : sync_.items()) {
+        if (!s.mine) continue;
+        const auto it = bindings_.find(id);
+        if (it == bindings_.end() || !exists(it->second.ref)) continue;
+        fn(id, s.desc.kind, it->second.ref, position(it->second.ref));
+    }
+}
+
+void SharedWorld::forEachVehicle(const std::function<void(NetId, bool mine, Entity, uint64_t model)>& fn) const {
+    if (!fn) return;
+    for (const auto& [id, s] : sync_.items()) {
+        if (s.desc.kind != Thing::Vehicle) continue;
+        if (!s.mine && !s.visible) continue;
+        const auto it = bindings_.find(id);
+        if (it == bindings_.end() || !exists(it->second.ref)) continue;
+        fn(id, s.mine, it->second.ref, s.desc.model);
+    }
+}
+
+void SharedWorld::setVehicleDetailOptions(bool typeProfiles, bool liveAppearance,
+                                          std::function<void()> onAppearanceUpdate) {
+    vehTypeProfiles_ = typeProfiles;
+    vehLiveAppearance_ = liveAppearance;
+    onAppearanceUpdate_ = std::move(onAppearanceUpdate);
+}
+
+void SharedWorld::forEachRemotePed(const std::function<void(NetId, Entity, Vec3)>& fn) const {
+    if (!fn) return;
+    for (const auto& [id, s] : sync_.items()) {
+        if (s.mine || !s.visible || s.desc.kind != Thing::Ped) continue;
+        const auto it = bindings_.find(id);
+        if (it == bindings_.end() || !exists(it->second.ref)) continue;
+        if (it->second.killedConfirmed || it->second.deadApplied) continue;
+        fn(id, it->second.ref, position(it->second.ref));
+    }
+}
+
+bool SharedWorld::applyRemotePedDamage(NetId id, float effectiveDamage, uint32_t weapon, int32_t /*bone*/,
+                                       Vec3 impulse, Entity attacker, bool& outKilled, Vec3& outPos, bool& outIsCop) {
+    outKilled = false;
+    outPos = {};
+    outIsCop = false;
+    const auto* s = sync_.find(id);
+    auto it = bindings_.find(id);
+    if (!s || !s->mine || s->desc.kind != Thing::Ped || it == bindings_.end() || !exists(it->second.ref))
+        return false;
+    const Entity ped = it->second.ref;
+    if (PED::IS_PED_A_PLAYER(ped) || PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(ped).valid()) return false;
+
+    sync_.promote(id, EntityPriority::Interacted, false);
+    const bool wasDead = PED::IS_PED_DEAD_OR_DYING(ped, TRUE) != FALSE || ENTITY::IS_ENTITY_DEAD(ped) != FALSE;
+    outPos = position(ped);
+    outIsCop = ecs::isPedACopSafe(ped);
+    if (wasDead) return true;
+
+    const int intDmg = std::clamp(static_cast<int>(std::lround(effectiveDamage)), 1, 2000);
+    const int hpBefore = ENTITY::GET_ENTITY_HEALTH(ped);
+    const Entity instigator = exists(attacker) ? attacker : Entity{};
+    if (nativeExists(kApplyDamageToPed)) {
+        PED::APPLY_DAMAGE_TO_PED(ped, intDmg, 0, instigator, FALSE, weapon);
+    }
+    const int hpAfter = ENTITY::GET_ENTITY_HEALTH(ped);
+    bool deadNow = PED::IS_PED_DEAD_OR_DYING(ped, TRUE) != FALSE || ENTITY::IS_ENTITY_DEAD(ped) != FALSE || hpAfter <= 0;
+    if (!deadNow && hpAfter >= hpBefore) {
+        const int targetHp = std::max(0, hpBefore - intDmg);
+        ENTITY::SET_ENTITY_HEALTH(ped, targetHp, instigator, FALSE, FALSE);
+        deadNow = targetHp == 0 || PED::IS_PED_DEAD_OR_DYING(ped, TRUE) != FALSE;
+    }
+    if (deadNow) {
+        outKilled = true;
+        it->second.wasAlive = false;
+        PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
+        if (nativeExists(kApplyForceToEntity) && length(impulse) > 0.1f) {
+            const float mag = length(impulse);
+            const Vec3 clamped = mag > 12.f ? impulse * (12.f / mag) : impulse;
+            ENTITY::APPLY_FORCE_TO_ENTITY(ped, 1, toGame(clamped), Vector3{}, 0, FALSE, FALSE, TRUE, FALSE, TRUE);
+        }
+    }
+    return true;
+}
+
+bool SharedWorld::applyPedKilledConfirmation(NetId id, Vec3 deathPos, Vec3 impulse) {
+    const auto* s = sync_.find(id);
+    auto it = bindings_.find(id);
+    if (!s || s->mine || s->desc.kind != Thing::Ped || it == bindings_.end() || !exists(it->second.ref)) return false;
+    const Entity ped = it->second.ref;
+    if (PED::IS_PED_A_PLAYER(ped) || PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(ped).valid()) return false;
+
+    auto& b = it->second;
+    b.killedConfirmed = true;
+    if (!b.deadApplied) {
+        ENTITY::SET_ENTITY_INVINCIBLE(ped, FALSE);
+        PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
+        if (length(deathPos - position(ped)) > 4.f)
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, toGame(deathPos), FALSE, FALSE, FALSE, -1.f);
+        ENTITY::SET_ENTITY_HEALTH(ped, 0, Entity{}, FALSE, FALSE);
+        if (nativeExists(kApplyForceToEntity) && length(impulse) > 0.1f) {
+            const float mag = length(impulse);
+            const Vec3 clamped = mag > 12.f ? impulse * (12.f / mag) : impulse;
+            ENTITY::APPLY_FORCE_TO_ENTITY(ped, 1, toGame(clamped), Vector3{}, 0, FALSE, FALSE, TRUE, FALSE, TRUE);
+        }
+        b.deadApplied = true;
+    }
+    return true;
+}
+
+bool SharedWorld::applyMeleeImpulseOnPed(NetId id, Vec3 impulse, bool takedown) {
+    const auto* s = sync_.find(id);
+    auto it = bindings_.find(id);
+    if (!s || !s->mine || s->desc.kind != Thing::Ped || it == bindings_.end() || !exists(it->second.ref))
+        return false;
+    const Entity ped = it->second.ref;
+    if (PED::IS_PED_A_PLAYER(ped) || PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(ped).valid()) return false;
+    sync_.promote(id, EntityPriority::Interacted, false);
+    PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
+    if (nativeExists(kApplyForceToEntity) && length(impulse) > 0.1f) {
+        const float cap = takedown ? 10.f : 6.f;
+        const float mag = length(impulse);
+        const Vec3 clamped = mag > cap ? impulse * (cap / mag) : impulse;
+        ENTITY::APPLY_FORCE_TO_ENTITY(ped, 1, toGame(clamped), Vector3{}, 0, FALSE, FALSE, TRUE, FALSE, TRUE);
+    }
+    return true;
+}
+
+void SharedWorld::adoptInteractedObject(Entity obj, uint32_t now, Link* evictLink) {
+    if (!cfg_.enabled || !exists(obj) || !ENTITY::IS_ENTITY_AN_OBJECT(obj) || idOf(obj) != 0) return;
+    const Thing kind = objectKind(obj);
+    // Adopt pickups and dynamic/mission objects that the player directly interacted with.
+    const bool dynamicOrPickup = kind == Thing::Pickup || ENTITY::IS_ENTITY_A_MISSION_ENTITY(obj) != FALSE ||
+                                 (nativeExists(kIsDynamicObject) && OBJECT::_IS_DYNAMIC_OBJECT(obj) != FALSE);
+    if (!dynamicOrPickup) return;
+    adopt(obj, kind, now, kind == Thing::Pickup ? EntityPriority::Interacted : EntityPriority::Prop, false, evictLink);
 }
 
 Entity SharedWorld::interactionObject(NetId id) const {
     const auto* s = sync_.find(id);
     const auto it = bindings_.find(id);
     if (!s || !s->visible || (s->desc.kind != Thing::Object && s->desc.kind != Thing::Pickup) ||
-        it == bindings_.end() || !exists(it->second.ref)) return {};
+        it == bindings_.end() || !exists(it->second.ref))
+        return {};
     return it->second.ref;
 }
 
 NetId SharedWorld::idOf(Entity e) const {
-    if (e.valid()) for (auto& [id, b] : bindings_) if (e == b.ref) return id;
-    return 0;
+    if (!e.valid()) return 0;
+    const auto it = byEntity_.find(e);
+    return it != byEntity_.end() ? it->second : 0;
 }
 
-NetId SharedWorld::adopt(Entity e, Thing kind, uint32_t now) {
-    if (!exists(e) || e == PLAYER::PLAYER_PED_ID()) return 0;
+NetId SharedWorld::adopt(Entity e, Thing kind, uint32_t now, EntityPriority priority, bool mission, Link* evictLink) {
+    return adoptCore(e, kind, now, priority, mission, evictLink, true);
+}
+
+NetId SharedWorld::adoptCore(Entity e, Thing kind, uint32_t now, EntityPriority priority, bool mission, Link* evictLink,
+                             bool allowHeavyDesc) {
+    if (!cfg_.enabled || !exists(e) || e == activeLocalPed()) return 0;
     if (const auto id = idOf(e)) return id;
     if (kind == Thing::Vehicle ? !ENTITY::IS_ENTITY_A_VEHICLE(e) :
-        kind == Thing::Ped ? (!ENTITY::IS_ENTITY_A_PED(e) || PED::IS_PED_A_PLAYER(e)) : !ENTITY::IS_ENTITY_AN_OBJECT(e))
+        kind == Thing::Ped     ? (!ENTITY::IS_ENTITY_A_PED(e) || PED::IS_PED_A_PLAYER(e)) :
+                                 !ENTITY::IS_ENTITY_AN_OBJECT(e))
         return 0;
-    Description d{kind, modelOf(e)};
-    if (!allowed(d)) return 0;
-    if (kind == Thing::Object || kind == Thing::Pickup)
-        d.colour = static_cast<uint16_t>(std::clamp(OBJECT::GET_OBJECT_TINT_INDEX(e), 0, 31));
-    auto f = read(e, kind, now);
-    const auto id = sync_.add(d, f);
-    if (id) bindings_[id] = Binding{e, false, false, 0, now, 0, f.pos};
+    Description d = readDescription(e, kind, mission, allowHeavyDesc);
+    if (!allowedModel(d)) return 0;
+    EntityFrame f = readFrame(e, kind, now);
+    const auto id = sync_.add(d, f, priority, evictLink);
+    if (id) {
+        Binding b;
+        b.ref = e;
+        b.sampled = now;
+        b.pos = f.pos;
+        b.wasAlive = (kind == Thing::Ped) && ((f.pedFlags & kPedFlagDead) == 0);
+        b.appliedDescVersion = 1;
+        const bool isDeferredHeavy =
+            !allowHeavyDesc && cfg_.appearance && (kind == Thing::Vehicle || (kind == Thing::Ped && !(d.flags & kDescAnimal)));
+        b.needsFullDesc = isDeferredHeavy;
+        b.nextDescPoll = isDeferredHeavy ? now : (now + 1500);
+        bindings_[id] = b;
+        indexBind(id, e);
+        if (cfg_.probe) {
+            char line[224];
+            std::snprintf(line, sizeof(line),
+                          "LuzLink: entity adopt id=%u kind=%u model=%016llX mission=%d mods=%zu kits=%zu deferred=%d",
+                          unsigned(id), unsigned(kind), static_cast<unsigned long long>(d.model),
+                          mission ? 1 : 0, d.modItems.size(), d.kits.size(), isDeferredHeavy ? 1 : 0);
+            logLine(line);
+        }
+    }
     return id;
 }
 
-void SharedWorld::release(Binding& b) {
-    if (b.created && b.ref.valid()) {
-        if (exists(b.ref) && b.ref == playerCar()) {
-            entityUntrack(b.ref);
+void SharedWorld::release(Binding& b, bool remoteGone) {
+    if (b.ref.valid()) {
+        indexUnbind(b.ref);
+        const bool isPlayerVeh = exists(b.ref) && b.ref == playerCar();
+        if (isPlayerVeh) {
+            if (b.created) entityUntrack(b.ref);
             ENTITY::SET_ENTITY_INVINCIBLE(b.ref, FALSE);
             ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<uint64_t>(&b.ref));
-        } else deleteEntity(b.ref);
+        } else if (b.created) {
+            deleteEntity(b.ref);
+        } else if (b.handedAway && exists(b.ref)) {
+            if (remoteGone) {
+                // Ex-native entity handed to partner and later hidden/deleted remotely: remove duplicate cleanly.
+                deleteEntity(b.ref);
+            } else {
+                // Session reset/leave: restore native entity back to normal game simulation.
+                ENTITY::SET_ENTITY_INVINCIBLE(b.ref, FALSE);
+                if (ENTITY::IS_ENTITY_A_PED(b.ref)) {
+                    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(b.ref, FALSE);
+                    PED::SET_PED_CAN_RAGDOLL(b.ref, TRUE);
+                }
+                ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<uint64_t>(&b.ref));
+            }
+        }
     }
     b = {};
 }
 
+void SharedWorld::restoreDensityCaps() {
+    if (nativeExists(kSetVehicleDensityMultiplierCap))
+        VEHICLE::_SET_VEHICLE_DENSITY_MULTIPLIER_CAP(1.f);
+    if (nativeExists(kClearAmbientVehicleRangeMultiplier))
+        VEHICLE::_CLEAR_AMBIENT_VEHICLE_RANGE_MULTIPLIER();
+    if (nativeExists(kClearParkedVehicleDensityMultiplier))
+        VEHICLE::_CLEAR_PARKED_VEHICLE_DENSITY_MULTIPLIER();
+    if (nativeExists(kSetMaxAmbientPedDensityMultiplier))
+        POPULATION::_SET_MAX_AMBIENT_PED_DENSITY_MULTIPLIER(1.f);
+    capsSuppressed_ = false;
+    appliedVehCap_ = 1.f;
+    appliedPedCap_ = 1.f;
+    nextCapRefresh_ = 0;
+}
+
+void SharedWorld::applyDensityCaps(uint32_t now) {
+    if (pop_.suppressionActive()) {
+        const float vehCap = std::clamp(pop_.targetVehCap(), 0.f, 1.f);
+        const float pedCap = std::clamp(pop_.targetPedCap(), 0.f, 1.f);
+        const bool needPersistent = !capsSuppressed_ || std::fabs(vehCap - appliedVehCap_) > 0.01f ||
+                                    std::fabs(pedCap - appliedPedCap_) > 0.01f ||
+                                    (!nextCapRefresh_ || timeDiff(now, nextCapRefresh_) >= 0);
+        if (needPersistent) {
+            if (nativeExists(kSetVehicleDensityMultiplierCap))
+                VEHICLE::_SET_VEHICLE_DENSITY_MULTIPLIER_CAP(vehCap);
+            if (nativeExists(kSetMaxAmbientPedDensityMultiplier))
+                POPULATION::_SET_MAX_AMBIENT_PED_DENSITY_MULTIPLIER(pedCap);
+            capsSuppressed_ = true;
+            appliedVehCap_ = vehCap;
+            appliedPedCap_ = pedCap;
+            nextCapRefresh_ = now + 2000;
+        }
+        // Per-tick belt-and-suspenders (covers scenario peds & road multipliers on script ticks).
+        if (nativeExists(kSetVehicleDensityThisFrame)) VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(vehCap);
+        if (nativeExists(kSetRandomVehicleDensityThisFrame))
+            VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(vehCap);
+        if (nativeExists(kSetParkedVehicleDensityThisFrame))
+            VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(vehCap);
+        if (nativeExists(kSetVehicleDensityOnRoadsThisFrame))
+            VEHICLE::_SET_VEHICLE_DENSITY_MULTIPLIER_ON_ROADS_THIS_FRAME(vehCap);
+        if (nativeExists(kSetPedDensityThisFrame)) PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(pedCap);
+        if (nativeExists(kSetAmbientPedDensityThisFrame))
+            PED::_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME(pedCap);
+        if (nativeExists(kSetScenarioPedDensityThisFrame))
+            PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(pedCap);
+    } else if (capsSuppressed_) {
+        restoreDensityCaps();
+    }
+}
+
+void SharedWorld::releaseAllAmbient(Link& link) {
+    std::vector<NetId> drop;
+    for (const auto& [id, s] : sync_.items()) {
+        if (s.mine && s.priority == EntityPriority::Ambient) drop.push_back(id);
+    }
+    uint32_t released = 0;
+    for (NetId id : drop) {
+        if (sync_.remove(link, id)) {
+            auto it = bindings_.find(id);
+            if (it != bindings_.end()) {
+                indexUnbind(it->second.ref);
+                bindings_.erase(it);  // native host entities stay alive in host world (created == false)
+            }
+            ++released;
+        }
+    }
+    if (released > 0) {
+        pop_.noteTrimmed(released);
+        if (pop_.config().probe) {
+            char line[128];
+            std::snprintf(line, sizeof(line), "LuzLink: traffic (S3.3): released %u ambient entities on split",
+                          released);
+            logLine(line);
+        }
+    }
+}
+
+void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, Entity me, Vec3 here, Vec3 peerPos,
+                                  Entity car, Entity puppet, Entity secondary,
+                                  const std::function<bool(Entity)>& bodyOwns, int& adoptionsThisTick,
+                                  int& heavyDescThisTick, int maxAdoptions, int maxHeavyDesc) {
+    const uint8_t budget = pop_.currentBudget();
+
+    // 1. Trim excess ambient entities if Pacer throttled or budget dropped.
+    const auto trimIds = PopulationController::selectAmbientTrim(sync_, here, peerPos, budget);
+    uint32_t trimmed = 0;
+    for (NetId id : trimIds) {
+        if (sync_.remove(link, id)) {
+            auto it = bindings_.find(id);
+            if (it != bindings_.end()) {
+                indexUnbind(it->second.ref);
+                bindings_.erase(it);
+            }
+            ++trimmed;
+        }
+    }
+    if (trimmed > 0) {
+        pop_.noteTrimmed(trimmed);
+        if (pop_.config().probe) {
+            char line[128];
+            std::snprintf(line, sizeof(line), "LuzLink: traffic (S3.3): trimmed %u ambient entities (budget=%u)",
+                          trimmed, unsigned(budget));
+            logLine(line);
+        }
+    }
+
+    const uint16_t curAmbient = sync_.ambientCount(true);
+    if (curAmbient >= budget || adoptionsThisTick >= maxAdoptions) return;
+
+    // 2. Staggered S3.3 scan: 1 scanNearby call per ambient tick (ambPhase==0 vehicles, ambPhase==1 peds).
+    struct RefCandidate {
+        Entity ref{};
+        std::array<Entity, 4> occRefs{};
+        uint8_t occCount = 0;
+    };
+    std::vector<AmbientCandidate> cands;
+    std::vector<RefCandidate> refs;
+    cands.reserve(32);
+    refs.reserve(32);
+
+    std::array<Entity, 32> nearBuf{};
+    if (ambPhase == 0) {
+        const int nearVehs = scanNearby(me, true, nearBuf.data(), static_cast<int>(nearBuf.size()));
+        for (int i = 0; i < nearVehs; ++i) {
+            const Entity v = nearBuf[static_cast<size_t>(i)];
+            if (!exists(v) || v == car || idOf(v) || isProtected(v, me, puppet, secondary, bodyOwns)) continue;
+            if (ENTITY::IS_ENTITY_A_MISSION_ENTITY(v)) continue;
+            if (nativeExists(kGetEntityPopulationType) &&
+                !PopulationController::isAmbientPopType(static_cast<uint32_t>(ENTITY::GET_ENTITY_POPULATION_TYPE(v))))
+                continue;
+            if (ENTITY::IS_ENTITY_DEAD(v)) continue;
+
+            RefCandidate rc;
+            rc.ref = v;
+            bool badOccupant = false;
+            const int maxPass = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v), 0, 15);
+            for (int seat = -1; seat < maxPass; ++seat) {
+                const Entity occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
+                if (!occ.valid() || !exists(occ)) continue;
+                if (isProtected(occ, me, puppet, secondary, bodyOwns) || ENTITY::IS_ENTITY_A_MISSION_ENTITY(occ) ||
+                    idOf(occ) != 0) {
+                    badOccupant = true;
+                    break;
+                }
+                if (rc.occCount < rc.occRefs.size()) rc.occRefs[rc.occCount++] = occ;
+            }
+            if (badOccupant) continue;
+
+            const Vec3 vp = position(v);
+            const float speed = ENTITY::GET_ENTITY_SPEED(v);
+            AmbientCandidate ac;
+            ac.kind = Thing::Vehicle;
+            ac.pos = vp;
+            ac.occupants = rc.occCount;
+            ac.moving = speed > 1.0f;
+            ac.parked = rc.occCount == 0 && speed < 0.25f;
+            cands.push_back(ac);
+            refs.push_back(rc);
+        }
+    } else {
+        const int nearPeds = scanNearby(me, false, nearBuf.data(), static_cast<int>(nearBuf.size()));
+        for (int i = 0; i < nearPeds; ++i) {
+            const Entity p = nearBuf[static_cast<size_t>(i)];
+            if (!exists(p) || idOf(p) || isProtected(p, me, puppet, secondary, bodyOwns)) continue;
+            if (ENTITY::IS_ENTITY_A_MISSION_ENTITY(p)) continue;
+            if (nativeExists(kGetEntityPopulationType) &&
+                !PopulationController::isAmbientPopType(static_cast<uint32_t>(ENTITY::GET_ENTITY_POPULATION_TYPE(p))))
+                continue;
+            if (PED::IS_PED_DEAD_OR_DYING(p, TRUE)) continue;
+            if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) continue;  // seated peds are adopted via their vehicle
+
+            const Vec3 pp = position(p);
+            const float speed = ENTITY::GET_ENTITY_SPEED(p);
+            const bool animal = isAnimalEntity(p);
+            if (animal && !wildlifeEnabled_) continue;
+            AmbientCandidate ac;
+            ac.kind = Thing::Ped;
+            ac.pos = pp;
+            ac.moving = speed > 0.35f;
+            ac.animal = animal;
+            ac.dangerousAnimal = animal && ecs::isDangerousAnimalSafe(p);
+            RefCandidate rc;
+            rc.ref = p;
+            cands.push_back(ac);
+            refs.push_back(rc);
+        }
+    }
+
+    const auto selected = PopulationController::selectAmbientCandidates(
+        cands, here, peerPos, static_cast<uint8_t>(std::min<uint16_t>(curAmbient, 255u)), budget,
+        pop_.config().enterDist);
+    uint32_t adopted = 0;
+    for (size_t idx : selected) {
+        const auto& rc = refs[idx];
+        const auto& ac = cands[idx];
+        if (sync_.ambientCount(true) >= budget) break;
+        if (adoptionsThisTick >= maxAdoptions) break;
+        if (ac.kind == Thing::Vehicle) {
+            const bool allowHeavy = heavyDescThisTick < maxHeavyDesc;
+            const NetId vid = adoptCore(rc.ref, Thing::Vehicle, now, EntityPriority::Ambient, false, nullptr, allowHeavy);
+            if (vid) {
+                ++adopted;
+                ++adoptionsThisTick;
+                if (allowHeavy) ++heavyDescThisTick;
+                for (uint8_t oi = 0; oi < rc.occCount; ++oi) {
+                    if (sync_.ambientCount(true) >= budget) break;
+                    if (adoptionsThisTick < maxAdoptions) {
+                        const bool occHeavy = heavyDescThisTick < maxHeavyDesc;
+                        if (adoptCore(rc.occRefs[oi], Thing::Ped, now, EntityPriority::Ambient, false, nullptr, occHeavy)) {
+                            ++adopted;
+                            ++adoptionsThisTick;
+                            if (occHeavy) ++heavyDescThisTick;
+                        }
+                    } else {
+                        queueAdoption(rc.occRefs[oi], Thing::Ped, EntityPriority::Ambient, false);
+                    }
+                }
+            }
+        } else {
+            const bool allowHeavy = heavyDescThisTick < maxHeavyDesc;
+            if (adoptCore(rc.ref, Thing::Ped, now, EntityPriority::Ambient, false, nullptr, allowHeavy)) {
+                ++adopted;
+                ++adoptionsThisTick;
+                if (allowHeavy) ++heavyDescThisTick;
+            }
+        }
+    }
+    if (adopted > 0) {
+        pop_.noteAdopted(adopted);
+        if (pop_.config().probe) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "LuzLink: traffic (S3.3): adopted %u ambient (%u/%u budget)", adopted,
+                          unsigned(sync_.ambientCount(true)), unsigned(budget));
+            logLine(line);
+        }
+    }
+}
+
+void SharedWorld::tickGuestAmbientCleanup(uint32_t /*now*/, uint8_t ambPhase, Entity me, Vec3 here, Entity car,
+                                          Entity puppet, Entity secondary,
+                                          const std::function<bool(Entity)>& bodyOwns) {
+    std::vector<GuestCleanupCandidate> cands;
+    std::vector<Entity> refs;
+    cands.reserve(32);
+    refs.reserve(32);
+
+    std::array<Entity, 32> nearBuf{};
+    if (ambPhase == 0) {
+        const int nearVehs = scanNearby(me, true, nearBuf.data(), static_cast<int>(nearBuf.size()));
+        for (int i = 0; i < nearVehs; ++i) {
+            const Entity v = nearBuf[static_cast<size_t>(i)];
+            if (!exists(v)) continue;
+            GuestCleanupCandidate gc;
+            gc.kind = Thing::Vehicle;
+            gc.distM = length(position(v) - here);
+            gc.popType = nativeExists(kGetEntityPopulationType)
+                             ? static_cast<uint32_t>(ENTITY::GET_ENTITY_POPULATION_TYPE(v))
+                             : 0u;
+            gc.onScreen = ENTITY::IS_ENTITY_ON_SCREEN(v) != FALSE;
+            gc.protectedEntity = (v == car) || isProtected(v, me, puppet, secondary, bodyOwns);
+            gc.missionEntity = ENTITY::IS_ENTITY_A_MISSION_ENTITY(v) != FALSE;
+            gc.sharedEntity = idOf(v) != 0;
+            const int maxPass = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v), 0, 15);
+            for (int seat = -1; seat < maxPass; ++seat) {
+                const Entity occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
+                if (!occ.valid() || !exists(occ)) continue;
+                if (isProtected(occ, me, puppet, secondary, bodyOwns) || ENTITY::IS_ENTITY_A_MISSION_ENTITY(occ) ||
+                    idOf(occ) != 0) {
+                    gc.hasProtectedOccupant = true;
+                    break;
+                }
+            }
+            cands.push_back(gc);
+            refs.push_back(v);
+        }
+    } else {
+        const int nearPeds = scanNearby(me, false, nearBuf.data(), static_cast<int>(nearBuf.size()));
+        for (int i = 0; i < nearPeds; ++i) {
+            const Entity p = nearBuf[static_cast<size_t>(i)];
+            if (!exists(p)) continue;
+            if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) continue;  // cleaned together with vehicle
+            GuestCleanupCandidate gc;
+            gc.kind = Thing::Ped;
+            gc.distM = length(position(p) - here);
+            gc.popType = nativeExists(kGetEntityPopulationType)
+                             ? static_cast<uint32_t>(ENTITY::GET_ENTITY_POPULATION_TYPE(p))
+                             : 0u;
+            gc.onScreen = ENTITY::IS_ENTITY_ON_SCREEN(p) != FALSE;
+            // OV-07: preserve interior peds (store clerks) and stationary scenario peds unless already shared by host.
+            const bool inInterior = nativeExists(kGetInteriorFromEntity) && INTERIOR::GET_INTERIOR_FROM_ENTITY(p) != 0;
+            const bool usingScenario =
+                nativeExists(kIsPedUsingAnyScenario) && PED::IS_PED_USING_ANY_SCENARIO(p, FALSE) != FALSE;
+            gc.protectedEntity = isProtected(p, me, puppet, secondary, bodyOwns);
+            gc.indoorScenario = inInterior || usingScenario;
+            gc.missionEntity = ENTITY::IS_ENTITY_A_MISSION_ENTITY(p) != FALSE;
+            gc.sharedEntity = idOf(p) != 0;
+            cands.push_back(gc);
+            refs.push_back(p);
+        }
+    }
+
+    const auto picks = PopulationController::selectGuestCleanups(cands, pop_.config().guestCleanupRadius,
+                                                                 pop_.config().maxCleanupsPerScan);
+    uint32_t cleaned = 0;
+    for (size_t idx : picks) {
+        Entity e = refs[idx];
+        if (!exists(e) || idOf(e) != 0 || ENTITY::IS_ENTITY_A_MISSION_ENTITY(e) ||
+            isProtected(e, me, puppet, secondary, bodyOwns))
+            continue;
+        if (cands[idx].kind == Thing::Vehicle) {
+            if (e == car) continue;
+            std::array<Entity, 16> occs{};
+            int occN = 0;
+            bool unsafe = false;
+            const int maxPass = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(e), 0, 15);
+            for (int seat = -1; seat < maxPass; ++seat) {
+                const Entity occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(e, seat);
+                if (!occ.valid() || !exists(occ)) continue;
+                if (isProtected(occ, me, puppet, secondary, bodyOwns) || ENTITY::IS_ENTITY_A_MISSION_ENTITY(occ) ||
+                    idOf(occ) != 0) {
+                    unsafe = true;
+                    break;
+                }
+                if (occN < static_cast<int>(occs.size())) occs[static_cast<size_t>(occN++)] = occ;
+            }
+            if (unsafe) continue;
+            for (int oi = 0; oi < occN; ++oi) {
+                ENTITY::SET_ENTITY_AS_MISSION_ENTITY(occs[static_cast<size_t>(oi)], TRUE, TRUE);
+                deleteEntity(occs[static_cast<size_t>(oi)]);
+            }
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
+            deleteEntity(e);
+            ++cleaned;
+        } else {
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
+            deleteEntity(e);
+            ++cleaned;
+        }
+    }
+    if (cleaned > 0) {
+        pop_.noteGuestCleaned(cleaned);
+        if (pop_.config().probe) {
+            char line[128];
+            std::snprintf(line, sizeof(line), "LuzLink: traffic (S3.3): guest cleaned %u local ambient entities",
+                          cleaned);
+            logLine(line);
+        }
+    }
+}
+
+void SharedWorld::onPopulation(const PopulationState& st, uint32_t now) {
+    pop_.onRemotePopulation(st, now);
+}
+
 void SharedWorld::reset(bool host, bool reconnect) {
+    host_ = host;
+    swapTransferId_ = 0;
+    carjackYieldId_ = 0;
+    personalLockId_ = 0;
+    restoreDensityCaps();
+    pop_.reset(host);
+    lastLoggedPopMode_ = PopulationMode::Off;
     EntitySync fresh(host);
     std::map<NetId, Binding> kept;
     for (auto& [id, b] : bindings_) {
         const auto* s = sync_.find(id);
-        if (reconnect && s && s->mine && exists(b.ref) && modelOf(b.ref) == s->desc.model) {
-            if (const auto next = fresh.add(s->desc, s->frame)) {
+        if (reconnect && s && s->mine && s->priority != EntityPriority::Ambient && exists(b.ref) &&
+            modelOf(b.ref) == s->desc.model) {
+            if (const auto next = fresh.add(s->desc, s->frame, s->priority)) {
+                b.handedAway = false;
+                b.following = false;
                 kept[next] = b;
                 continue;
             }
         }
-        release(b);
+        release(b, false);
     }
     sync_ = std::move(fresh);
     bindings_ = std::move(kept);
+    rebuildIndex();
+    pendingAdoptions_.clear();
+    tractor_ = trailer_ = 0;
+    towSample_ = 0;
     nextScan_ = 0;
+    nextAmbientScan_ = 0;
+    scanPhase_ = 0;
+    ambPhase_ = 0;
+    if (!reconnect) {
+        spawnFailures_ = 0;
+        lastError_.clear();
+    }
 }
 
 void SharedWorld::receive(Link& link, const Link::Delivery& delivery, uint32_t now) {
@@ -176,105 +1493,534 @@ void SharedWorld::receive(Link& link, const Link::Delivery& delivery, uint32_t n
                 sync_.update(m.frame.id, s->frame, false);
         }
     }
-    sync_.receive(link, delivery, now);
+    sync_.receive(link, delivery, now, cfg_);
 }
 
 Entity SharedWorld::vehicle(NetId id, VehicleState& frame, uint32_t renderTime) const {
     const auto* s = sync_.find(id);
     const auto it = bindings_.find(id);
-    if (!s || !s->visible || s->desc.kind != Thing::Vehicle || it == bindings_.end() || !exists(it->second.ref)) return {};
-    frame = sample(*s, renderTime);
+    if (!s || !s->visible || s->desc.kind != Thing::Vehicle || it == bindings_.end() || !exists(it->second.ref))
+        return {};
+    frame = sampleFrame(*s, renderTime);
     return it->second.ref;
 }
 
 void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t renderTime,
-                       const PedState* peer, Entity puppet, bool suspended) {
-    const Entity me = PLAYER::PLAYER_PED_ID();
-    if (!exists(me)) return;
-    const Vec3 here = position(me);
+                       const PedState* peer, Entity puppet, bool suspended,
+                       const std::function<bool(Entity)>& bodyOwns, bool shareCops, bool autoVehTakeover) {
+    if (!cfg_.enabled) return;
+    const auto& lf = localFrame();
+    const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
+    if (!(lf.valid ? lf.meValid : exists(me))) return;
+    const Vec3 here = lf.valid ? lf.myPos : position(me);
     const Entity car = playerCar();
-    // Bind before sendLocal even on the first frame in the car. A legacy sample here could create a second car.
-    if (car.valid() && !idOf(car)) adopt(car, Thing::Vehicle, now);
-    // Only interaction promotes an engine entity. Do not enumerate ambient traffic.
+    const Entity secondary = lf.valid ? lf.secondaryPed : PLAYER::VI_GET_SECONDARY_PLAYER_PED();
+
+    constexpr int kMaxAdoptionsPerTick = 2;
+    constexpr int kMaxHeavyDescPerTick = 1;
+    int adoptionsThisTick = 0;
+    int heavyDescThisTick = 0;
+    bool scanRanThisTick = false;
+
+    auto tryAdoptBudgeted = [&](Entity target, Thing kind, EntityPriority prio, bool mission) -> NetId {
+        if (!target.valid()) return 0;
+        if (const NetId eid = idOf(target)) {
+            if (sync_.promote(eid, prio, mission)) pop_.notePromoted();
+            return eid;
+        }
+        if (prio != EntityPriority::PlayerVehicle && adoptionsThisTick >= kMaxAdoptionsPerTick) {
+            queueAdoption(target, kind, prio, mission);
+            return 0;
+        }
+        const bool allowHeavy = heavyDescThisTick < kMaxHeavyDescPerTick;
+        const NetId id = adoptCore(target, kind, now, prio, mission, &link, allowHeavy);
+        if (id != 0) {
+            if (prio != EntityPriority::PlayerVehicle) ++adoptionsThisTick;
+            if (allowHeavy && cfg_.appearance && (kind == Thing::Vehicle || kind == Thing::Ped)) ++heavyDescThisTick;
+        }
+        return id;
+    };
+
+    auto adoptVehicleOccupants = [&](Entity veh, EntityPriority prio, bool mission) {
+        if (!exists(veh)) return;
+        const int maxPass = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(veh), 0, 15);
+        for (int seat = -1; seat < maxPass; ++seat) {
+            const Entity occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(veh, seat);
+            if (!occ.valid() || isProtected(occ, me, puppet, secondary, bodyOwns)) continue;
+            if (const NetId oid = idOf(occ)) {
+                if (sync_.promote(oid, prio, mission)) pop_.notePromoted();
+            } else {
+                tryAdoptBudgeted(occ, Thing::Ped, prio, mission);
+            }
+        }
+    };
+
+    // Bind player's current car first (PlayerVehicle always takes priority over pending queues).
+    if (car.valid()) {
+        if (const NetId cid = idOf(car)) {
+            if (sync_.promote(cid, EntityPriority::PlayerVehicle)) pop_.notePromoted();
+            adoptVehicleOccupants(car, EntityPriority::Interacted, false);
+        } else if (tryAdoptBudgeted(car, Thing::Vehicle, EntityPriority::PlayerVehicle, false)) {
+            adoptVehicleOccupants(car, EntityPriority::Interacted, false);
+        }
+    }
+
+    // Drain queued adoptions from prior frames within the max 2/tick cap.
+    while (!pendingAdoptions_.empty() && adoptionsThisTick < kMaxAdoptionsPerTick) {
+        const PendingAdoption q = pendingAdoptions_.front();
+        pendingAdoptions_.pop_front();
+        if (!exists(q.entity) || isProtected(q.entity, me, puppet, secondary, bodyOwns)) continue;
+        if (idOf(q.entity) != 0) continue;
+        if (tryAdoptBudgeted(q.entity, q.kind, q.priority, q.mission) && q.kind == Thing::Vehicle) {
+            adoptVehicleOccupants(q.entity, q.priority, q.mission);
+        }
+    }
+
+    // Sample one local rig only. Never infer a hitch from nearby traffic.
+    const NetId carId = car.valid() ? idOf(car) : 0;
+    if (carId != tractor_ || suspended) tractor_ = trailer_ = 0;
+    if (carId && !suspended && (!tractor_ || now - towSample_ >= 250)) {
+        towSample_ = now;
+        tractor_ = carId;
+        trailer_ = 0;
+        const auto* truck = sync_.find(carId);
+        const int localSeat = lf.valid ? lf.mySeat : (ecs::canUsePedSeat(me) ? PED::GET_SEAT_PED_IS_USING(me) : -2);
+        if (truck && truck->mine && !truck->pinned && localSeat == -1) {
+            alignas(16) Entity child{};
+            if (!lh::invoke<BOOL>(0x613CF8BE307985DCull, car, reinterpret_cast<uint64_t>(&child)))
+                child = VEHICLE::GET_ENTITY_ATTACHED_TO_TOW_TRUCK(car);
+            if (child != car && exists(child) && ENTITY::IS_ENTITY_A_VEHICLE(child) &&
+                !isProtected(child, me, puppet, secondary, bodyOwns) &&
+                !ENTITY::IS_ENTITY_A_MISSION_ENTITY(child) &&
+                !VEHICLE::GET_PED_IN_VEHICLE_SEAT(child, -1).valid()) {
+                const auto tid = tryAdoptBudgeted(child, Thing::Vehicle, EntityPriority::PlayerVehicle, false);
+                const auto* item = sync_.find(tid);
+                if (item && item->mine && !item->pinned) {
+                    sync_.promote(tid, EntityPriority::PlayerVehicle);
+                    trailer_ = tid;
+                }
+            }
+        }
+    }
+
+    // Bounded interaction + mission scanner: staggered Peds (phase 0) vs Vehicles (phase 1) across 100 ms ticks.
     if (!suspended && (!nextScan_ || timeDiff(now, nextScan_) >= 0)) {
         nextScan_ = now + 100;
-        if (!car.valid() && PED::IS_PED_GETTING_INTO_A_VEHICLE(me))
-            adopt(PED::GET_VEHICLE_PED_IS_ENTERING(me, FALSE), Thing::Vehicle, now);
-        auto promote = [&](Entity target) {
-            if (target == me || target == puppet || !exists(target) || idOf(target) ||
-                length(position(target) - here) > EntitySync::kEnter) return;
-            if (ENTITY::IS_ENTITY_A_PED(target)) adopt(target, Thing::Ped, now);
-            else if (ENTITY::IS_ENTITY_A_VEHICLE(target)) adopt(target, Thing::Vehicle, now);
-            else if (ENTITY::IS_ENTITY_AN_OBJECT(target)) adopt(target, objectKind(target), now);
+        if (!car.valid() && ecs::canUsePedIntelligence(me) && PED::IS_PED_GETTING_INTO_A_VEHICLE(me)) {
+            const Entity entering = PED::GET_VEHICLE_PED_IS_ENTERING(me, FALSE);
+            if (entering.valid()) {
+                if (const NetId eid = idOf(entering)) {
+                    if (sync_.promote(eid, EntityPriority::PlayerVehicle)) pop_.notePromoted();
+                    adoptVehicleOccupants(entering, EntityPriority::Interacted, false);
+                } else if (tryAdoptBudgeted(entering, Thing::Vehicle, EntityPriority::PlayerVehicle, false)) {
+                    adoptVehicleOccupants(entering, EntityPriority::Interacted, false);
+                }
+            }
+        }
+
+        auto promote = [&](Entity target, EntityPriority prio, bool mission) {
+            if (!exists(target) || isProtected(target, me, puppet, secondary, bodyOwns)) return;
+            if (const NetId existing = idOf(target)) {
+                if (sync_.promote(existing, prio, mission)) pop_.notePromoted();
+                if (ENTITY::IS_ENTITY_A_VEHICLE(target)) adoptVehicleOccupants(target, prio, mission);
+                return;
+            }
+            if (length(position(target) - here) > EntitySync::kEnter) return;
+            if (ENTITY::IS_ENTITY_A_PED(target))
+                tryAdoptBudgeted(target, Thing::Ped, prio, mission);
+            else if (ENTITY::IS_ENTITY_A_VEHICLE(target)) {
+                if (tryAdoptBudgeted(target, Thing::Vehicle, prio, mission))
+                    adoptVehicleOccupants(target, prio, mission);
+            } else if (ENTITY::IS_ENTITY_AN_OBJECT(target))
+                tryAdoptBudgeted(target, objectKind(target), prio, mission);
         };
-        promote(ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY(me));
-        if (car.valid()) promote(ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY(car));
-        Entity target{};
-        if (PLAYER::IS_PLAYER_FREE_AIMING(PLAYER::PLAYER_ID()) &&
-            PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(PLAYER::PLAYER_ID(), reinterpret_cast<uint64_t>(&target)))
-            promote(target);
+
+        // 1. Entities that damaged me or my car.
+        promote(ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY(me), EntityPriority::Interacted, false);
+        if (car.valid()) promote(ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY(car), EntityPriority::Interacted, false);
+
+        // 2. Entity I am free-aiming at.
+        Entity aimTarget{};
+        const int playerId = (lf.valid && lf.playerId >= 0) ? lf.playerId : PLAYER::PLAYER_ID();
+        if (PLAYER::IS_PLAYER_FREE_AIMING(playerId) &&
+            PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(playerId, reinterpret_cast<uint64_t>(&aimTarget)))
+            promote(aimTarget, EntityPriority::Interacted, false);
+
+        std::array<Entity, 32> nearBuf{};
+        scanRanThisTick = true;
+        if (scanPhase_ == 0) {
+            scanPhase_ = 1;
+            // 3. Nearby peds that I damaged/touched, Host mission peds (S8.3 prep), or active Host cops (S3.4).
+            const int nearPeds = scanNearby(me, false, nearBuf.data(), static_cast<int>(nearBuf.size()));
+            int copPedsThisScan = 0;
+            for (int i = 0; i < nearPeds; ++i) {
+                const Entity p = nearBuf[static_cast<size_t>(i)];
+                if (!exists(p) || isProtected(p, me, puppet, secondary, bodyOwns)) continue;
+                const NetId existing = idOf(p);
+                if (existing) {
+                    const auto* st = sync_.find(existing);
+                    if (!st || !st->mine || st->priority >= EntityPriority::Interacted) continue;
+                }
+                const float dist = length(position(p) - here);
+                const float missionPedRange = (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 60.f;
+                const float maxPedDist = std::max(host_ && shareCops ? 85.f : 60.f, missionPedRange);
+                if (dist > maxPedDist) continue;
+                const bool touchedMe =
+                    dist <= 60.f &&
+                    (ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, me, TRUE, TRUE) != FALSE ||
+                     (car.valid() && (ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, car, TRUE, TRUE) != FALSE ||
+                                      ENTITY::IS_ENTITY_TOUCHING_ENTITY(p, car) != FALSE)));
+                if (touchedMe) {
+                    promote(p, EntityPriority::Interacted, false);
+                } else if (host_ && cfg_.missions && dist <= missionPedRange && ENTITY::IS_ENTITY_A_MISSION_ENTITY(p)) {
+                    promote(p, EntityPriority::Mission, true);
+                } else if (host_ && shareCops && dist <= 85.f && copPedsThisScan < 6 &&
+                           (ecs::isPedACopSafe(p) ||
+                            PED::IS_PED_IN_COMBAT(p, me) != FALSE ||
+                            (exists(puppet) && PED::IS_PED_IN_COMBAT(p, puppet) != FALSE))) {
+                    promote(p, EntityPriority::Interacted, false);
+                    copPedsThisScan++;
+                } else if (wildlifeEnabled_ && dist <= 45.f && isAnimalEntity(p) &&
+                           ((ecs::isDangerousAnimalSafe(p) && dist <= 35.f) ||
+                            PED::IS_PED_IN_COMBAT(p, me) != FALSE ||
+                            (exists(puppet) && PED::IS_PED_IN_COMBAT(p, puppet) != FALSE))) {
+                    promote(p, EntityPriority::Interacted, false);
+                }
+            }
+        } else {
+            scanPhase_ = 0;
+            // 4. Nearby vehicles that I damaged/touched, Host mission vehicles (S8.3 prep), or active Host police cars (S3.4).
+            const int nearVehs = scanNearby(me, true, nearBuf.data(), static_cast<int>(nearBuf.size()));
+            int copVehsThisScan = 0;
+            for (int i = 0; i < nearVehs; ++i) {
+                const Entity v = nearBuf[static_cast<size_t>(i)];
+                if (!exists(v) || v == car || isProtected(v, me, puppet, secondary, bodyOwns)) continue;
+                const NetId existing = idOf(v);
+                if (existing) {
+                    const auto* st = sync_.find(existing);
+                    if (!st || !st->mine || st->priority >= EntityPriority::Interacted) continue;
+                }
+                const float dist = length(position(v) - here);
+                const float missionVehRange = (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 80.f;
+                const float maxVehDist = std::max(host_ && shareCops ? 110.f : 80.f, missionVehRange);
+                if (dist > maxVehDist) continue;
+                const bool touchedMe =
+                    dist <= 80.f &&
+                    (ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(v, me, TRUE, TRUE) != FALSE ||
+                     (car.valid() && (ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(v, car, TRUE, TRUE) != FALSE ||
+                                      ENTITY::IS_ENTITY_TOUCHING_ENTITY(v, car) != FALSE)));
+                if (touchedMe) {
+                    promote(v, EntityPriority::Interacted, false);
+                } else if (host_ && cfg_.missions && dist <= missionVehRange && ENTITY::IS_ENTITY_A_MISSION_ENTITY(v)) {
+                    promote(v, EntityPriority::Mission, true);
+                } else if (host_ && shareCops && dist <= 110.f && copVehsThisScan < 4 &&
+                           ((nativeExists(kIsLawEnforcementVehicle) && ecs::canQueryLawVehicle(v) &&
+                             VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE(v) != FALSE) ||
+                            VEHICLE::IS_VEHICLE_SIREN_ON(v) != FALSE)) {
+                    promote(v, EntityPriority::Interacted, false);
+                    copVehsThisScan++;
+                }
+            }
+        }
     }
+
+    // S3.3 shared ambient traffic & pedestrians (never run ambient scan in the same tick as an interaction scan).
+    const bool connected = link.state() == Link::State::Connected;
+    const Vec3 peerPos = peer ? peer->pos : Vec3{};
+    if (host_) {
+        PopulationState ps;
+        bool releaseAmb = false;
+        if (pop_.tickHost(now, connected, suspended, peer != nullptr, here, peerPos, pacer, sync_, &ps, &releaseAmb)) {
+            Writer w;
+            encode(ps, w);
+            link.send(w.bytes(), priorityOf(Channel::World), kStateKeyPopulation);
+        }
+        if (releaseAmb) releaseAllAmbient(link);
+        if (capsSuppressed_) restoreDensityCaps();
+        if (pop_.mode() == PopulationMode::NearShared && peer && !suspended && !scanRanThisTick &&
+            (!nextAmbientScan_ || timeDiff(now, nextAmbientScan_) >= 0)) {
+            nextAmbientScan_ = now + 250;  // alternates vehicles/peds at 250 ms -> full 2 Hz, max 1 scanNearby/tick
+            const uint8_t phase = ambPhase_;
+            ambPhase_ = static_cast<uint8_t>(phase ^ 1u);
+            tickHostAmbient(link, now, phase, me, here, peerPos, car, puppet, secondary, bodyOwns, adoptionsThisTick,
+                            heavyDescThisTick, kMaxAdoptionsPerTick, kMaxHeavyDescPerTick);
+        }
+    } else {
+        pop_.tickGuest(now, connected, suspended, peer != nullptr, here, peerPos, sync_);
+        applyDensityCaps(now);
+        if (pop_.cleanupAllowed() && !suspended && !scanRanThisTick &&
+            (!nextAmbientScan_ || timeDiff(now, nextAmbientScan_) >= 0)) {
+            nextAmbientScan_ = now + 250;  // alternates vehicles/peds cleanly
+            const uint8_t phase = ambPhase_;
+            ambPhase_ = static_cast<uint8_t>(phase ^ 1u);
+            tickGuestAmbientCleanup(now, phase, me, here, car, puppet, secondary, bodyOwns);
+        }
+    }
+    if (pop_.mode() != lastLoggedPopMode_) {
+        lastLoggedPopMode_ = pop_.mode();
+        char line[160];
+        std::snprintf(line, sizeof(line), "LuzLink: traffic (S3.3): %s -> %s (dist=%.0f m, budget=%u, suppress=%d)",
+                      host_ ? "host" : "guest", populationModeName(pop_.mode(), false),
+                      pop_.stats().distanceM >= 0.f ? pop_.stats().distanceM : -1.f,
+                      unsigned(pop_.currentBudget()), pop_.suppressionActive() ? 1 : 0);
+        logLine(line);
+    }
+
+    // Release bindings whose remote entity was deleted or hidden.
     for (auto it = bindings_.begin(); it != bindings_.end();) {
         auto& b = it->second;
         const auto* s = sync_.find(it->first);
-        if (!s || (!s->mine && !s->visible && b.created)) {
-            release(b);
+        if (!s || (!s->mine && !s->visible && (b.created || b.handedAway))) {
+            release(b, true);
             it = bindings_.erase(it);
-        } else ++it;
+        } else {
+            ++it;
+        }
     }
+
     bool spawned = false;
+    bool appliedDescThisTick = false;
+    // Give local PlayerVehicle first priority for any heavy readDescription / remote apply this tick.
+    if (carId != 0) {
+        const auto* cs = sync_.find(carId);
+        auto cbit = bindings_.find(carId);
+        if (cs && cs->mine && cbit != bindings_.end() && cbit->second.ref.valid() && exists(cbit->second.ref)) {
+            auto& cb = cbit->second;
+            const bool pollVeh = vehLiveAppearance_ && cfg_.appearance;
+            if (pollVeh && (cb.needsFullDesc || !cb.nextDescPoll || timeDiff(now, cb.nextDescPoll) >= 0) &&
+                heavyDescThisTick < kMaxHeavyDescPerTick) {
+                cb.needsFullDesc = false;
+                cb.nextDescPoll = now + 500u;
+                ++heavyDescThisTick;
+                Description fresh = readDescription(cb.ref, Thing::Vehicle, (cs->desc.flags & kDescMission) != 0, true);
+                if (sync_.updateDescription(carId, std::move(fresh)) && onAppearanceUpdate_) onAppearanceUpdate_();
+            }
+        }
+    }
+
+    uint16_t farMissionFound = 0;
     std::vector<NetId> gone;
-    for (auto& [id, s] : sync_.items()) {
+    for (const auto& [id, s] : sync_.items()) {
+        if ((s.desc.flags & kDescMission) != 0 && length(s.frame.pos - here) > 150.f) farMissionFound++;
         auto& b = bindings_[id];
         const Thing kind = s.desc.kind;
         if (b.ref.valid() && (!exists(b.ref) || modelOf(b.ref) != s.desc.model)) {
+            indexUnbind(b.ref);
             if (b.created) entityUntrack(b.ref);
             b = {};
         }
+
         if (s.mine) {
-            if (!b.ref.valid()) { gone.push_back(id); continue; }
+            if (!b.ref.valid()) {
+                gone.push_back(id);
+                continue;
+            }
             if (b.following) {
-                if (b.created) ENTITY::SET_ENTITY_INVINCIBLE(b.ref, FALSE);
+                // Ownership transferred TO us: unlock local simulation cleanly.
+                ENTITY::SET_ENTITY_INVINCIBLE(b.ref, FALSE);
+                if (kind == Thing::Ped) {
+                    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(b.ref, FALSE);
+                    PED::SET_PED_CAN_RAGDOLL(b.ref, TRUE);
+                } else if (kind == Thing::Vehicle) {
+                    // S4.3: preserve engine state and rolling speed across ownership handoff.
+                    if ((s.frame.vehFlags & kVehFlagEngineOn) != 0)
+                        VEHICLE::SET_VEHICLE_ENGINE_ON(b.ref, TRUE, TRUE, TRUE);
+                    if (length(s.frame.vel) > 0.25f) ENTITY::SET_ENTITY_VELOCITY(b.ref, toGame(s.frame.vel));
+                    if (ecs::canSetVehicleHandbrake(b.ref)) VEHICLE::SET_VEHICLE_HANDBRAKE(b.ref, FALSE);
+                }
                 b.following = false;
+                b.handedAway = false;
+                b.deadApplied = false;
+                b.killedConfirmed = false;
+                b.wasAlive = (kind == Thing::Ped) && !PED::IS_PED_DEAD_OR_DYING(b.ref, TRUE);
                 b.sampled = 0;
             }
+            // Periodic appearance/mod diff check capped to max 1 heavy readDescription per tick.
+            const bool pollVeh = kind == Thing::Vehicle && vehLiveAppearance_;
+            const uint32_t pollPeriodMs = (pollVeh && b.ref == car) ? 500u : 1500u;
+            if (cfg_.appearance && (pollVeh || (kind == Thing::Ped && !(s.desc.flags & kDescAnimal))) &&
+                (b.needsFullDesc || !b.nextDescPoll || timeDiff(now, b.nextDescPoll) >= 0) &&
+                heavyDescThisTick < kMaxHeavyDescPerTick) {
+                b.needsFullDesc = false;
+                b.nextDescPoll = now + pollPeriodMs;
+                ++heavyDescThisTick;
+                Description fresh = readDescription(b.ref, kind, (s.desc.flags & kDescMission) != 0, true);
+                if (sync_.updateDescription(id, std::move(fresh))) {
+                    if (kind == Thing::Vehicle && onAppearanceUpdate_) onAppearanceUpdate_();
+                    if (cfg_.probe) {
+                        char line[160];
+                        std::snprintf(line, sizeof(line), "LuzLink: entity %u description updated (Life::Update)",
+                                      unsigned(id));
+                        logLine(line);
+                    }
+                }
+            }
             if (b.sampled && now - b.sampled < 30) continue;
-            EntityFrame f = read(b.ref, kind, now);
+            EntityFrame f = readFrame(b.ref, kind, now);
+            if (id == trailer_ && kind == Thing::Vehicle && !(f.seats & 1)) {
+                const auto* truck = sync_.find(tractor_);
+                if (truck && truck->mine && !truck->frame.tractor) {
+                    f.tractor = tractor_;
+                    f.vehFlags |= kVehFlagTowed;
+                }
+            }
             const uint32_t dt = now - b.sampled;
             if (b.sampled && dt && dt <= 250) {
                 f.vel = (f.pos - b.pos) * (1000.f / dt);
-                if (length(f.vel) > 150.f) f.vel = {};
+                if (length(f.vel) > 300.f) f.vel = {};
+            }
+            if (kind == Thing::Ped && (s.desc.flags & kDescAnimal) && std::fabs(f.vel.z) > 0.4f)
+                f.pedFlags |= kPedFlagAnimalAlerted;
+            if (kind == Thing::Ped) {
+                const bool deadNow = (f.pedFlags & kPedFlagDead) != 0;
+                if (b.wasAlive && deadNow) {
+                    b.wasAlive = false;
+                    if (onOwnedPedDied_) onOwnedPedDied_(id, f.pos, f.vel);
+                } else if (!deadNow) {
+                    b.wasAlive = true;
+                }
             }
             b.pos = f.pos;
             b.sampled = now;
-            sync_.update(id, f, kind == Thing::Vehicle && b.ref != car && !suspended);
+            const int localSeat = lf.valid ? lf.mySeat : (ecs::canUsePedSeat(me) ? PED::GET_SEAT_PED_IS_USING(me) : -2);
+            const bool localDrivesThis = (kind == Thing::Vehicle && b.ref == car && localSeat == -1);
+            const bool yielded = (id == swapTransferId_ || id == carjackYieldId_);
+            const bool blockedByPersonal = (id == personalLockId_);
+            // S4.3 / S4.10: if the driver seat is being yielded in a cooperative swap or approved NPC carjack, or is
+            // already occupied only by the partner's puppet taking over, clear seat-0 in the transfer frame so
+            // EntitySync::receive(Life::Ask) grants ownership cleanly while keeping local/NPC driver protection intact.
+            if (kind == Thing::Vehicle && !suspended && !s.pinned && !blockedByPersonal) {
+                const Entity drv = VEHICLE::GET_PED_IN_VEHICLE_SEAT(b.ref, -1);
+                if (yielded || (drv.valid() && puppet.valid() && drv == puppet)) f.seats &= ~1u;
+            }
+            const bool canTransfer =
+                !suspended && !s.pinned && !blockedByPersonal &&
+                ((kind == Thing::Vehicle && (!localDrivesThis || yielded)) ||
+                 (kind == Thing::Ped && cfg_.pedHandoff && !(f.pedFlags & (kPedFlagDead | kPedFlagInVehicle))));
+            sync_.update(id, f, canTransfer);
             continue;
         }
+
         if (!s.visible || suspended) continue;
-        const auto f = sample(s, renderTime);
-        if (!b.ref.valid() && !spawned && (!b.retry || timeDiff(now, b.retry) >= 0) &&
-            length(f.pos - here) <= EntitySync::kLeave) {
-            spawned = true;  // SDK spawning can yield for a few frames
-            b.ref = spawn(s.desc, f);
-            b.created = b.ref.valid();
-            b.retry = now + 5000;
-            char line[160];
-            std::snprintf(line, sizeof(line), "LuzLink: entity %u model %016llX: %s", unsigned(id),
-                          static_cast<unsigned long long>(s.desc.model), b.created ? "spawned" : "spawn failed or unknown model");
-            logLine(line);
+        const uint32_t maxExtrapMs =
+            (kind == Thing::Vehicle && vehTypeProfiles_)
+                ? static_cast<uint32_t>(vehicleProfile(VehicleDetailController::classifyModel(s.desc.model)).maxExtrapolateS * 1000.f)
+                : 250u;
+        auto f = sampleFrame(s, renderTime, maxExtrapMs);
+        if (kind == Thing::Vehicle && f.tractor && !(f.seats & 1)) {
+            const auto* truck = sync_.find(f.tractor);
+            const Entity anchor = entityOf(f.tractor);
+            if (truck && !truck->mine && truck->desc.kind == Thing::Vehicle &&
+                !truck->frame.tractor && exists(anchor)) {
+                const auto target = sampleFrame(*truck, renderTime, maxExtrapMs);
+                // Preserve articulation from the trailer stream while following tractor playout error.
+                f.pos = anchoredPosition(f, target, position(anchor));
+            }
+        }
+        const bool isMission = (s.desc.flags & kDescMission) != 0;
+        const float spawnLimit = (isMission && missionFarActive_) ? missionFarRangeM_ : EntitySync::kLeave;
+        const float distHere = length(f.pos - here);
+        if (isMission && missionFarActive_ && distHere > 150.f && distHere <= missionFarRangeM_ &&
+            (!nextMissionColPreload_ || timeDiff(now, nextMissionColPreload_) >= 0)) {
+            nextMissionColPreload_ = now + 2000;
+            STREAMING::REQUEST_COLLISION_AT_COORD(toGame(f.pos));
+        }
+        if (!b.ref.valid() && !spawned && (!b.retry || timeDiff(now, b.retry) >= 0) && distHere <= spawnLimit) {
+            bool loading = false;
+            const Entity spawnedEnt = spawnCopy(s.desc, f, now, loading);
+            if (loading) {
+                // Model is prewarming asynchronously via REQUEST_MODEL + HAS_MODEL_LOADED; retry next tick without penalty.
+            } else {
+                spawned = true;  // max 1 spawnCopy execution per tick
+                b.ref = spawnedEnt;
+                b.created = b.ref.valid();
+                if (b.ref.valid()) indexBind(id, b.ref);
+                b.retry = now + 5000;
+                b.appliedDescVersion = 0;
+                b.descRetryCount = 0;
+                if (!b.created) {
+                    ++spawnFailures_;
+                    char err[128];
+                    std::snprintf(err, sizeof(err), "id %u model %016llX", unsigned(id),
+                                  static_cast<unsigned long long>(s.desc.model));
+                    lastError_ = err;
+                }
+                char line[192];
+                std::snprintf(line, sizeof(line), "LuzLink: entity %u kind=%u model %016llX: %s", unsigned(id),
+                              unsigned(kind), static_cast<unsigned long long>(s.desc.model),
+                              b.created ? "spawned" : "spawn failed or unknown model");
+                logLine(line);
+            }
         }
         if (!b.ref.valid()) continue;
-        if (!b.following && b.created) ENTITY::SET_ENTITY_INVINCIBLE(b.ref, TRUE);
-        b.following = true;
-        if (kind == Thing::Vehicle && b.ref == car && PED::GET_SEAT_PED_IS_USING(me) == -1) {
-            if ((!b.asked || now - b.asked >= 1000) && sync_.request(link, id)) b.asked = now;
+
+        // Transition into remote follower mode (also protects ex-local native entities handed away!).
+        if (!b.following) {
+            if (!b.created) b.handedAway = true;
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(b.ref, TRUE, TRUE);
+            ENTITY::SET_ENTITY_INVINCIBLE(b.ref, TRUE);
+            if (kind == Thing::Ped) {
+                ENTITY::SET_ENTITY_CAN_BE_DAMAGED(b.ref, TRUE);
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(b.ref, TRUE);
+                PED::SET_PED_CAN_RAGDOLL(b.ref, FALSE);
+            } else if (kind == Thing::Pickup) {
+                protectRemotePickupCopy(b.ref);
+            }
+            b.following = true;
+            b.nextTaskMs = 0;
+        }
+
+        // Apply initial or updated appearance/mods (max 1 per tick to avoid outfit/mod spikes).
+        if (!appliedDescThisTick && b.appliedDescVersion != s.descVersion && b.descRetryCount < 3 &&
+            (!b.nextDescRetry || timeDiff(now, b.nextDescRetry) >= 0)) {
+            appliedDescThisTick = true;
+            std::string method;
+            const bool ok = applyDescription(b.ref, s.desc, &method);
+            if (ok) {
+                b.appliedDescVersion = s.descVersion;
+                b.descRetryCount = 0;
+            } else {
+                ++b.descRetryCount;
+                b.nextDescRetry = now + 750u * b.descRetryCount;
+            }
+            if (cfg_.probe) {
+                char line[192];
+                std::snprintf(line, sizeof(line), "LuzLink: entity %u apply desc v%u (%s -> %s)", unsigned(id),
+                              s.descVersion, method.c_str(), ok ? "ok" : "retry");
+                logLine(line);
+            }
+        }
+
+        // Local player entered driver seat of remote car -> ask for ownership (when autoTakeover is active).
+        const int localSeat = lf.valid ? lf.mySeat : (ecs::canUsePedSeat(me) ? PED::GET_SEAT_PED_IS_USING(me) : -2);
+        if (kind == Thing::Vehicle && b.ref == car && localSeat == -1) {
+            if (autoVehTakeover && (!b.asked || now - b.asked >= 1000) && sync_.request(link, id)) b.asked = now;
             continue;
         }
-        follow(b.ref, kind, f);
+
+        const bool localRidingOrEntering =
+            kind == Thing::Vehicle &&
+            (b.ref == car || (ecs::canUsePedIntelligence(me) && PED::IS_PED_GETTING_INTO_A_VEHICLE(me) &&
+                              PED::GET_VEHICLE_PED_IS_ENTERING(me, FALSE) == b.ref));
+        followEntity(b.ref, kind, s.desc, f, b, now, localRidingOrEntering);
     }
+
+    farMissionCount_ = farMissionFound;
+
     for (auto id : gone) {
-        if (sync_.remove(link, id)) bindings_.erase(id);
+        if (sync_.remove(link, id)) {
+            auto it = bindings_.find(id);
+            if (it != bindings_.end()) {
+                indexUnbind(it->second.ref);
+                bindings_.erase(it);
+            }
+        }
     }
-    if (peer && !suspended) sync_.publish(link, pacer, peer->pos, now);
+
+    if (peer && !suspended) {
+        sync_.evaluateHandoffs(link, here, peer->pos, now, cfg_);
+        sync_.publish(link, pacer, peer->pos, now, cfg_);
+    }
 }
+
 }  // namespace luzlink::game

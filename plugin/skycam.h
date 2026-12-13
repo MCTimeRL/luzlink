@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 
+#include "luzlink/presentation.h"
 #include "luzlink/state.h"
 
 namespace luzlink {
@@ -17,6 +18,9 @@ public:
     bool active() const { return phase_ != Phase::Off; }
     // At the top and still waiting for land(): the moment to move you, unseen.
     bool waiting() const { return phase_ == Phase::Top && !haveTarget_; }
+    // S11.2: current flight phase and elapsed ms within that phase.
+    SkyPhase skyPhase() const { return static_cast<SkyPhase>(static_cast<uint8_t>(phase_)); }
+    uint32_t phaseElapsedMs(uint32_t now) const { return phase_ == Phase::Off ? 0u : static_cast<uint32_t>(now - t0_); }
 
 private:
     enum class Phase : uint8_t { Off, Up, Top, Pan, Down, Exit };

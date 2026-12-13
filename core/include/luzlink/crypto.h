@@ -16,6 +16,9 @@ constexpr size_t kKeySize = 32, kNonceSize = 12, kTagSize = 16;
 
 // Fills OUT with N bytes from the system's random generator.
 bool random(uint8_t* out, size_t n);
+// Windows' DPAPI: only this Windows user on this PC can open it again. Empty when it fails.
+Bytes protect(const Bytes& plain);
+Bytes unprotect(const Bytes& sealed);
 Hash sha256(const uint8_t* data, size_t n);
 Hash hmacSha256(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t n);
 // RFC 5869, LEN bytes (at most 255 * 32).
@@ -30,6 +33,10 @@ public:
     KeyPair& operator=(const KeyPair&) = delete;
 
     bool generate();
+    // S1.10: the host's key kept across a restart (the invite code names it). The private blob is secret: protect()
+    // it before it touches the disk.
+    Bytes exportPrivate() const;
+    bool importPrivate(const Bytes& blob);
     bool valid() const { return key_ != nullptr; }
     const std::array<uint8_t, kPublicKeySize>& publicKey() const { return public_; }
     // The shared secret with the peer's public key (big-endian X of the shared point). False when the peer's key is

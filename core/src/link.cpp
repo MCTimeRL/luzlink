@@ -3,6 +3,8 @@
 #include "luzlink/compat.h"
 #include "luzlink/diag.h"
 #include "luzlink/events.h"
+#include "luzlink/invite.h"
+#include "luzlink/udp.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,6 +13,7 @@
 namespace luzlink {
 
 std::string addrText(Addr a) {
+    if (isAddr6(a)) return addr6Text(a);
     const uint32_t ip = addrIp(a);
     char b[32];
     std::snprintf(b, sizeof(b), "%u.%u.%u.%u:%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255, addrPort(a));
@@ -89,6 +92,13 @@ void Link::reset() {
 }
 
 void Link::start(Role role, Addr peer, const PeerInfo& me, uint32_t now) {
+    std::vector<Candidate> one;
+    if (role == Role::Guest) one.push_back({peer, kindOfAddr(peer), 0});
+    start(role, one, me, now, nullptr);
+}
+
+void Link::start(Role role, const std::vector<Candidate>& peers, const PeerInfo& me, uint32_t now,
+                 const Fingerprint* expect) {
     out_.clear();
     in_.clear();
     reset();
@@ -99,18 +109,53 @@ void Link::start(Role role, Addr peer, const PeerInfo& me, uint32_t now) {
     peerInfo_ = PeerInfo{};
     refusal_ = Refusal::None;
     state_ = State::Waiting;
-    call_ = role == Role::Guest ? peer : 0;
+    calls_.clear();
+    if (role == Role::Guest)
+        for (const Candidate& c : peers)
+            if (c.addr && calls_.size() < 16) calls_.push_back(c);
+    expecting_ = role == Role::Guest && expect && !isZero(*expect);
+    expect_ = expecting_ ? *expect : Fingerprint{};
+    wrongKey_ = 0;
     peer_ = 0;
-    heard_ = lastSent_ = windowAt_ = now;
-    why_ = role == Role::Host ? "waiting for the other player" : "calling " + addrText(peer);
+    heard_ = lastSent_ = windowAt_ = calledSince_ = now;
+    why_ = role == Role::Host         ? "waiting for the other player"
+           : calls_.size() == 1       ? "calling " + addrText(calls_[0].addr)
+                                      : "calling " + std::to_string(calls_.size()) + " addresses";
     if (role == Role::Guest) newAttempt(now);
+}
+
+const Candidate* Link::candidate(Addr a) const {
+    for (const Candidate& c : calls_)
+        if (c.addr == a) return &c;
+    return nullptr;
+}
+
+PathKind Link::pathOf(Addr a) const {
+    if (role_ == Role::Guest) {
+        const Candidate* c = candidate(a);
+        return c && c->kind != PathKind::Unknown ? c->kind : kindOfAddr(a);
+    }
+    if (relay_ && a == relay_) return PathKind::Relay;
+    const PathKind k = kindOfAddr(a);
+    return k == PathKind::Direct && mapped_ ? PathKind::Upnp : k;
+}
+
+void Link::addCandidate(Addr a, PathKind kind, uint32_t now) {
+    if (role_ != Role::Guest || state_ != State::Waiting || keyed_ || !a || candidate(a) || calls_.size() >= 16) return;
+    calls_.push_back({a, kind, 0});
+    if (!helloPkt_.empty()) {
+        out_.push_back({a, helloPkt_});
+        stats_.packetsOut++;
+        lastHello_ = now;
+    }
 }
 
 // The guest: a fresh key and nonce, and the first call.
 void Link::newAttempt(uint32_t now) {
     reset();
     peer_ = 0;
-    keys_ = std::make_unique<crypto::KeyPair>();
+    refusedHintAt_ = 0;
+    keys_ = std::make_shared<crypto::KeyPair>();
     keys_->generate();
     crypto::random(nonce_.data(), nonce_.size());
     Writer w;
@@ -124,12 +169,15 @@ void Link::newAttempt(uint32_t now) {
 }
 
 void Link::hello(uint32_t now) {
-    out_.push_back({call_, helloPkt_});
     lastHello_ = now;
-    stats_.packetsOut++;
-    if (log_) {
-        log_->onPacket(true, helloPkt_.size());
-        log_->onCtrl(true, CtrlKind::Hello, helloPkt_.size());
+    for (const Candidate& c : calls_) {
+        if (now - calledSince_ < c.delayMs) continue;  // the relay: only when nothing direct answered
+        out_.push_back({c.addr, helloPkt_});
+        stats_.packetsOut++;
+        if (log_) {
+            log_->onPacket(true, helloPkt_.size());
+            log_->onCtrl(true, CtrlKind::Hello, helloPkt_.size());
+        }
     }
 }
 
@@ -194,6 +242,11 @@ void Link::tick(uint32_t now) {
         }
     }
     if (state_ == State::Connected && now - heard_ > kTimeoutMs) lose("the other player went silent (12 s)", now);
+    // S1.10: one of several addresses said no and none answered since (an unsigned answer must not end the others).
+    if (state_ == State::Waiting && role_ == Role::Guest && !keyed_ && refusedHintAt_ && now - refusedHintAt_ > 3000) {
+        state_ = State::Refused;
+        reset();
+    }
     // Numbers for the card.
     uint32_t inFlight = 0, queued = 0;
     for (const auto& p : pieces_)
@@ -274,7 +327,14 @@ void Link::onHello(Addr from, const uint8_t* data, size_t size, uint32_t now) {
         return refuse(from, no, info.session, now);
     }
     const std::vector<uint8_t> packet(data, data + size);
-    if (keyed_ && from == peer_ && packet == helloPkt_) {  // our Welcome was lost: the same one again
+    if (keyed_ && packet == helloPkt_) {  // our Welcome was lost, or the same Hello came another way too (S1.10)
+        if (from != peer_) {
+            if (state_ == State::Connected) return;  // a late copy
+            if (std::find(helloFrom_.begin(), helloFrom_.end(), from) == helloFrom_.end()) {
+                if (helloFrom_.size() >= 16) return;
+                helloFrom_.push_back(from);
+            }
+        }
         if (!welcomePkt_.empty()) {
             out_.push_back({from, welcomePkt_});
             if (log_) {
@@ -296,8 +356,9 @@ void Link::onHello(Addr from, const uint8_t* data, size_t size, uint32_t now) {
     if (state_ == State::Connected) why_ = "the other player came back";
     reset();
     state_ = State::Waiting;
-    keys_ = std::make_unique<crypto::KeyPair>();
-    if (!keys_->generate()) return;
+    // S1.10: the key the invite code names, or (without one) a fresh one.
+    keys_ = identity_ && identity_->valid() ? identity_ : std::make_shared<crypto::KeyPair>();
+    if (!keys_->valid() && !keys_->generate()) return;
     crypto::random(nonce_.data(), nonce_.size());
     helloPkt_ = packet;
     Writer w;
@@ -312,6 +373,8 @@ void Link::onHello(Addr from, const uint8_t* data, size_t size, uint32_t now) {
         return void(stats_.rejected++);
     }
     peer_ = from;
+    helloFrom_.assign(1, from);
+    path_ = pathOf(from);
     peerInfo_ = info;
     keyed_ = true;
     keyedAt_ = heard_ = now;
@@ -326,7 +389,8 @@ void Link::onHello(Addr from, const uint8_t* data, size_t size, uint32_t now) {
 }
 
 void Link::onWelcome(Addr from, const uint8_t* data, size_t size, uint32_t now) {
-    if (from != call_ || keyed_ || !keys_) return;
+    // With a fingerprint the key decides, not the address: a router may answer from another one.
+    if (keyed_ || !keys_ || (!expecting_ && !candidate(from))) return;
     Reader r(data + 1, size - 1);
     PeerInfo info;
     if (!readInfo(r, info)) return void(stats_.rejected++);
@@ -334,12 +398,20 @@ void Link::onWelcome(Addr from, const uint8_t* data, size_t size, uint32_t now) 
     const uint8_t* hostNonce = r.view(16);
     const uint32_t echo = r.u32();
     if (!r.ok() || !r.atEnd() || echo != me_.session || info.protocol != kProtocol) return void(stats_.rejected++);
+    if (expecting_ && fingerprintOf(pub, crypto::kPublicKeySize) != expect_) {  // not the host the code names
+        wrongKey_++;
+        why_ = "another LuzLink answered at " + addrText(from) + ", not the one the invite code names";
+        return void(stats_.rejected++);
+    }
     welcomePkt_.assign(data, data + size);
     if (!deriveKeys(pub, nonce_.data(), hostNonce)) {
         welcomePkt_.clear();
         return void(stats_.rejected++);
     }
     peer_ = from;
+    path_ = pathOf(from);
+    verified_ = expecting_;
+    refusedHintAt_ = 0;
     peerInfo_ = info;
     keyed_ = true;
     keyedAt_ = now;
@@ -352,7 +424,7 @@ void Link::onWelcome(Addr from, const uint8_t* data, size_t size, uint32_t now) 
 }
 
 void Link::onRefuse(Addr from, const uint8_t* data, size_t size) {
-    if (from != call_ || state_ == State::Connected) return;
+    if (!candidate(from) || state_ == State::Connected || keyed_) return;
     Reader r(data + 1, size - 1);
     if (r.u32() != kMagic) return;
     const uint16_t protocol = r.u16();
@@ -388,6 +460,11 @@ void Link::onRefuse(Addr from, const uint8_t* data, size_t size) {
         break;
     case Refusal::Busy: why_ = "the host already has a player: still calling"; break;  // it may end
     default: break;
+    }
+    if (state_ == State::Refused && (expecting_ || calls_.size() > 1)) {  // S1.10: the others may still answer
+        state_ = State::Waiting;
+        if (!refusedHintAt_) refusedHintAt_ = lastHello_ ? lastHello_ : 1;
+        return;
     }
     if (state_ == State::Refused) reset();
 }
@@ -432,7 +509,15 @@ void Link::confirmed(uint32_t now) {
 }
 
 void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now) {
-    if (!keyed_ || from != peer_ || size < kHeader + kAckSize + crypto::kTagSize) return void(stats_.rejected++);
+    if (!keyed_ || size < kHeader + kAckSize + crypto::kTagSize) return void(stats_.rejected++);
+    // S1.10: another address counts only while the connection is being set up and it is one of the ways tried, or
+    // once the known one has gone silent (a router gave a new port). Either way the packet must decrypt.
+    if (from != peer_) {
+        const bool known = role_ == Role::Guest ? expecting_ || candidate(from) != nullptr
+                                                : std::find(helloFrom_.begin(), helloFrom_.end(), from) != helloFrom_.end();
+        const bool moved = state_ == State::Connected ? now - heard_ >= kMigrateAfterMs : known;
+        if (!moved) return void(stats_.rejected++);
+    }
     uint32_t conn;
     uint64_t seq;
     std::memcpy(&conn, data + 1, 4);
@@ -448,6 +533,11 @@ void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now) {
     std::vector<uint8_t> plain(size - kHeader - crypto::kTagSize);
     if (!recvKey_.open(nonce, data, kHeader, data + kHeader, size - kHeader, plain.data()))
         return void(stats_.rejected++);
+    if (from != peer_ && seq > recvTop_) {  // only the newest packet moves us, never an old one caught and re-sent
+        peer_ = from;
+        path_ = pathOf(from);
+        if (state_ == State::Connected) why_ = "now reached at " + addrText(from);
+    }
     // Genuine: only now does it move the window.
     if (seq > recvTop_) {
         const uint64_t k = seq - recvTop_;
@@ -533,7 +623,7 @@ void Link::takePiece(uint32_t id, bool more, const uint8_t* data, size_t n, uint
             return;
         }
         if (last) {
-            if (log_) log_->onEvent(false, eventKind(joining_), joining_.size());
+            if (log_) log_->onEvent(false, eventKind(joining_), joining_.size(), joining_.size() > 2 ? joining_[2] : 0);
             in_.push_back({true, std::move(joining_)});
             joining_.clear();
             stats_.eventsIn++;
@@ -644,7 +734,7 @@ bool Link::post(const std::vector<uint8_t>& message) {
         pieces_.push_back(std::move(p));
     }
     stats_.eventsOut++;
-    if (log_) log_->onEvent(true, eventKind(message), message.size());
+    if (log_) log_->onEvent(true, eventKind(message), message.size(), message.size() > 2 ? message[2] : 0);
     return true;
 }
 

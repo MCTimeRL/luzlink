@@ -1,6 +1,8 @@
 # LuzLink: Konzept
 
-Stand 2026-12-12, LuzLink 0.1.0. Entschieden am 2026-12-12 (mit dir):
+Stand 2026-12-13, LuzLink 0.13.0 (Protokoll 5). Grundentscheidungen vom 2026-12-12 (mit dir), technischer Fahrplan in
+[masterplan.md](masterplan.md), verbindliche Entwicklungsregeln & Protokoll-Registry in [richtlinien.md](richtlinien.md),
+laufendes Qualitäts-Board in [overseer.md](overseer.md):
 
 | Frage | Entscheidung |
 |---|---|
@@ -36,8 +38,11 @@ dev\luzlink\
 Im Spiel: `mods\Luz\LuzLink.asi`, `mods\Luz\LuzLink.luz.json`, Einstellungen in `mods\Luz\settings\LuzLink.ini`,
 Aufnahmen in `mods\Luz\LuzLink\`.
 
-**Ab M2 (Netz):** Ein eigener Netz-Thread im Plugin sendet und empfängt (ENet, UDP). Zwischen ihm und dem Fiber liegen
-zwei Warteschlangen. Der Host ist einer der beiden Spieler. Verbindung über direkte IP mit Portfreigabe oder ein
+**Seit M2 / 0.6.0 (Protokoll 5):** Kein ENet und keine Fremdbibliothek — LuzLink nutzt einen eigenen, nicht-blockierenden
+UDP-Kanal (`core/src/udp.cpp`, `core/src/link.cpp`) mit ECDH P-256, HKDF-SHA256 und AES-256-GCM über Windows CNG
+([kanal.md](kanal.md), [handshake.md](handshake.md)). Regulär sendet und empfängt der Skript-Fiber am Frame-Ende; steht
+das Spiel im Pausemenü oder Ladebildschirm, hält ein reiner Netz-Herzschlag-Thread (`pauseBeat`, ohne Natives, S1.7) die
+Verbindung am Leben. Der Host ist einer der beiden Spieler. Verbindung über direkte IP mit Portfreigabe oder ein
 virtuelles LAN (Tailscale, ZeroTier). Kein fremder Server, nichts zu Rockstar oder Xbox.
 
 ## 3. Synchronisation
@@ -111,6 +116,8 @@ Wie im Entwurf (H1–H11), jeweils wenn eine Phase es braucht, als eigener Commi
 
 ## 7. Arbeitsweise
 
-Wie bei LuzHook ([../../luzhook/docs/workflow.md](../../luzhook/docs/workflow.md)): eine Sache pro Commit, die
-Offline-Tests grün (`tools\test.ps1`), Erst offline, dann im Spiel unter VODKA, kein Release ohne Spieltest. Funde
-nach `docs\research\`, Fragen für den Testabend nach `docs\live-tests.md`.
+Wie bei LuzHook ([../../luzhook/docs/workflow.md](../../luzhook/docs/workflow.md)) und verbindlich geregelt in
+[richtlinien.md](richtlinien.md): vorab reservierte Protokoll-IDs nutzen, isoliert in `build/<saeule>` bauen, die
+Offline-Tests grün (`tools\test.ps1`), erst offline + `fakepeer`, dann im Spiel unter VODKA, kein Release ohne
+Spieltest. Funde nach `docs\research\`, Fragen für den Testabend nach `docs\live-tests.md`, Prüfstatus in
+[overseer.md](overseer.md).

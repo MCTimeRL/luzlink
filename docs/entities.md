@@ -1,71 +1,81 @@
-# S3.1 · Geteilte Entities
+# S3.1 · Geteilte Entities (0.13.0)
 
-Entwurf vom 13.12.2026 für [Säule 3](masterplan.md). Die erste Abnahme ist ein einzelnes
-Auto von fakepeer. Danach folgen Besitzwechsel, Distanz, Wiederbeitritt und Last.
+Vollständiger Stand vom 13.12.2026 für [Säule 3](masterplan.md). Verifizierte GTA-VI-1.0.2.1-ABIs stehen in
+[research/entities.md](research/entities.md).
 
 ## Verantwortung und Identität
 
-- Die Engine kennt lokale 16-Byte-Referenzen. Ausschließlich der Adapter im Skript-Fiber
-  übersetzt sie in Netz-IDs und zurück. Keine Adresse und kein Handle verlässt den Rechner.
-- Jede Verbindung beginnt leer. Host und Gast vergeben fortlaufend IDs aus getrennten Hälften
-  eines 16-Bit-Werts, 0 ist ungültig. Eine ID bleibt auch nach Übergabe dieselbe. Bis zum
-  Verbindungswechsel gibt es keine Wiederverwendung einer gelöschten ID. Pro Ursprung höchstens
-  64 Einträge, einschließlich vorübergehend ausgeblendeter. Bei Erschöpfung bleibt Neues lokal.
-- Der Ursprung legt die ID fest. Der aktuelle Besitzer allein liest Physik und KI aus und darf
-  Zustände, Ausblenden und Löschen senden. Die Gegenstelle hält eine Kopie. Nur explizit
-  übernommene Dinge werden geteilt. Die Hauptfiguren und die Puppe bleiben im Figurenpfad.
-  Keine Populationsübernahme (S3.3), keine Pickup-Belohnung, keine Missionslogik.
-- Auf dem Draht stehen Art (Fahrzeug, Ped, Objekt, Pickup), 64-Bit-Modell, Erscheinung
-  (Farbe/Variante) und Zustand. Ein Pickup ist zuerst eine sichtbare Objektkopie.
-  Das SDK-Modellverzeichnis prüft vor dem Erzeugen Art und Schlüssel. Unbekannte Modelle,
-  Hauptfiguren und ungesicherte Native-Signaturen werden nicht erzwungen.
+- Die Engine kennt lokale 16-Byte-Referenzen. Ausschließlich der Adapter im Skript-Fiber ([shared.cpp](../plugin/shared.cpp))
+  übersetzt sie in 16-Bit-Netz-IDs und zurück. Keine Adresse und kein Handle verlässt den Rechner.
+- Jede Verbindung beginnt leer. Host und Gast vergeben fortlaufend IDs aus getrennten Hälften (`1..0x7FFF` Host,
+  `0x8001..0xFFFF` Gast), `0` ist ungültig. Eine ID bleibt auch nach Besitzübergabe gleich und wird bis zum
+  Verbindungswechsel nicht wiederverwendet.
+- **Kapazität & Prioritäts-Schutz:** Bis zu **128 geteilte Einträge pro Seite** (`EntitySync::kPerSide = 128`, 256 gesamt).
+  Prioritätsstufen (`Prop < Interacted < Mission < PlayerVehicle`): Bei voller Tabelle verdrängt ein wichtigeres
+  Ereignis (z. B. Spieler-Auto oder Missions-Entity) sauber ein niedriger priorisiertes, nicht gepinntes Prop statt
+  abgewiesen zu werden. Gepinnte Missions-Entities werden nie verdrängt.
+- **Übernahme-Auslöser (ohne Umgebungsverkehr S3.3):**
+  - Eigenes Fahrzeug & Fahrzeug beim Einsteigen (`PlayerVehicle`) inkl. aller Insassen (Fahrer & Beifahrer).
+  - Ziel beim freien Zielen, Entitäten die Spieler oder Fahrzeug beschädigt haben.
+  - Begrenzter Nearby-Scan (5 Hz über `getNearbyEntities` / `GET_PED_NEARBY_PEDS` & `GET_PED_NEARBY_VEHICLES`, SEH-geschützt):
+    übernimmt gezielt Peds/Fahrzeuge, die **ich** angeschossen, geschlagen oder gerammt habe (`HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY` /
+    `IS_ENTITY_TOUCHING_ENTITY`).
+  - **Missions-Entities (Host, S8.3-Vorbereitung):** Mit `[entities] missions=1` teilt der Host nahe `IS_ENTITY_A_MISSION_ENTITY`-Peds
+    und -Fahrzeuge automatisch als Host-gebundene (`kDescMission` / `pinned`) Entities. Hauptfiguren (`kLeadA`/`kLeadB`),
+    Puppe, `Body`-Peds und Spieler-Peds sind strikt ausgeschlossen.
+- **64-Bit-Modellprüfung:** Hauptfiguren und `0` sind immer gesperrt. Neben `spawnlist.h` prüft der Adapter unbekannte
+  Missions- oder Weltmodelle direkt mit den 64-Bit-Streaming-Natives (`IS_MODEL_VALID` / `IS_MODEL_IN_CDIMAGE` /
+  `IS_MODEL_A_VEHICLE` / `IS_MODEL_A_PED` / `_IS_MODEL_AN_OBJECT`, direkt mit `uint64_t` aufgerufen).
 
-## Nachrichten und Invarianten
+## Volle Beschreibung & Nachrichten
 
 | Nachricht | Transport | Wirkung |
 |---|---|---|
-| Create | zuverlässig | Vollbild mit Beschreibung und erster Probe. Nur aus fremdem ID-Bereich oder Wiederkehr einer bekannten Kopie |
-| Hide | zuverlässig | Kopie entfernen, Bindung des Besitzers und Identität für Rückkehr behalten |
-| Delete | zuverlässig | endgültig austragen, auch nach Hide |
-| Ask / Deny | zuverlässig | Kopie bittet um Besitz, Besitzer kann ablehnen, etwa bei besetztem Fahrersitz |
-| Give / Confirm | zuverlässig | letzter Stand vom bisherigen Besitzer, Übergang zur nächsten Epoche, Bestätigung vom neuen |
-| Entity | neuester Zustand | ID, Epoche, Senderzeit, Position, Geschwindigkeit, Drehung und artspezifische Daten |
+| `Create` (0) | zuverlässig | Vollbild mit Beschreibung (`Description`: Art, 64-Bit-Modell, Flags, Fahrzeug-Preset/Mod-Items/Schmutz/Tint/Kennzeichentyp bzw. Ped-Outfit-Hash + bis 128 `OutfitKit`-Einträge) und erster Probe. Burst-Pacing (`maxReliablePerTick = 8`). |
+| `Hide` (1) | zuverlässig | Kopie entfernen, Bindung des Besitzers und Identität für Rückkehr behalten. |
+| `Delete` (2) | zuverlässig | Endgültig austragen, auch nach `Hide`. |
+| `Ask` / `Deny` (3/4) | zuverlässig | Kopie bittet um Besitz; Besitzer lehnt ab bei `pinned` (Mission), besetztem Fahrersitz, totem Ped oder Ped im Fahrzeug. |
+| `Give` / `Confirm` (5/6) | zuverlässig | Letzter Stand vom bisherigen Besitzer, nächste Epoche, Bestätigung vom neuen Besitzer. |
+| `Update` (7) | zuverlässig | Aktualisiert `Description` (Fahrzeug-Mods, Lack/Preset, Schmutz, Ped-Outfits, Missions-Flag) am laufenden Objekt **ohne Respawn** (`descVersion` steigt). |
+| `Msg::Entity` (9) | neuester Zustand | ID, Epoche, Senderzeit, Position, Geschwindigkeit, Drehung + bei Fahrzeugen Lenkung, Sitz-Bitmaske & `vehFlags` (Motor, Licht, Sirene, Tot, Handbremse); bei Peds Gangart, `pedFlags` (Tot, Ragdoll, Flucht, Kampf, Hände hoch, Im Fahrzeug) sowie optional `vehicleId` + `seat`. |
 
-Eine Epoche wechselt bei Wiederkehr und Übergabe. Vor dem Create, nach Hide/Delete,
-aus einer alten Epoche oder vom falschen Besitzer eintreffende Zustände sind wirkungslos.
-Die letzte Probe im Give ist verbindlich. Der Geber stellt das Schreiben vor der Übergabe ein
-und wartet auf Confirm. Nur der Anfragende kann Give annehmen. Es gibt keine einseitige
-Rücknahme bei Paketverlust. Der zuverlässige Kanal wiederholt die Übergabe, ein Abbruch
-beendet die Verbindung. Beim Wechsel der Uhr wird der Interpolationspuffer neu aufgebaut.
+- Leere Mod- oder Kit-Listen belegen auf dem Draht **0 Zusatzbytes** (`kDescHasVehicleMods` / `kDescHasPedKits` bleiben aus).
+- Fahrzeug-Mod-Items und Ped-Outfit-Kits werden vor Versand und nach Empfang kanonisch sortiert, dedupliziert, von `0`
+  bereinigt und auf maximal 128 Einträge begrenzt.
 
-## Sichtbarkeit, Zeit und Aufwand
+## Besitzwechsel, Ped-Bewegung & Härtung
 
-- Abstand zur **letzten Position des Empfängers**, in drei Dimensionen. Eintritt bis 140 m,
-  Austritt über 150 m. Das 10-m-Band verhindert ständiges Anlegen und Löschen am Rand.
-  Ohne Partnerposition kein erstes Create. Rückkehr erhält immer ein neues Vollbild.
-- Je ID ein eigener Sendetermin und Schlüssel. Das bestehende S1.8 liefert Intervalle,
-  Staufaktor, Priorität und Budget. Gefahrene Autos verwenden den Fahrzeugkanal, sonst
-  nahe und ferne Dinge. Bei Hide, Delete und Give ausstehende Zustände der ID verwerfen.
-  Unveränderte Dinge brauchen nur eine Auffrischung. Zustände sind selbständig decodierbar.
-- Die Proben verwenden das Playout der Figur, Hermite-Interpolation, kurze Extrapolation
-  und danach Stillstand. Gangart, Lenkung und Belegung gehören zur jeweiligen Probe.
-  Die Puppe nutzt das gemeinsame Auto direkt. Es darf kein zweites Auto dafür entstehen.
-  Geist und Aufnahmen behalten ihren bisherigen Fahrzeugpfad.
-- Kopien beim Erzeugen als Mission-Entity markieren, über LuzHook verfolgen und gegen
-  lokale KI und Schaden schützen. Pro Durchlauf höchstens ein wartender Spawn, bei
-  Fehlschlag verzögert erneut versuchen. Beim Verlassen ausschließlich selbst erzeugte
-  Kopien löschen. Fremde Originale und Fahrzeuge mit lokalem Spieler bleiben erhalten.
-- Nach Verbindungswechsel alle fremden Kopien und alten Puffer verwerfen. Überlebende
-  eigene Entities erneut anmelden und bei bekannter Partnerposition vollständig senden.
-  Der Abzug umfasst die geteilten Dinge im Interessenbereich der laufenden Spielinstanz.
-- S1.9 vergleicht Anzahl und stabilen Hash des aktiven Bestands in ID-Reihenfolge,
-  einschließlich Modell, Besitzer und Epoche. Bewegliche Werte und lokale Handles gehören
-  nicht in den Vergleich. Fehler beim tatsächlichen Erzeugen separat protokollieren.
+- **Fahrzeuge:** Steigt der Partner auf den Fahrersitz (`-1`) einer fremden Kopie, fordert er automatisch Besitz an.
+  Der bisherige Besitzer prüft Fahrersitz und übergibt per `Give` → `Confirm`. Auch ein ursprünglich lokales
+  Engine-Auto wird nach Übergabe korrekt geschützt (Mission-Entity + unverwundbar) und bei späterem `Hide`/`Delete`
+  sauber aufgeräumt (solange der lokale Spieler nicht darin sitzt).
+- **Ped-Distanz-Übergabe (Hysterese):** Mit `[entities] ped_handoff=1` übernimmt der Partner freie, lebende
+  geteilte Peds zu Fuß automatisch, sobald der Besitzer > 35 m entfernt und der Partner < 20 m nah ist (2 s Haltezeit,
+  5 s Cooldown gegen Ping-Pong). Missions-Entities (`kDescMission`) bleiben strikt beim Host.
+- **Ped-Wiedergabe:**
+  - Sitz in geteiltem Fahrzeug (`kPedFlagInVehicle`): exakte Sitzplatzierung per `SET_PED_INTO_VEHICLE` im zugehörigen
+    geteilten Fahrzeug.
+  - Tot/Ragdoll: sauberer Kollaps ohne sofortiges Wiederaufstehen.
+  - Zu Fuß: bewährte Puppen-Bewegung (`TASK_GO_TO_COORD_ANY_MEANS` + sanfte Geschwindigkeits- und Blickkorrektur +
+    Hände-hoch-Task), damit NPCs echt gehen/rennen statt zu rutschen.
+
+## Sichtbarkeit, Diagnose & Einstellungen
+
+- **Interessenbereich:** 140 m Eintritt, 150 m Austritt (10-m-Hysterese).
+- **S1.9-Abgleich (`Census`):** Stabiler 64-Bit-Hash über ID, Epoche, absoluten Besitzer und `descriptionDigest`
+  (inkl. Fahrzeug-Mods und Ped-Kits).
+- **F4 → Diagnose → Geteilte Welt (S3.1):** Live-Übersicht über Anzahl (`aktiv/gesamt`, eigene/Partner, Autos/Peds/Objekte/Pickups/Missionen,
+  Aussehen-Treffer, Übergaben, `Life::Update`, Census-Hash, Bridge-Modus `LuzHook-SDK`/`Direkt-Fallback` und Spawn-Fehler),
+  zudem vollständiger Block in `diag-*.txt` und CSV-Zähler (`entity_in/out`, `ev_entity_in/out`).
+- **Einstellungen (`[entities]` in `LuzLink.ini` & `LuzLink.luz.json`):** `enabled`, `missions`, `ped_handoff`,
+  `appearance`, `probe`.
 
 ## Abnahme
 
-Offline beide Richtungen mit echter Link-Verbindung prüfen. Abdecken müssen wir getrennte
-IDs, Kapazität, alle vier Arten, unvollständige und ungültige Daten, verspätete Zustände,
-Übergabe und Ablehnung, Randflattern, Wiederaufbau, Hash, 50 Dinge sowie Verlust und Duplikate.
-Anschließend zwei fakepeers über UDP. Sichtprüfung im Spiel getrennt in
-[live-tests.md](live-tests.md) führen. Erst nach dieser Prüfung gilt der Punkt als bestätigt.
+- Offline in [tests/entities.inc](../tests/entities.inc) (`coretest.exe`): Codec-Fuzzing für Mods, Kits, `Life::Update`,
+  Ped-Flags/Sitz, Fahrzeug-Flags, 128-Kapazität + Prioritäts-Eviction, Burst-Pacing, Missions-Pinning, Ped-Distanz-Handoff
+  mit Cooldown, Verlust/Duplikate/Vertauschung und Wiederaufbau.
+- Live-UDP mit zwei verschlüsselten `fakepeer`-Instanzen in [tools/test-entities.py](../tools/test-entities.py):
+  `entity`+`takeover`, `entities`, `crowd` (50 Dinge) und `convoy`+`handoff` (getuntes Auto + `Life::Update` + Beifahrer-Ped
+  + gepinntes Missions-Ped + automatische Ped-Übergabe).
+- Spieltests `E01–E12` in [live-tests.md](live-tests.md#s31-gemeinsame-welt).

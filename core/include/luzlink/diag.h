@@ -25,7 +25,7 @@
 namespace luzlink {
 
 enum class CtrlKind : uint8_t { Hello = 0, Welcome, Refuse, Data, Bye, Ping, Pong, Count };
-enum class MsgKind : uint8_t { Ped = 0, Vehicle, Combat, World, Animation, Entity, Vitals, Appearance, Other, Count };
+enum class MsgKind : uint8_t { Ped = 0, Vehicle, Combat, World, Animation, Entity, Vitals, Appearance, Population, FarPresence, VehicleDetail, AimOrMelee, StorySync, Other, Count };
 enum class EvKind : uint8_t {
     Profile = 0,
     World,
@@ -40,6 +40,18 @@ enum class EvKind : uint8_t {
     Entity,
     Vitals,
     Appearance,
+    ProjectileExplosion,
+    Wanted,
+    WorldProp,
+    WorldState,
+    VehicleAction,
+    Comms,
+    Damage,
+    Melee,
+    Downed,
+    Robbery,
+    Economy,
+    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync,
     Other,
     Count
 };
@@ -61,12 +73,24 @@ struct CountBytes {
     uint32_t bytes = 0;
 };
 
+struct TickPhasesUs {
+    uint32_t total = 0;
+    uint32_t pollNet = 0;
+    uint32_t controllers = 0;
+    uint32_t shared = 0;
+    uint32_t worldState = 0;
+    uint32_t sendLocal = 0;
+    uint32_t draw = 0;
+    uint32_t flushNet = 0;
+};
+
 // One completed 1-second diagnostic window.
 struct TrafficSec {
     uint32_t sec = 0;     // 1, 2, 3 ... since reset
     uint32_t timeMs = 0;  // local ms at rollover
     std::array<CountBytes, static_cast<size_t>(CtrlKind::Count)> ctrlIn{}, ctrlOut{};
     std::array<CountBytes, static_cast<size_t>(MsgKind::Count)> msgIn{}, msgOut{};
+    uint32_t radioIn = 0, radioOut = 0;
     std::array<CountBytes, static_cast<size_t>(EvKind::Count)> evIn{}, evOut{};
 
     uint32_t packetsIn = 0, packetsOut = 0;
@@ -81,7 +105,11 @@ struct TrafficSec {
     float errAvgXY = 0, errMaxXY = 0, errMaxZ = 0;
     uint32_t snaps = 0;
     uint32_t tickAvgUs = 0, tickMaxUs = 0;
+    TickPhasesUs tickPeakPhasesUs{};
     SyncLevel sync = SyncLevel::Ok;
+    // S1.10: the connector's packets (STUN, punches, relay sign-in, beacons) and how the partner is reached.
+    uint32_t meetIn = 0, meetOut = 0;
+    PathKind path = PathKind::Unknown;
 
     uint32_t statesInTotal() const;
     uint32_t statesOutTotal() const;
@@ -143,9 +171,12 @@ public:
     // Zero-allocation per-message hooks (called by Link, Ghost, fakepeer).
     void onCtrl(bool out, CtrlKind k, size_t bytes);
     void onState(bool out, uint8_t msgType, size_t bytes);
-    void onEvent(bool out, uint8_t evKind, size_t bytes);
+    void onEvent(bool out, uint8_t evKind, size_t bytes, uint8_t subTag = 0);
     void onPacket(bool out, size_t bytes);
-    void onFrame(Sample sample, float errXY, float errZ, bool snapped, uint32_t tickUs);
+    void onMeet(bool out, size_t bytes);  // S1.10: a packet of the connector's (counted as a packet too)
+    void setPath(PathKind p) { path_ = p; }
+    void onFrame(Sample sample, float errXY, float errZ, bool snapped, uint32_t tickUs,
+                 const TickPhasesUs* phases = nullptr);
     void note(uint32_t now, const std::string& text);
 
     // Rolls over when a full second elapsed; returns true if a new TrafficSec was committed to history().
@@ -162,6 +193,7 @@ public:
 
 private:
     TrafficSec cur_{};
+    PathKind path_ = PathKind::Unknown;
     TrafficSec empty_{};
     uint32_t windowAt_ = 0;
     uint32_t nextSec_ = 1;
@@ -216,6 +248,9 @@ public:
     static constexpr uint32_t kCheckEveryMs = 5000;
     static constexpr float kDriftLocalM = 1.5f;
     static constexpr float kDesyncLocalM = 5.0f;
+    static float localThreshold(float speed) {
+        return kDesyncLocalM + 0.35f * (std::isfinite(speed) && speed > 0 ? speed : 0.f);
+    }
     static constexpr float kDesyncLocalZM = 3.0f;
     static constexpr float kDriftRemoteM = 2.0f;
     static constexpr float kDesyncRemoteM = 6.0f;
@@ -227,7 +262,8 @@ public:
 
     void reset(uint32_t now);
     void recordSelf(uint32_t timeMs, Vec3 pos) { self_.push(timeMs, pos); }
-    void onFrame(uint32_t now, Sample sample, float errXY, float errZ, bool puppetAlive, bool peerPaused, bool flying);
+    void onFrame(uint32_t now, Sample sample, float errXY, float errZ, bool puppetAlive, bool peerPaused, bool flying,
+                 float speed = 0.f);
 
     bool checkDue(uint32_t now) const;
     SyncCheckEvent makeCheck(uint32_t now, const LocalSyncState& local);

@@ -18,6 +18,7 @@ enum class Ev : uint8_t {
     World = 2,      // the host's world changed (weather): WorldState
     Probe = 3,      // the channel test: please echo
     ProbeEcho = 4,  // the echo
+    Comms = 22,     // S10: text chat, shared map waypoint, (reserved) 3D ping (comms.h)
     Notice = 5,     // a short message for the other player's feed
     Role = 6,       // who plays whom, and the swap (roles.h)
     Pause = 7,      // the sender's game stopped running scripts (pause menu, loading) or runs again (S1.7)
@@ -25,7 +26,23 @@ enum class Ev : uint8_t {
     Animation = 10, // S2.4 start, replacement or stop
     SyncCheck = 9,  // periodic state check for desync detection (diag.h, S1.9 + S12.6 base)
     Vitals = 13,    // S2.7 critical vital transitions: initial, died, respawned, armour broken (vitals.h)
-    Appearance = 14,  // S2.6: outfit hash, equipped kits and dirt/wetness/sweat/blood (appearance.h)
+    Appearance = 14,          // S2.6: outfit hash, equipped kits and dirt/wetness/sweat/blood (appearance.h)
+    Damage = 15,              // S5.6/S5.7/S5.9: authoritative hits, NPC death confirmation & friendly fire (damage.h)
+    Downed = 16,              // S5.8: downed/bleedout state, partner revive & co-op respawn (downed.h)
+    VehicleAction = 17,       // S4.2/S4.3 (and S4.5/S4.6 reserved): passenger seat claim/release & driver swap (vehicles.h)
+    ProjectileExplosion = 18, // S3.7 (and S5.4 reserved): authoritative explosions & TTL fires (explosions.h)
+    Melee = 19,               // S5.5: melee strikes, shoves & stealth/melee takedowns (damage.h)
+    Wanted = 20,              // S3.4: realistic proximity-based co-op wanted sync & crime reports (wanted.h)
+    WorldProp = 21,           // S3.5/S3.6: door overrides/snapshots, pickup claim/grant & broken props (worldprops.h)
+    Robbery = 23,             // S6.1/S6.3/S6.4/S6.5: store robberies, hostages, loot splits & hideout escape (robbery.h)
+    Economy = 24,             // S7.1/S7.6/S7.7: cash transfers/grants, guest profile digest, properties/garages & inventory items (economy.h)
+    Presence = 25,            // S9.2/S9.3/S9.5: interior portal transitions, parallel side activities & invites (presence.h)
+    Resync = 26,              // S12.6: targeted desync self-healing (resync.h)
+    SaveTransfer = 27,        // S8.1 isolated story slot
+    MissionState = 28,        // S8.2/S8.8/S8.9/S8.10: host mission start/heartbeat/end, invite, objectives & save checkpoint (mission.h)
+    Dialogue = 29,            // S8.6: mission/story dialogues, subtitles, phone calls & speech replay (dialogue.h)
+    Cutscene = 30,            // S8.5 handoff / S8.7 scenes
+    WorldState = 31,          // S3.9: host-to-guest runtime world state: IPLs, interior entity sets & story digest (worldstate.h)
 };
 
 struct ProfileEvent {

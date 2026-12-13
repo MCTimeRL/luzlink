@@ -93,6 +93,7 @@ struct CombatState {
     uint16_t shots = 0;     // shots fired so far, wrapping: the receiver fires the difference
 };
 constexpr uint8_t kArmed = 1, kAiming = 2, kReloading = 4;
+constexpr uint8_t kSilenced = 8;  // S5.2: the weapon carries a silencer (the partner hears no bang)
 
 // The host's world (0.4.0): the guest takes its time of day and weather, so both see the same sky.
 struct WorldState {

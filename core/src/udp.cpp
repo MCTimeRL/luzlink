@@ -6,8 +6,11 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <map>
 #include <mutex>
 #include <set>
 
@@ -29,7 +32,112 @@ std::set<uintptr_t>& openSockets() {
     return s;
 }
 
+// The IPv6 table (udp.h).
+using Key6 = std::array<uint8_t, 18>;  // ip, port
+struct Entry6 {
+    Key6 key{};
+    uint64_t used = 0;
+};
+std::mutex g_v6Mutex;
+struct Table6 {
+    std::map<Key6, Addr> byKey;
+    std::map<Addr, Entry6> byAddr;
+    uint64_t next = 0, clock = 0;
+};
+Table6& table6() {
+    static Table6 t;
+    return t;
+}
+constexpr size_t kMax6 = 512;
+
+sockaddr_in toV4(Addr to) {
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(addrIp(to));
+    a.sin_port = htons(addrPort(to));
+    return a;
+}
+
+// The adapters others can reach: up, not loopback, not a virtual switch of this PC (Hyper-V, WSL, VirtualBox,
+// VMware: nobody else reaches you through them).
+template <class F>
+void forAdapters(ULONG family, ULONG flags, F&& f) {
+    if (!startup()) return;
+    ULONG size = 16 * 1024;
+    std::vector<unsigned char> buf(size);
+    auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data());
+    flags |= GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG r = GetAdaptersAddresses(family, flags, nullptr, a, &size);
+    if (r == ERROR_BUFFER_OVERFLOW) {
+        buf.resize(size);
+        a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data());
+        r = GetAdaptersAddresses(family, flags, nullptr, a, &size);
+    }
+    if (r != NO_ERROR) return;
+    for (; a; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        const auto has = [](const wchar_t* s, const wchar_t* part) { return s && std::wcsstr(s, part) != nullptr; };
+        if (has(a->FriendlyName, L"vEthernet") || has(a->Description, L"Hyper-V") || has(a->Description, L"VirtualBox") ||
+            has(a->Description, L"VMware") || has(a->Description, L"Virtual Ethernet"))
+            continue;
+        f(*a);
+    }
+}
+
+uint32_t ipOf(const SOCKET_ADDRESS& s) {
+    if (!s.lpSockaddr || s.lpSockaddr->sa_family != AF_INET) return 0;
+    return ntohl(reinterpret_cast<const sockaddr_in*>(s.lpSockaddr)->sin_addr.s_addr);
+}
+
 }  // namespace
+
+Addr internAddr6(const uint8_t ip[16], uint16_t port) {
+    if (!ip || !port) return 0;
+    if (std::all_of(ip, ip + 16, [](uint8_t b) { return b == 0; })) return 0;
+    Key6 key{};
+    std::memcpy(key.data(), ip, 16);
+    key[16] = static_cast<uint8_t>(port >> 8);
+    key[17] = static_cast<uint8_t>(port);
+    std::lock_guard<std::mutex> l(g_v6Mutex);
+    Table6& t = table6();
+    if (const auto it = t.byKey.find(key); it != t.byKey.end()) {
+        t.byAddr[it->second].used = ++t.clock;
+        return it->second;
+    }
+    if (t.byAddr.size() >= kMax6) {
+        const auto old = std::min_element(t.byAddr.begin(), t.byAddr.end(),
+                                          [](const auto& x, const auto& y) { return x.second.used < y.second.used; });
+        t.byKey.erase(old->second.key);
+        t.byAddr.erase(old);
+    }
+    const Addr a = (1ull << 63) | ++t.next;
+    t.byKey[key] = a;
+    t.byAddr[a] = {key, ++t.clock};
+    return a;
+}
+
+bool lookupAddr6(Addr a, uint8_t ip[16], uint16_t& port) {
+    if (!isAddr6(a)) return false;
+    std::lock_guard<std::mutex> l(g_v6Mutex);
+    Table6& t = table6();
+    const auto it = t.byAddr.find(a);
+    if (it == t.byAddr.end()) return false;
+    it->second.used = ++t.clock;
+    std::memcpy(ip, it->second.key.data(), 16);
+    port = static_cast<uint16_t>(it->second.key[16] << 8 | it->second.key[17]);
+    return true;
+}
+
+std::string addr6Text(Addr a) {
+    uint8_t ip[16];
+    uint16_t port = 0;
+    if (!lookupAddr6(a, ip, port)) return "[?]";
+    char b[INET6_ADDRSTRLEN] = {};
+    in6_addr in{};
+    std::memcpy(&in, ip, 16);
+    inet_ntop(AF_INET6, &in, b, sizeof(b));
+    return "[" + std::string(b) + "]:" + std::to_string(port);
+}
 
 void closeAllSockets() {
     std::lock_guard<std::mutex> l(g_openMutex);
@@ -37,22 +145,48 @@ void closeAllSockets() {
     openSockets().clear();
 }
 
-bool Udp::open(uint16_t port) {
+bool Udp::open(uint16_t port, unsigned flags) {
     close();
     if (!startup()) {
         error_ = "Winsock did not start";
         return false;
     }
-    const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKET s = INVALID_SOCKET;
+    bool v6 = false;
+    if (flags & DualStack) {
+        s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+        if (s != INVALID_SOCKET) {
+            DWORD only = 0;
+            if (setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&only), sizeof(only)) == 0) {
+                v6 = true;
+            } else {
+                closesocket(s);
+                s = INVALID_SOCKET;
+            }
+        }
+    }
+    if (s == INVALID_SOCKET) s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (s == INVALID_SOCKET) {
         error_ = "no socket (" + std::to_string(WSAGetLastError()) + ")";
         return false;
     }
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
-    a.sin_port = htons(port);
-    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+    BOOL on = TRUE;
+    if (flags & Shared) setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&on), sizeof(on));
+    if (flags & Broadcast) setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&on), sizeof(on));
+    int bound = 0;
+    if (v6) {
+        sockaddr_in6 a{};
+        a.sin6_family = AF_INET6;
+        a.sin6_port = htons(port);
+        bound = bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a));
+    } else {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        a.sin_port = htons(port);
+        bound = bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a));
+    }
+    if (bound != 0) {
         error_ = "port " + std::to_string(port) + " is taken (" + std::to_string(WSAGetLastError()) + ")";
         closesocket(s);
         return false;
@@ -64,9 +198,12 @@ bool Udp::open(uint16_t port) {
     BOOL off = FALSE;
     DWORD ret = 0;
     WSAIoctl(s, _WSAIOW(IOC_VENDOR, 12), &off, sizeof(off), nullptr, 0, &ret, nullptr, nullptr);
-    int len = sizeof(a);
-    getsockname(s, reinterpret_cast<sockaddr*>(&a), &len);
-    port_ = ntohs(a.sin_port);
+    sockaddr_storage bind_{};
+    int len = sizeof(bind_);
+    getsockname(s, reinterpret_cast<sockaddr*>(&bind_), &len);
+    port_ = ntohs(v6 ? reinterpret_cast<sockaddr_in6*>(&bind_)->sin6_port
+                     : reinterpret_cast<sockaddr_in*>(&bind_)->sin_port);
+    v6_ = v6;
     sock_ = static_cast<uintptr_t>(s);
     {
         std::lock_guard<std::mutex> l(g_openMutex);
@@ -83,23 +220,40 @@ void Udp::close() {
     }
     sock_ = ~uintptr_t{0};
     port_ = 0;
+    v6_ = false;
 }
 
 bool Udp::send(Addr to, const std::vector<uint8_t>& data) {
     if (!isOpen() || !to || data.empty()) return false;
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(addrIp(to));
-    a.sin_port = htons(addrPort(to));
-    return sendto(static_cast<SOCKET>(sock_), reinterpret_cast<const char*>(data.data()), static_cast<int>(data.size()),
-                  0, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == static_cast<int>(data.size());
+    const auto put = [&](const sockaddr* a, int len) {
+        return sendto(static_cast<SOCKET>(sock_), reinterpret_cast<const char*>(data.data()),
+                      static_cast<int>(data.size()), 0, a, len) == static_cast<int>(data.size());
+    };
+    if (v6_) {
+        sockaddr_in6 a{};
+        a.sin6_family = AF_INET6;
+        if (isAddr6(to)) {
+            uint16_t port = 0;
+            if (!lookupAddr6(to, a.sin6_addr.u.Byte, port)) return false;
+            a.sin6_port = htons(port);
+        } else {  // v4-mapped: ::ffff:a.b.c.d
+            const uint32_t ip = addrIp(to);
+            a.sin6_addr.u.Byte[10] = a.sin6_addr.u.Byte[11] = 0xFF;
+            for (int i = 0; i < 4; i++) a.sin6_addr.u.Byte[12 + i] = static_cast<uint8_t>(ip >> (24 - 8 * i));
+            a.sin6_port = htons(addrPort(to));
+        }
+        return put(reinterpret_cast<const sockaddr*>(&a), sizeof(a));
+    }
+    if (isAddr6(to)) return false;
+    const sockaddr_in a = toV4(to);
+    return put(reinterpret_cast<const sockaddr*>(&a), sizeof(a));
 }
 
 bool Udp::receive(Addr& from, std::vector<uint8_t>& out) {
     if (!isOpen()) return false;
     for (;;) {
         char buf[1500];
-        sockaddr_in a{};
+        sockaddr_storage a{};
         int len = sizeof(a);
         const int n = recvfrom(static_cast<SOCKET>(sock_), buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&a), &len);
         if (n < 0) {
@@ -107,7 +261,19 @@ bool Udp::receive(Addr& from, std::vector<uint8_t>& out) {
             if (e == WSAECONNRESET || e == WSAEMSGSIZE) continue;  // a stray ICMP, an oversized packet: skip
             return false;                                         // WSAEWOULDBLOCK: nothing waiting
         }
-        from = makeAddr(ntohl(a.sin_addr.s_addr), ntohs(a.sin_port));
+        if (a.ss_family == AF_INET6) {
+            const auto& six = *reinterpret_cast<const sockaddr_in6*>(&a);
+            const uint8_t* b = six.sin6_addr.u.Byte;
+            const uint16_t port = ntohs(six.sin6_port);
+            if (IN6_IS_ADDR_V4MAPPED(&six.sin6_addr))
+                from = makeAddr(static_cast<uint32_t>(b[12]) << 24 | b[13] << 16 | b[14] << 8 | b[15], port);
+            else
+                from = internAddr6(b, port);
+        } else {
+            const auto& four = *reinterpret_cast<const sockaddr_in*>(&a);
+            from = makeAddr(ntohl(four.sin_addr.s_addr), ntohs(four.sin_port));
+        }
+        if (!from) continue;
         out.assign(buf, buf + n);
         return true;
     }
@@ -131,6 +297,23 @@ Addr resolveTarget(const std::string& target, uint16_t def) {
     uint16_t port = def;
     while (!host.empty() && host.back() == ' ') host.pop_back();
     while (!host.empty() && host.front() == ' ') host.erase(0, 1);
+    // An IPv6 address: "[v6]:port", or one on its own.
+    if (startup()) {
+        std::string six = host;
+        uint16_t p6 = def;
+        if (!six.empty() && six.front() == '[') {
+            const size_t end = six.find(']');
+            if (end == std::string::npos) return 0;
+            if (end + 1 < six.size()) {
+                const int p = six[end + 1] == ':' ? std::atoi(six.c_str() + end + 2) : 0;
+                if (p <= 0 || p > 65535) return 0;
+                p6 = static_cast<uint16_t>(p);
+            }
+            six = six.substr(1, end - 1);
+        }
+        in6_addr in{};
+        if (inet_pton(AF_INET6, six.c_str(), &in) == 1) return internAddr6(in.u.Byte, p6);
+    }
     // The port after a space, comma, slash or semicolon too; and "a.b.c.d.port" (five numbers: the fifth is the port).
     for (char& c : host)
         if (c == ' ' || c == ',' || c == '/' || c == ';') c = ':';
@@ -155,36 +338,76 @@ Addr resolveTarget(const std::string& target, uint16_t def) {
 
 std::vector<LocalAddress> localAddresses() {
     std::vector<LocalAddress> out;
-    ULONG size = 16 * 1024;
-    std::vector<unsigned char> buf(size);
-    auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data());
-    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
-                             nullptr, a, &size) == ERROR_BUFFER_OVERFLOW) {
-        buf.resize(size);
-        a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data());
-        if (GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
-                                 nullptr, a, &size) != NO_ERROR)
-            return out;
-    }
-    for (; a; a = a->Next) {
-        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
-        // Virtual switches of this PC (Hyper-V, WSL, VirtualBox, VMware): nobody else reaches you through them.
-        const auto has = [](const wchar_t* s, const wchar_t* part) { return s && std::wcsstr(s, part) != nullptr; };
-        if (has(a->FriendlyName, L"vEthernet") || has(a->Description, L"Hyper-V") || has(a->Description, L"VirtualBox") ||
-            has(a->Description, L"VMware") || has(a->Description, L"Virtual Ethernet"))
-            continue;
-        for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
-            const auto* sa = reinterpret_cast<const sockaddr_in*>(u->Address.lpSockaddr);
-            const uint32_t ip = ntohl(sa->sin_addr.s_addr);
-            if ((ip >> 16) == 0xA9FE) continue;  // 169.254: no network behind it
+    forAdapters(AF_INET, 0, [&](const IP_ADAPTER_ADDRESSES& a) {
+        for (auto* u = a.FirstUnicastAddress; u; u = u->Next) {
+            const uint32_t ip = ipOf(u->Address);
+            if (!ip || (ip >> 16) == 0xA9FE) continue;  // 169.254: no network behind it
             char b[16];
             std::snprintf(b, sizeof(b), "%u.%u.%u.%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
             const bool tailscale = (ip >> 22) == (0x64400000u >> 22);  // 100.64.0.0/10
             const bool lan = (ip >> 24) == 10 || (ip >> 20) == (0xAC100000u >> 20) || (ip >> 16) == 0xC0A8;
             out.push_back({b, tailscale ? "Tailscale" : lan ? "LAN" : "VPN/other"});
         }
-    }
+    });
     return out;
+}
+
+std::vector<std::array<uint8_t, 16>> globalIpv6() {
+    std::vector<std::array<uint8_t, 16>> out;
+    forAdapters(AF_INET6, 0, [&](const IP_ADAPTER_ADDRESSES& a) {
+        for (auto* u = a.FirstUnicastAddress; u; u = u->Next) {
+            if (!u->Address.lpSockaddr || u->Address.lpSockaddr->sa_family != AF_INET6) continue;
+            if (u->DadState != IpDadStatePreferred || u->SuffixOrigin == IpSuffixOriginRandom) continue;
+            const uint8_t* b = reinterpret_cast<const sockaddr_in6*>(u->Address.lpSockaddr)->sin6_addr.u.Byte;
+            if ((b[0] & 0xE0) != 0x20) continue;                          // global unicast 2000::/3 only
+            if (b[0] == 0x20 && b[1] == 0x02) continue;                   // 6to4
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0) continue;  // Teredo
+            std::array<uint8_t, 16> ip{};
+            std::memcpy(ip.data(), b, 16);
+            out.push_back(ip);
+        }
+    });
+    return out;
+}
+
+std::vector<uint32_t> broadcastAddresses() {
+    std::vector<uint32_t> out{0xFFFFFFFFu};
+    forAdapters(AF_INET, 0, [&](const IP_ADAPTER_ADDRESSES& a) {
+        for (auto* u = a.FirstUnicastAddress; u; u = u->Next) {
+            const uint32_t ip = ipOf(u->Address);
+            const unsigned bits = u->OnLinkPrefixLength;
+            if (!ip || (ip >> 16) == 0xA9FE || bits < 8 || bits > 30) continue;  // a /32 VPN has no broadcast
+            const uint32_t all = ip | (0xFFFFFFFFu >> bits);
+            if (std::find(out.begin(), out.end(), all) == out.end()) out.push_back(all);
+        }
+    });
+    return out;
+}
+
+std::vector<uint32_t> defaultGateways() {
+    std::vector<uint32_t> out;
+    forAdapters(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS, [&](const IP_ADAPTER_ADDRESSES& a) {
+        for (auto* g = a.FirstGatewayAddress; g; g = g->Next) {
+            const uint32_t ip = ipOf(g->Address);
+            if (ip && std::find(out.begin(), out.end(), ip) == out.end()) out.push_back(ip);
+        }
+    });
+    return out;
+}
+
+uint32_t sourceIpFor(Addr to) {
+    if (!startup() || !to || isAddr6(to)) return 0;
+    const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s == INVALID_SOCKET) return 0;
+    uint32_t ip = 0;
+    const sockaddr_in a = toV4(to);
+    if (connect(s, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0) {  // no packet: only the route
+        sockaddr_in mine{};
+        int len = sizeof(mine);
+        if (getsockname(s, reinterpret_cast<sockaddr*>(&mine), &len) == 0) ip = ntohl(mine.sin_addr.s_addr);
+    }
+    closesocket(s);
+    return ip;
 }
 
 }  // namespace luzlink

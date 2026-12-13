@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "game.h"
+#include "safe_ecs.h"
 
 namespace luzlink::game {
 
@@ -37,7 +38,6 @@ constexpr uint64_t kSetPedWetnessAmount = 0x8F175D3406300A44ull;
 constexpr uint64_t kSetOutfitWetnessLevel = 0xF035151831499B64ull;
 constexpr uint64_t kSetPedHairWetness = 0x10128FD6A87EE4A5ull;
 constexpr uint64_t kSetPedWetnessHeight = 0x2DA8E55FBB349BB8ull;
-constexpr uint64_t kSetPedWetnessEnabledThisFrame = 0xF84ACFE64AB7A1B6ull;
 constexpr uint64_t kClearPedWetness = 0x255BC181638DF889ull;
 
 constexpr uint64_t kGetPedSweat = 0x3EBFABE9D5A7677Eull;
@@ -71,16 +71,7 @@ BridgeFns& bridge() {
 }
 
 // Direct SEH-protected fallback when hot-reloading LuzLink.asi before LuzHook.dll has been restarted.
-bool memReadable(uint64_t p, size_t n) {
-    MEMORY_BASIC_INFORMATION mi;
-    if (p < 0x10000 || n == 0 || p + n < p) return false;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000) {
-        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-            return false;
-    }
-    return true;
-}
+bool memReadable(uint64_t p, size_t n) { return ecs::readableRange(p, n); }
 
 bool memRead(uint64_t p, void* out, size_t n) {
     if (!memReadable(p, n)) return false;
@@ -93,7 +84,7 @@ bool memRead(uint64_t p, void* out, size_t n) {
 }
 
 int fallbackGetPedOutfitKits(Ped ped, LhOutfitKit* out, int cap) {
-    if (!ped.valid() || !nativeExists(kGetEquippedItemKitDataForPed)) return -1;
+    if (!ecs::canUsePedKitData(ped) || !nativeExists(kGetEquippedItemKitDataForPed)) return -1;
     const uint64_t arr = MISC::_GET_EQUIPPED_ITEM_KIT_DATA_FOR_PED(ped);
     if (!arr) return 0;
     uint8_t hdr[0x28] = {};
@@ -117,7 +108,7 @@ int fallbackGetPedOutfitKits(Ped ped, LhOutfitKit* out, int cap) {
 }
 
 BOOL fallbackApplyPedOutfitKits(Ped ped, uint32_t baseOutfitHash, const LhOutfitKit* kits, int count, int flags) {
-    if (!ped.valid() || count < 0 || (count > 0 && !kits)) return FALSE;
+    if (!ecs::canApplyOutfitCollection(ped) || count < 0 || (count > 0 && !kits)) return FALSE;
     if (baseOutfitHash == 0 && count == 0) return FALSE;
     if (!nativeExists(kRequestOutfitCollection) || !nativeExists(kInsertOutfitCollectionItem) ||
         !nativeExists(kForceApplyOutfitFromCollection) || !nativeExists(kReleaseOutfitCollection))
@@ -142,6 +133,7 @@ BOOL fallbackApplyPedOutfitKits(Ped ped, uint32_t baseOutfitHash, const LhOutfit
 
 int readKits(Ped ped, std::vector<OutfitKit>& out) {
     out.clear();
+    if (!ecs::canUsePedKitData(ped)) return -1;
     std::array<LhOutfitKit, kMaxOutfitKits> buf{};
     auto& b = bridge();
     const int n = b.getKits ? b.getKits(ped, buf.data(), static_cast<int>(buf.size()))
@@ -156,6 +148,7 @@ int readKits(Ped ped, std::vector<OutfitKit>& out) {
 }
 
 BOOL applyKits(Ped ped, uint32_t baseOutfitHash, const std::vector<OutfitKit>& kits, int flags) {
+    if (!ecs::canApplyOutfitCollection(ped)) return FALSE;
     std::vector<LhOutfitKit> raw;
     raw.reserve(kits.size());
     for (const OutfitKit& k : kits) {
@@ -173,6 +166,40 @@ int iniInt(const std::wstring& ini, const wchar_t* sec, const wchar_t* key, int 
 }
 
 }  // namespace
+
+int readPedOutfitKitsBridge(Entity ped, std::vector<OutfitKit>& outKits, uint32_t* outOutfitHash,
+                            uint32_t* outAppearanceHash) {
+    if (outOutfitHash) *outOutfitHash = 0;
+    if (outAppearanceHash) *outAppearanceHash = 0;
+    if (!ped.valid() || !ENTITY::DOES_ENTITY_EXIST(ped)) return -1;
+    if (outOutfitHash && nativeExists(kGetEquippedOutfitForPed))
+        *outOutfitHash = static_cast<uint32_t>(PED::_GET_EQUIPPED_OUTFIT_FOR_PED(ped));
+    if (outAppearanceHash && nativeExists(kGetEntityAppearanceHash))
+        *outAppearanceHash = static_cast<uint32_t>(ENTITY::_GET_ENTITY_APPEARANCE_HASH(ped));
+    return readKits(ped, outKits);
+}
+
+bool applyPedOutfitKitsBridge(Entity ped, uint32_t baseOutfitHash, const std::vector<OutfitKit>& kits,
+                              std::string* methodOut) {
+    if (!ped.valid() || !ENTITY::DOES_ENTITY_EXIST(ped)) return false;
+    if (baseOutfitHash == 0 && kits.empty()) return false;
+    if (!kits.empty()) {
+        if (applyKits(ped, baseOutfitHash, kits, 0)) {
+            if (methodOut) *methodOut = baseOutfitHash ? "collection+base" : "collection";
+            return true;
+        }
+        if (baseOutfitHash != 0 && applyKits(ped, 0, kits, 0)) {
+            if (methodOut) *methodOut = "collection-only";
+            return true;
+        }
+    }
+    if (baseOutfitHash != 0 && nativeExists(kSetPresetOutfitForPed)) {
+        PED::_SET_PRESET_OUTFIT_FOR_PED(ped, static_cast<int>(baseOutfitHash));
+        if (methodOut) *methodOut = "preset";
+        return true;
+    }
+    return false;
+}
 
 void AppearanceSync::load(const std::wstring& iniPath) {
     cfg_.enabled = iniInt(iniPath, L"appearance", L"enabled", 1) != 0;
@@ -327,12 +354,12 @@ bool AppearanceSync::applyOutfitToPed(Entity ped, const AppearanceState& target,
 }
 
 void AppearanceSync::applySurfaceToPed(Entity ped, const SurfaceState& s, const AppearancePlan& plan) {
-    if (plan.keepWetThisFrame && nativeExists(kSetPedWetnessEnabledThisFrame)) {
-        PED::SET_PED_WETNESS_ENABLED_THIS_FRAME(ped);
-    }
+    // Note: SET_PED_WETNESS_ENABLED_THIS_FRAME (0xF84ACFE64AB7A1B6) is a verified no-op stub in 1.0.2.1 (0x4BDAB50).
+    (void)plan.keepWetThisFrame;
+    const bool hasWetComp = ecs::canUsePedWetness(ped);
     if (plan.applyDirt) {
         if (s.dirt <= 0.005f) {
-            if (nativeExists(kClearPedEnvDirt)) PED::CLEAR_PED_ENV_DIRT(ped);
+            if (hasWetComp && nativeExists(kClearPedEnvDirt)) PED::CLEAR_PED_ENV_DIRT(ped);
             if (nativeExists(kSetOutfitDirtLevel)) PED::_SET_OUTFIT_DIRT_LEVEL(ped, 0.f);
         } else if (nativeExists(kSetOutfitDirtLevel)) {
             PED::_SET_OUTFIT_DIRT_LEVEL(ped, std::clamp(s.dirt, 0.f, 1.f));
@@ -341,17 +368,16 @@ void AppearanceSync::applySurfaceToPed(Entity ped, const SurfaceState& s, const 
     if (plan.applyWetness) {
         const float level = std::clamp(std::max(s.wetness, s.wetnessAmount), 0.f, 1.f);
         if (level <= 0.005f) {
-            if (nativeExists(kClearPedWetness)) PED::CLEAR_PED_WETNESS(ped);
+            if (hasWetComp && nativeExists(kClearPedWetness)) PED::CLEAR_PED_WETNESS(ped);
             if (nativeExists(kSetOutfitWetnessLevel)) PED::_SET_OUTFIT_WETNESS_LEVEL(ped, 0.f);
             if (nativeExists(kSetPedHairWetness)) PED::_SET_PED_HAIR_WETNESS(ped, 0.f);
         } else {
-            if (nativeExists(kSetPedWetnessEnabledThisFrame)) PED::SET_PED_WETNESS_ENABLED_THIS_FRAME(ped);
             const float amt = std::clamp(s.wetnessAmount > 0.005f ? s.wetnessAmount : level, 0.f, 1.f);
             const float hgt = std::clamp(s.wetness > 0.005f ? s.wetness : level, 0.f, 1.f);
             if (nativeExists(kSetPedWetnessAmount)) PED::_SET_PED_WETNESS_AMOUNT(ped, amt);
             if (nativeExists(kSetOutfitWetnessLevel)) PED::_SET_OUTFIT_WETNESS_LEVEL(ped, level);
             if (nativeExists(kSetPedHairWetness)) PED::_SET_PED_HAIR_WETNESS(ped, level);
-            if (nativeExists(kSetPedWetnessHeight)) PED::SET_PED_WETNESS_HEIGHT(ped, hgt);
+            if (hasWetComp && nativeExists(kSetPedWetnessHeight)) PED::SET_PED_WETNESS_HEIGHT(ped, hgt);
         }
     }
     if (plan.applySweat) {

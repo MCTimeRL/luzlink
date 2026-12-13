@@ -68,6 +68,27 @@ std::vector<Check> compare(const PeerInfo& me, const PeerInfo& peer, const std::
     return out;
 }
 
+void appendStoryCheck(std::vector<Check>& checks, bool known, bool match, uint64_t myDigest, uint64_t peerDigest,
+                      bool guest) {
+    auto hex8 = [](uint64_t v) -> std::string {
+        if (!v) return "-";
+        char b[24];
+        std::snprintf(b, sizeof(b), "%08X", static_cast<unsigned>(v & 0xFFFFFFFFu));
+        return b;
+    };
+    Check st{Check::Kind::Story, Fit::Unknown, hex8(myDigest), hex8(peerDigest), {}};
+    if (known) {
+        if (match) {
+            st.fit = Fit::Same;
+        } else {
+            st.fit = Fit::Warn;
+            st.diff.push_back(guest ? "Offer or activate host story save in F4 -> Session (S8.1)"
+                                    : "Offer your story save to guest in F4 -> Session (S8.1)");
+        }
+    }
+    checks.push_back(std::move(st));
+}
+
 Fit worst(const std::vector<Check>& checks) {
     Fit w = Fit::Same;
     for (const auto& c : checks)

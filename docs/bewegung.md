@@ -40,13 +40,44 @@ ausschließlich lokal gewählte Befehle. Der Partner liefert Bewegung, Ort und B
 | Sprung, Kante | Beim Eintritt ausrichten und einmal springen bzw. klettern. Ein Wechsel zwischen Vault und Climb startet keinen zweiten Auftrag. | Kein Nachspringen nach einem Fall, Weiterlaufen nach der Landung. |
 | Wasser | Ziel eine halbe Sekunde voraus, alle 400 ms erneuern. Die Korrektur nutzt auch Z. | Untertauchen, Auftauchen und Ufer ohne bleibenden Höhenfehler. |
 | Leiter und Schirm | Eigene Puppe erhält beim Eintritt einen Leiter-, Freifall- oder Schirmauftrag. | Richtung und Animation am realen Objekt prüfen. |
-| Ducken und Deckung | Kurzer Duckauftrag bei eigener Puppe, solange kein Zielauftrag läuft. | Haltung endet wieder. Schleichen und dauerhaftes Anlehnen bleiben zu klären. |
-| Ragdoll | Lokale Physik erlauben, keine laufenden Schübe. Beim Aufstehen größeren Versatz korrigieren. | Keine erzwungene Pose und kein Gleiten am Boden. |
+| Ducken und Deckung | Standardmäßig kurzer Duckauftrag. B04 aktiviert versuchsweise Schleichgang und Anlehnen. | Haltung, Fußkontakt, Ausstieg und Übergang zum Lauf prüfen. |
+| Ragdoll | Lokale Physik ohne laufende Schübe. B05 kann einmal pro Sturz eine Pose anfordern. | Annahme der Anfrage, sichtbaren Sturz und Aufstehen einzeln prüfen. |
 
-Der Bahnabgleich addiert höchstens 4 m/s zur gemeldeten Geschwindigkeit. Bei mehr als 4 m Fehler
-wird die Puppe platziert. Nach Sonderbewegungen wird über 1 m Höhenfehler ausgeglichen.
+## P2 · Bahnabgleich (OV-02)
+
+Maßgeblich sind der räumliche Abstand zum Abspielziel und das horizontale Zieltempo v in m/s.
+Als lineare Skalierung wählen wir R = 6 + 0,75 × min(v, 8) Meter. Bei 4 m/s sind das 9 m,
+ab 8 m/s sind es 12 m. Der separate SyncMonitor warnt nach anhaltendem XY-Fehler ab
+5 + 0,35 × v Metern. Eine Warnung versetzt die Puppe nicht.
+
+| Abstand d | Eingriff pro Tick |
+|---|---|
+| d < 2,5 m | VelocityBlend ohne Positionsschreibzugriff. Die Ruhetoleranz im Stand bleibt erhalten. |
+| 2,5 m ≤ d ≤ R | SmoothLerp baut vom Überschuss über 2,5 m den Anteil 1 − exp(−3 × dt) ab. dt ist auf 0,1 s begrenzt. Danach folgt der Geschwindigkeitsimpuls. |
+| d > R | HardSnap setzt Ziel und Zielgeschwindigkeit. Nur dieser Eingriff zählt als Sprung in der Korrekturstatistik. |
+
+Der Impuls beträgt 2,5 × Restfehler pro Sekunde, begrenzt auf min(8, 3 + Restabstand) m/s.
+Lokale Sturzphysik, Szenarien und Fahrzeugsteuerung behalten ihre eigenen Regeln.
 P1 bleibt der direkte Vergleich per Platzierung. Geliehene Story-Figuren erhalten keine neuen
 Leiter-, Wasser-, Duck- oder Fallschirmaufträge. Türen, Sitzen und Hinlegen gehören zu S2.4.
+
+## S1.7 · Pause
+
+Beim Wechsel in die Netzpause setzt die Puppe ihre Geschwindigkeit auf null und friert ein.
+Das gilt auch für ihr eigenes Fahrzeug, sofern der lokale Spieler nicht darin sitzt.
+Gemeinsame Fahrzeuge und bereits bestehende Sperren bleiben unangetastet. Beim Fortsetzen
+oder Abbau löst die Puppe nur selbst gesetzte Sperren. Die Pause unterbricht das Abspielen.
+Beim Fortsetzen starten Bewegungs- und Fahrzeugpuffer ohne alte Hochrechnung.
+
+## B04 und B05 · Versuche
+
+Unter `[ghost]` sind `crouch`, `cover` und `ragdoll` zunächst 0. Für die Abnahme einzeln
+auf 1 stellen, `cover` auf beiden Seiten. Nur die selbst erzeugte Puppe erhält die Aufträge.
+Deckung bleibt nach einem beobachteten Eintritt oder Zielen aus Deckung bei Stillstand,
+Gehen oder Ducken unter 1 m Abstand und unter 1,25 m/s aktiv. Ein Verlassen am selben Ort
+kann so unerkannt bleiben. Die Haltung beim Zielen, an Ecken und beim Loslaufen separat prüfen.
+Die Ragdoll-Anfrage wartet auf einen freien lokalen Bewegungszustand und wird pro durchgehender
+Sturzmeldung höchstens einmal gestellt. Details in [den Native-Befunden](research/bewegung.md).
 
 ## Prüfen
 
@@ -68,3 +99,17 @@ brauchen die Spieltests B01–B07. Erst danach den jeweiligen Stand im Masterpla
   verwirft die doppelte Zeit und hält die Reihenfolge über den 32-Bit-Zeitüberlauf.
 - Diese Prüfungen messen Übertragung und Abspielentscheidungen. Die sichtbaren Posen im Spiel
   sind weiterhin offen.
+
+### Nachprüfung S1.7 und OV-02 am 13.12.2026
+
+- Release x64 unter `build/ov02` mit `tools/test.ps1 -BuildDir build/ov02`. 4.532 Prüfungen,
+  0 Fehler. Plugin und Manifest bestanden. Warnungen C4244 und C4324 im gemeinsamen Build.
+- `tests/reconcile.inc` prüft Sperrbesitz, Grenzwerte, Richtungswechsel bei 17, 18,5, 21 und
+  60 Hz, Monitor, Deckung und Request-Daten.
+- `python -I tools/test-pause.py build/ov02` mit zwei lokalen Prozessen auf freiem UDP-Port.
+  Pause und Fortsetzung in den Sekundenintervallen 5 und 15. Dazwischen keine Ped-Pakete
+  in den vollständigen Messintervallen, danach 21. Die Messung belegt den Netzwerkablauf.
+- `python -I tools/test-gestures.py build/ov02` bestätigt den S2.4-Übergang mit je zwei
+  zuverlässigen Ereignissen und sieben Aktualisierungen auf beiden Seiten. Der frühere
+  separate S2.4-Build unter `build/s24` bestand 1.665 Prüfungen sowie Plugin und Manifest.
+- [T78a, B04a, B05a und B07a](live-tests.md) bleiben bis zum Spieltest offen.

@@ -6,20 +6,25 @@
 #include <thread>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
+#include <random>
 #include <string>
 #include <vector>
 
 #include "luzlink/appearance.h"
 #include "luzlink/crypto.h"
 #include "luzlink/compat.h"
+#include "luzlink/connect.h"
 #include "luzlink/diag.h"
 #include "luzlink/animation.h"
 #include "luzlink/events.h"
 #include "luzlink/entities.h"
 #include "luzlink/motion.h"
+#include "luzlink/reconcile.h"
 #include "luzlink/body.h"
 #include "luzlink/roles.h"
 #include "luzlink/pacer.h"
+#include "luzlink/population.h"
 #include "luzlink/look.h"
 #include "luzlink/interp.h"
 #include "luzlink/link.h"
@@ -29,6 +34,7 @@
 #include "luzlink/state.h"
 #include "luzlink/vitals.h"
 #include "luzlink/wire.h"
+#include "luzlink/worldstate.h"
 
 using namespace luzlink;
 
@@ -2417,8 +2423,214 @@ static void testAppearance() {
     }
 }
 
+#include "population.inc"
+#include "wanted.inc"
+#include "worldprops.inc"
+#include "explosions.inc"
+#include "wildlife.inc"
+#include "worldstate.inc"
+#include "streaming.inc"
+#include "vehicles.inc"
+#include "vehdetail.inc"
+#include "vehowner.inc"
+#include "comms.inc"
+#include "gunplay.inc"
+#include "damage.inc"
+#include "downed.inc"
+#include "verbinden.inc"
+#include "robbery.inc"
+#include "economy.inc"
+#include "shops.inc"
+
+#include "reconcile.inc"
+#include "story.inc"
+#include "mission.inc"
+#include "dialogue.inc"
+#include "storycoop.inc"
+#include "presence.inc"
+#include "discord.inc"
+#include "presentation.inc"
+#include "s28s8.inc"
+#include "companion.inc"
+#include "resync.inc"
+
+static void testHardening() {
+    // 1. IplSliceAccumulator (OV-16: 256 Swiss-table groups per slice, max 16 slices = 4096 groups).
+    {
+        IplSliceAccumulator acc;
+        acc.reset(IplSliceConfig::kMaxGroups + 1u);
+        CHECK(!acc.active() && acc.totalGroups() == 0u && acc.nextChunkCount() == 0u);
+
+        acc.reset(300u);
+        CHECK(acc.active() && acc.totalGroups() == 300u && acc.nextChunkCount() == 256u);
+
+        std::vector<uint8_t> raw(300u * IplSliceConfig::kGroupStride, 0x80u);  // ctrl empty (0x80)
+        auto putSlot = [&](uint32_t g, uint32_t slotIdx, uint8_t ctrl, uint64_t hash, uint8_t state) {
+            uint8_t* grp = raw.data() + static_cast<size_t>(g) * IplSliceConfig::kGroupStride;
+            grp[slotIdx] = ctrl;
+            uint8_t* slot = grp + 0x10u + static_cast<size_t>(slotIdx) * 0x20u;
+            std::memcpy(slot, &hash, sizeof(hash));
+            slot[0x18] = state;
+        };
+        putSlot(0, 2, 0x15u, 0x1111222233334444ull, 1u);   // active
+        putSlot(10, 5, 0x2Au, 0x5555666677778888ull, 3u);  // inactive (state == 3)
+        putSlot(255, 15, 0x00u, 0ull, 1u);                 // zero hash -> ignored
+        putSlot(299, 0, 0x7Fu, 0x9999AAAABBBBCCCCull, 2u); // in final partial slice, active
+
+        std::vector<IplEntry> entries;
+        CHECK(!acc.stepRawGroups(raw.data(), 256u, 64u, entries));
+        CHECK(acc.active() && acc.cursor() == 256u && acc.nextChunkCount() == 44u);
+        CHECK(entries.empty());
+
+        const uint8_t* slice2 = raw.data() + 256u * IplSliceConfig::kGroupStride;
+        CHECK(acc.stepRawGroups(slice2, 44u, 64u, entries));
+        CHECK(!acc.active() && acc.cursor() == 0u);
+        CHECK(entries.size() == 3u);
+        CHECK(entries[0].hash == 0x1111222233334444ull && entries[0].active);
+        CHECK(entries[1].hash == 0x5555666677778888ull && !entries[1].active);
+        CHECK(entries[2].hash == 0x9999AAAABBBBCCCCull && entries[2].active);
+
+        // Null pointer during step cleanly aborts without reading invalid memory.
+        acc.reset(10u);
+        CHECK(!acc.stepRawGroups(nullptr, 10u, 64u, entries));
+        CHECK(!acc.active());
+
+        // maxEntries cap stops growth cleanly.
+        acc.reset(300u);
+        CHECK(!acc.stepRawGroups(raw.data(), 256u, 1u, entries));
+        CHECK(acc.stepRawGroups(slice2, 44u, 1u, entries));
+        CHECK(entries.size() == 1u);
+    }
+
+    // 2. TickPhasesUs profiler aggregation & report output (S12.5).
+    {
+        TrafficLog log;
+        log.reset(1000);
+        const TickPhasesUs f1{420, 40, 110, 90, 30, 80, 50, 20};
+        const TickPhasesUs f2{1850, 120, 450, 620, 240, 210, 150, 60};
+        log.onFrame(Sample::Interpolated, 0.4f, 0.1f, false, f1.total, &f1);
+        log.onFrame(Sample::Interpolated, 1.2f, 0.2f, false, f2.total, &f2);
+        Link::Stats st{};
+        CHECK(log.advance(2000, st, 1.f, SyncLevel::Ok));
+        const TrafficSec& sec = log.latest();
+        CHECK(sec.tickAvgUs == 1135u && sec.tickMaxUs == 1850u);
+        CHECK(sec.tickPeakPhasesUs.total == 1850u && sec.tickPeakPhasesUs.shared == 620u &&
+              sec.tickPeakPhasesUs.worldState == 240u && sec.tickPeakPhasesUs.draw == 150u);
+        const std::string rep = log.report("Hardening test", SyncReport{});
+        CHECK(rep.find("--- Tick Profiler Peak (us) ---") != std::string::npos);
+        CHECK(rep.find("max=1850") != std::string::npos && rep.find("shared=620") != std::string::npos);
+    }
+
+    // 3. OV-02 + 32-bit timer rollover across 0xFFFFFFFF -> 0x00000000.
+    {
+        CHECK(timeDiff(0x00000010u, 0xFFFFFFF0u) == 32);
+        CHECK(timeDiff(0xFFFFFFF0u, 0x00000010u) == -32);
+
+        StateBuffer<PedState> buf;
+        PedState p1, p2;
+        p1.timeMs = 0xFFFFFFC0u;
+        p1.pos = {10.f, 0.f, 0.f};
+        p1.vel = {5.f, 0.f, 0.f};
+        p2.timeMs = 0x00000040u;  // +128 ms across wrap!
+        p2.pos = {10.64f, 0.f, 0.f};
+        p2.vel = {5.f, 0.f, 0.f};
+        CHECK(buf.push(p1) && buf.push(p2));
+        PedState out{};
+        CHECK(buf.sample(0x00000000u, out) == Sample::Interpolated);
+        CHECK(near(out.pos.x, 10.32f, 0.02f));
+
+        PosHistory ph;
+        ph.push(0xFFFFFFE0u, {1.f, 2.f, 3.f});
+        ph.push(0x00000020u, {3.f, 2.f, 3.f});
+        Vec3 phPos{};
+        CHECK(ph.at(0x00000000u, phPos) && near(phPos.x, 2.f, 0.01f));
+
+        SyncMonitor mon;
+        mon.reset(0xFFFFFED4u);  // -300 ms before 0
+        for (uint32_t dt = 50; dt <= 2500; dt += 50) {
+            mon.onFrame(0xFFFFFED4u + dt, Sample::Interpolated, 6.07f, 0.f, true, false, false, 12.f);
+        }
+        CHECK(near(SyncMonitor::localThreshold(12.f), 9.2f, 0.001f));
+        CHECK(mon.evaluate(0xFFFFFED4u + 2500u).level == SyncLevel::Drift);
+        CHECK(!mon.checkDue(0xFFFFFED4u + 4999u));
+        CHECK(mon.checkDue(0xFFFFFED4u + 5000u));
+
+        // Guard reconcile against degenerate zero/negative dt and zero velocity.
+        const auto zeroStep = reconcile({3.f, 0.f, 0.f}, {}, -0.5f);
+        CHECK(zeroStep.mode == Correction::SmoothLerp && length(zeroStep.displacement) == 0.f &&
+              std::isfinite(zeroStep.velocity.x));
+    }
+
+    // 4. Wire & Link fuzzing bounds (truncated, corrupt, out-of-world, invalid packet headers).
+    {
+        std::mt19937 rng(0x51210C0Fu);
+        for (size_t len = 0; len <= 48; ++len) {
+            std::vector<uint8_t> junk(len);
+            for (size_t i = 0; i < len; ++i) junk[i] = static_cast<uint8_t>(rng() & 0xFFu);
+
+            PedState ped;
+            Reader rp(junk.data(), junk.size());
+            (void)decode(rp, ped);
+            CHECK(std::isfinite(ped.pos.x) && std::isfinite(ped.pos.y) && std::isfinite(ped.pos.z));
+
+            VehicleState veh;
+            Reader rv(junk.data(), junk.size());
+            (void)decode(rv, veh);
+            CHECK(std::isfinite(veh.pos.x) && std::isfinite(veh.pos.y) && std::isfinite(veh.pos.z));
+        }
+        // Out-of-world coordinates rejected cleanly by decode().
+        PedState bad;
+        bad.pos = {999999.f, 0.f, 0.f};
+        Writer w;
+        encode(bad, w);
+        const auto bytes = w.bytes();
+        PedState decoded;
+        Reader r(bytes.data() + 1, bytes.size() - 1);
+        CHECK(!decode(r, decoded));
+
+        // Corrupt/truncated packets fed into Link never crash or promote state.
+        Link guest;
+        guest.start(Link::Role::Guest, Addr{}, PeerInfo{}, 1000);
+        const uint8_t badHello[] = {0xFFu, 1, 2, 3};
+        guest.onPacket(Addr{}, badHello, sizeof(badHello), 1010);
+        const uint8_t badData[64] = {static_cast<uint8_t>(Packet::Data)};  // Packet::Data without matching connId/keys
+        guest.onPacket(Addr{}, badData, sizeof(badData), 1020);
+        CHECK(guest.state() == Link::State::Waiting && guest.stats().rejected >= 2u);
+    }
+}
+
 int main() {
+    testHardening();
+    testStory();
+    testMission();
+    testDialogueAndSaveSync();
+    testStoryCoop();
+    testPresence();
+    testDiscord();
+    testPresentation();
+    testS25S28S81S85();
+    testCompanion();
+    testResync();
+    testReconciliation();
     testEntities();
+    testPopulation();
+    testWanted();
+    testWorldProps();
+    testExplosions();
+    testWildlife();
+    testWorldState();
+    testStreaming();
+    testVehicles();
+    testVehicleDetails();
+    testVehOwner();
+    testComms();
+    testGunplay();
+    testDamage();
+    testDowned();
+    testConnecting();
+    testRobbery();
+    testEconomy();
+    testShops();
     testAnimations();
     testMotion();
     testMath();

@@ -66,6 +66,11 @@ enum class Msg : uint8_t {
     Event = 7,    // events.h: sent over the reliable channel (0.6.0)
     Vitals = 10,  // VitalsState: health, body-part armour, stamina (S2.7)
     Appearance = 11,  // S2.6: outfit, equipped kits and surface (live ghost & recordings)
+    VehicleDetail = 12, // S4.4-S4.7: vehicle damage, lights, horn, doors, rotor, landing gear & type
+    AimOrMelee = 13,  // S5.5: melee combat stance & active swing state (StateKey 8, .lzlg-compatible)
+    FarPresence = 14, // S3.10 / S9.1 / S9.2: 1 Hz far-range blip coordinate, speed & interior ID (>320 m)
+    Population = 15,  // S3.3/S3.4: host-to-guest ambient traffic / population control frame
+    StorySync = 16,   // S8.4-S8.9: real-time cutscene clock, spectator camera, companion & objective stream (StateKey 11)
 };
 
 // Positions further out than this are refused (the map is far smaller).

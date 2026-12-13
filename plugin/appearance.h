@@ -12,6 +12,12 @@
 
 namespace luzlink::game {
 
+// Shared SEH-safe ped outfit/kit helpers (used by both S2.6 player appearance and S3.1 shared peds).
+int readPedOutfitKitsBridge(Entity ped, std::vector<OutfitKit>& outKits, uint32_t* outOutfitHash = nullptr,
+                            uint32_t* outAppearanceHash = nullptr);
+bool applyPedOutfitKitsBridge(Entity ped, uint32_t baseOutfitHash, const std::vector<OutfitKit>& kits,
+                              std::string* methodOut = nullptr);
+
 class AppearanceSync {
 public:
     struct Info {
