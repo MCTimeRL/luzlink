@@ -451,6 +451,8 @@ public:
     std::atomic<uint32_t> pingKey{'B'};
     // S14: true while the target-focus interaction corner menu is visible (gates Q/G/Tab/H capture).
     std::atomic<bool> interactionActive{false};
+    // S14: true while GTA VI's native TALK (A) / TAUNT (X) menu is replacing the on-foot interaction card.
+    std::atomic<bool> interactionNativeMode{false};
     // S16: fiber tick heartbeat (for render-thread pause detection without game natives) & pause-map probe telemetry.
     std::atomic<uint64_t> lastFiberTickMs{0};
     std::atomic<bool> mapUiGamepadAPulse{false};

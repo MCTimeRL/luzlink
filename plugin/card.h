@@ -30,8 +30,8 @@ public:
     void toggle();
     // S10.5: the chat line (card_comms.cpp). While it is up, key() feeds it.
     void openChat();
-    // A key while open: VK, the character it types (0 none), Ctrl held.
-    void key(uint32_t vk, wchar_t ch, bool ctrl);
+    // A key while open: VK, the character it types (0 none), Ctrl/Shift held.
+    void key(uint32_t vk, wchar_t ch, bool ctrl, bool shift = false);
 
     bool active() override;
     void tick(double t) override;
@@ -100,6 +100,7 @@ private:
         uint32_t vk;
         wchar_t ch;
         bool ctrl;
+        bool shift = false;
     };
 
     std::wstring tr(const wchar_t* en, const wchar_t* de) const { return de_ ? de : en; }

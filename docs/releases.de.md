@@ -6,6 +6,17 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.17.0 · 2-PC-Kopier-/IP-Fixes, `1.0.2.1`-Rad/Deg- & YSC-`477/477`-Audit & `S14`-VODKA-Finish
+
+**Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0) *(beide PCs brauchen `0.17.x`)*
+
+- 📋 **2-PC-Einfügen, direkte Host-IP-Anzeige & Windows-Firewall (`core/src/invite.cpp`, `plugin/card.cpp`, `plugin/main.cpp`, `Install-LuzLink.cmd`)**: `OpenClipboard`-Retry (`10× 2 ms`) + `CF_TEXT`-Fallback & Filter unsichtbarer Unicode-Zeichen; `codeIn()` fügt umbrochene `LZ-…` / `LR-…`-Codes zusammen; `Ctrl`-Check trennt echtes `AltGr` (`VK_RMENU`) von sticky `Alt+Tab`-`LMENU`; `Shift+Einfg`, Ersetzen mit Status-Toast & `Enter`-Auto-Paste im leeren Join/Return-Feld; Host sieht direkt unter *Einladungscode* **`Öffentliche IP (Direkt)`** + **`LAN-IP`** / **`Tailscale-IP`**; Firewallregel öffnet `UDP 27314-27340` für **`Private,Public`**
+- 🧭 **`1.0.2.1`-Rad/Deg-Rotation, `477/477`-YSC-Audit & VODKA-Base (`game.*`, `shared.*`, `shops.cpp`, `vehowner.cpp`, `gestures.cpp`, `audit-natives.py`)**: exakte Radiant↔Grad-Rotation + `±180°`-`std::remainder`-Wrap (`spawnVehicle`, `spawnPersonalVehicle`, `yawDiff`), Fehl-Alias `IS_PED_DUCKING` (`0x4A3A181499F79EF6`) geblacklistet, `GET_CLOSEST_OBJECT_OF_TYPE` per 16B `Vector3`+`uint64_t`-ABI, **`477/477`** Hashes gegen `ysc-confirmed-natives-1.0.2.1.json` bestätigt, und `verifiedGameBase*()` nutzt unter VODKA `getGameBase()` (`larp-image-*.dll`) für `S14`-GXT & `grcViewport`
+- 🎯 **`S14`-Prompt-Bar & ruhiges Grüßen (`gxt_hook.*`, `interaction.*`, `gestures.*`, `ghost.cpp`, `main.cpp`)**: globale Unterdrückung störender Vanille-Labels (`globalSuppressedHashes_`), sauberes `(A)`/`(X)`-Routing, `handsUp(now, allowWhileLockon)`, Robbery-`alignas(16)` & Tab-0-*Senden*-Klickfix
+- `kLinkVersion = 0x001100` (`0.17.0`), Discord RPC (`v0.17`), **`8.346` Core-Checks**, **`34/34` UDP-Suiten `ALL PASSED`**, **`477/477` YSC-Natives (`0` Warnungen)**
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.16.2 · S8-Story-Koop-Härtung: deterministischer `flowDigest` & echte Gast-Save-Rückkehr
 
 **Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)

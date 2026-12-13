@@ -425,7 +425,7 @@ bool ShopController::summonGarageSlot(uint8_t slot, SharedWorld& shared, Link* e
     desc.flags = kDescPersonalVehicle;
 
     NetId nid = 0;
-    const Entity spawned = shared.spawnPersonalVehicle(desc, spawnPos, hdgRad * 180.f / kPi, now, evictLink, &nid);
+    const Entity spawned = shared.spawnPersonalVehicle(desc, spawnPos, hdgRad, now, evictLink, &nid);
     if (!spawned.valid()) {
         if (notify) notify("Could not summon garage vehicle", "Garagen-Fahrzeug konnte nicht gerufen werden", 3);
         return false;

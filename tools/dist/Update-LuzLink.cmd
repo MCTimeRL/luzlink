@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title LuzLink v0.16.2 - Update (Einstellungen bleiben erhalten)
+title LuzLink v0.17.0 - Update (Einstellungen bleiben erhalten)
 echo ============================================================
-echo   LuzLink v0.16.2 - Update (Einstellungen & Profile bleiben)
+echo   LuzLink v0.17.0 - Update (Einstellungen & Profile bleiben)
 echo ============================================================
 echo.
 
@@ -24,7 +24,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "if (Test-Path (Join-Path $payloadMods 'LuzHook.dll')) { Copy-Item (Join-Path $payloadMods 'LuzHook.dll') (Join-Path $mods 'LuzHook.dll') -Force }" ^
   "Copy-Item (Join-Path $payloadMods 'Luz\LuzLink.asi') (Join-Path $mods 'Luz\LuzLink.asi') -Force;" ^
   "Copy-Item (Join-Path $payloadMods 'Luz\LuzLink.luz.json') (Join-Path $mods 'Luz\LuzLink.luz.json') -Force;" ^
-  "Write-Host 'Update auf v0.16.2 abgeschlossen! Deine settings\LuzLink.ini und Koop-Profile blieben unberuehrt.' -ForegroundColor Green;" ^
+  "Write-Host 'Update auf v0.17.0 abgeschlossen! Deine settings\LuzLink.ini und Koop-Profile blieben unberuehrt.' -ForegroundColor Green;" ^
   "Write-Host ('Sicherung: ' + $bak)"
 
 if errorlevel 1 (

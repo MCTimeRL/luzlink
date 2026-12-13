@@ -68,7 +68,7 @@ public:
     bool markPersonalVehicle(NetId id);
     bool promoteEntity(NetId id, EntityPriority minPriority);
     bool readVehicleDescription(Entity veh, Description& out) const;
-    Entity spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingDeg, uint32_t now,
+    Entity spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingRad, uint32_t now,
                                 Link* evictLink = nullptr, NetId* outId = nullptr);
     void setVehicleOwnerOverrides(NetId carjackYieldId, NetId personalLockId) {
         carjackYieldId_ = carjackYieldId;

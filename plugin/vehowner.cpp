@@ -219,13 +219,12 @@ bool VehOwnerController::summonPersonalVehicle(SharedWorld& shared, Link* evictL
 
     const Vec3 myPos = fromGame(ENTITY::GET_ENTITY_COORDS(me, FALSE));
     const float headingRad = ENTITY::GET_ENTITY_HEADING(me);
-    const float headingDeg = headingRad * 180.f / kPi;
     // Place 5.5 m to the right of the player's facing direction on safe ground.
     const Vec3 spawnPos = myPos + Vec3{std::cos(headingRad) * 5.5f, std::sin(headingRad) * 5.5f, 0.5f};
 
     NetId newId = 0;
     const Description desc = savedRecord_.toDescription();
-    const Entity spawned = shared.spawnPersonalVehicle(desc, spawnPos, headingDeg, now, evictLink, &newId);
+    const Entity spawned = shared.spawnPersonalVehicle(desc, spawnPos, headingRad, now, evictLink, &newId);
     if (!exists(spawned)) return false;
 
     localPersonalEntity_ = spawned;

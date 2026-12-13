@@ -59,6 +59,7 @@ BLACKLIST_NAMES: Dict[str, str] = {
     "GET_VEHICLE_DIRT_LEVEL": "S12.10: unguarded 0x4EC8C40 NULL deref under [0x0AAD44E0] spinlock (use ecs::readVehicleDirtLevelSafe)",
     "_GET_CURRENT_VEHICLE_ITEM": "S12.10: unguarded 0x4E68150 NULL deref under [0x0AAD44E0] spinlock (use ecs::readCurrentVehicleItemSafe)",
     "_IS_PED_A_COP": "S12.10: unguarded 0x4E59150 NULL deref under [0x0AAD44E0] spinlock (use ecs::isPedACopSafe)",
+    "IS_PED_DUCKING": "1.0.2.1 audit: wrong alias (= _IS_PED_EFFECT_ACTIVE, reads ped effect table)",
 }
 
 BLACKLIST_HASHES: Dict[int, str] = {
@@ -75,6 +76,7 @@ BLACKLIST_HASHES: Dict[int, str] = {
     0x011502588BA7C4E6: "native-quellen §2.A: misnamed GET_PED_IN_VEHICLE_SEAT (= GET_LAST_PED_IN_VEHICLE_SEAT)",
     0xB24186B0315E971B: "native-quellen §2.A: misnamed IS_VEHICLE_SEAT_FREE (use 0x355B131B1FAD3E4E)",
     0x8D3BF9249A7145EE: "native-quellen §2.A: misnamed HAS_MODEL_LOADED (use 0x622A2E49ED7C4747)",
+    0x4A3A181499F79EF6: "1.0.2.1 audit: misnamed IS_PED_DUCKING (= _IS_PED_EFFECT_ACTIVE)",
 }
 
 # Natives that MUST receive full 64-bit model / IPL / door hashes (never truncated to 32-bit Hash).
@@ -339,9 +341,9 @@ def scan_plugin_sources(
                 calls.append(CallSite(rel, lineno, f"{ns}::{fn}", "wrapper", fn, ns, h, raw_line))
 
                 # Source ABI check: 64-bit model/IPL wrapper called directly instead of lh::invoke(..., uint64_t)
-                if fn in REQUIRE_U64_ARG0:
+                if fn in REQUIRE_U64_ARG0 or fn == "GET_CLOSEST_OBJECT_OF_TYPE":
                     abi_warnings.append(
-                        f"{rel}:{lineno}: {ns}::{fn} takes 32-bit Hash in natives.h — use lh::invoke with uint64_t!"
+                        f"{rel}:{lineno}: {ns}::{fn} has unsafe natives.h ABI (32-bit Hash / Entity arg) — use lh::invoke!"
                     )
 
                 # Source ABI check: START_SCRIPT_FIRE arg 3 must be 0
@@ -733,6 +735,15 @@ def main() -> int:
                         break
             disasm_map[h] = analyze_handler_disasm(game, rva, max_depth=args.depth)
 
+    # Optional YSC 1.0.2.1 confirmed list cross-check (docs/research/ysc-confirmed-natives-1.0.2.1.json)
+    ysc_path = ROOT / "docs" / "research" / "ysc-confirmed-natives-1.0.2.1.json"
+    ysc_unconfirmed: List[int] = []
+    ysc_confirmed_hashes: Set[int] = set()
+    if ysc_path.exists():
+        ysc_raw = json.loads(ysc_path.read_text(encoding="utf-8")).get("natives_by_rva", {})
+        ysc_confirmed_hashes = {int(v["id"], 16) for v in ysc_raw.values() if isinstance(v, dict) and v.get("id")}
+        ysc_unconfirmed = [h for h in sorted(invoked_by_hash.keys()) if h not in ysc_confirmed_hashes]
+
     # Summary output
     print("=== LuzLink Native Audit (S12.10 / OV-14 / OV-17) ===")
     print(f"Scanned plugin files:      {len(list(PLUGIN_DIR.glob('*.cpp')) + list(PLUGIN_DIR.glob('*.h')))}")
@@ -740,11 +751,18 @@ def main() -> int:
     print(f"Unique invoked hashes:     {len(invoked_by_hash)}")
     print(f"  >= corroborated:         {len(safe_conf_hashes)}")
     print(f"  <  corroborated (risky): {len(risky_hashes)}")
+    if ysc_confirmed_hashes:
+        print(f"  YSC-confirmed 1.0.2.1:   {len(invoked_by_hash) - len(ysc_unconfirmed)} / {len(invoked_by_hash)}")
     print(f"  *_THIS_FRAME natives:    {len(this_frame_hashes)}")
     print(f"Unresolved call sites:     {len(unresolved)}")
     print(f"Blacklist hits:            {len(blacklist_hits)}")
     print(f"Source ABI warnings:       {len(abi_warnings)}")
     print(f"Disassembly analyzed:      {len(disasm_map)} (depth={args.depth}, exe={'OK' if game else 'SKIPPED'})")
+
+    if ysc_unconfirmed:
+        print("\n[FAIL] INVOKED HASHES NOT IN YSC-CONFIRMED LIST:")
+        for h in ysc_unconfirmed:
+            print(f"  - 0x{h:016X}")
 
     if blacklist_hits:
         print("\n[FAIL] BLACKLIST HITS (docs/richtlinien.md §4):")
@@ -875,7 +893,7 @@ def main() -> int:
         args.json.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         print(f"\nWrote JSON report: {args.json}")
 
-    fail = len(blacklist_hits) > 0 or len(unresolved) > 0 or (args.strict_abi and len(abi_warnings) > 0)
+    fail = len(blacklist_hits) > 0 or len(unresolved) > 0 or len(ysc_unconfirmed) > 0 or (args.strict_abi and len(abi_warnings) > 0)
     return 1 if fail else 0
 
 

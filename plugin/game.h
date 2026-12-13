@@ -43,6 +43,13 @@ void invalidateLocalFrame();
 
 inline Vector3 toGame(Vec3 v) { return Vector3{v.x, v.y, v.z, 0}; }
 inline Vec3 fromGame(Vector3 v) { return Vec3{v.x, v.y, v.z}; }
+// GTA VI 1.0.2.1 rotation & heading natives and safe_ecs snapshots all operate in radians, whereas
+// VehicleState::rot and EntityFrame::rot travel on the wire in degrees (kRotStep = 0.01 deg).
+inline Vec3 rotRadToDeg(Vec3 rad) {
+    auto normDeg = [](float r) { return std::remainder(r * (180.f / kPi), 360.f); };
+    return {normDeg(rad.x), normDeg(rad.y), normDeg(rad.z)};
+}
+inline Vec3 rotDegToRad(Vec3 deg) { return deg * (kPi / 180.f); }
 
 inline Entity activeLocalPed() {
     const LocalFrameCache& f = localFrame();

@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "main.h"
+
 namespace luzlink {
 
 namespace {
@@ -28,16 +30,13 @@ bool isCanonicalPtr(uintptr_t p, uintptr_t alignMask) {
 }
 
 uintptr_t verifiedGameBase() {
-    static int cached = -1;
-    static uintptr_t base = 0;
-    if (cached != -1) return cached ? base : 0;
+    static uintptr_t cachedBase = 0;
+    if (cachedBase != 0) return cachedBase;
+    if (getGameVersion() != static_cast<int>(kExpectedBuildTimestamp)) return 0;
 
-    HMODULE mod = GetModuleHandleW(nullptr);
-    if (!mod) {
-        cached = 0;
-        return 0;
-    }
-    const auto b = reinterpret_cast<uintptr_t>(mod);
+    // Under VODKA, GetModuleHandleW(nullptr) returns larp.exe instead of larp-image-*.dll; use LuzHook's getGameBase().
+    const auto b = reinterpret_cast<uintptr_t>(getGameBase());
+    if (!isCanonicalPtr(b, 0xFFFu)) return 0;
     uint32_t ts = 0;
     __try {
         const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(b);
@@ -51,11 +50,9 @@ uintptr_t verifiedGameBase() {
         ts = 0;
     }
     if (ts == kExpectedBuildTimestamp) {
-        base = b;
-        cached = 1;
-        return base;
+        cachedBase = b;
+        return cachedBase;
     }
-    cached = 0;
     return 0;
 }
 

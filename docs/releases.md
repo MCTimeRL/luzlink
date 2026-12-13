@@ -6,6 +6,17 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.17.0 · 2-PC connection/paste & IP display fixes, `1.0.2.1` rad/deg & YSC `477/477` audit & S14 VODKA finish
+
+**Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0) *(requires both players on `0.17.x`)*
+
+- 📋 **2-PC paste, direct Host IP view & Windows Firewall (`core/src/invite.cpp`, `plugin/card.cpp`, `plugin/main.cpp`, `Install-LuzLink.cmd`)**: retries `OpenClipboard` (up to `10× 2 ms`) + `CF_TEXT` fallback & strips invisible zero-width Unicode chars; repairs line-wrapped `LZ-…` / `LR-…` chat codes in `codeIn()`; fixes sticky-`Alt+Tab` `LMENU` vs `AltGr` (`VK_RMENU`) blocking `Ctrl+V`; adds `Shift+Insert`, clean replace-on-paste with toast feedback, and `Enter` auto-paste when Join/Return is empty; displays Host **`Public IP (Direct)`** (`publicAddr`) + **`LAN IP`** / **`Tailscale IP`** right below `Invite code`; opens `UDP 27314-27340` for **`Private,Public`** profiles
+- 🧭 **`1.0.2.1` Rad/Deg rotation, `477/477` YSC audit & VODKA base (`game.*`, `shared.*`, `shops.cpp`, `vehowner.cpp`, `gestures.cpp`, `audit-natives.py`)**: fixes radians↔degrees entity/vehicle rotation + `±180°` `std::remainder` wrap (`spawnVehicle`, `spawnPersonalVehicle`, `yawDiff`), blacklists misnamed `IS_PED_DUCKING` (`0x4A3A181499F79EF6` = `_IS_PED_EFFECT_ACTIVE`), fixes `GET_CLOSEST_OBJECT_OF_TYPE` 16B `Vector3`+`uint64_t` ABI, cross-checks all **`477/477`** unique invoked hashes against `ysc-confirmed-natives-1.0.2.1.json`, and switches `verifiedGameBase*()` to VODKA's `getGameBase()` (`larp-image-*.dll`) for `S14` GXT & `grcViewport`
+- 🎯 **`S14` native prompt bar & quiet lock-on greet (`gxt_hook.*`, `interaction.*`, `gestures.*`, `ghost.cpp`, `main.cpp`)**: adds dynamic vanilla label suppression (`globalSuppressedHashes_`), clean `(A)`/`(X)` prompt routing, and `handsUp(now, allowWhileLockon)` for quiet unarmed greeting + robbery `alignas(16)` / Tab-0 Send click fix
+- `kLinkVersion = 0x001100` (`0.17.0`), Discord RPC (`v0.17`), **`8,346` core checks**, **`34/34` UDP suites `ALL PASSED`**, **`477/477` YSC-confirmed natives (`0` warnings)**
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.16.2 · Hardened S8 story co-op, deterministic flowDigest & safe guest save restore
 
 **Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)

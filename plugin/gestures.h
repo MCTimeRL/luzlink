@@ -22,7 +22,8 @@ struct GestureReader {
     void load(const std::wstring& ini);
     bool handsActive(uint32_t now) const;
     // Toggles 3 s hands-up on foot (raises hands, or lowers them early if already raised).
-    bool handsUp(uint32_t now);
+    // When allowWhileLockon is true, permits waving/greeting while unarmed-targeting the partner with LT/RMB.
+    bool handsUp(uint32_t now, bool allowWhileLockon = false);
     Animation read(const PedState& ped);
     bool known(const Animation& a) const;
 };

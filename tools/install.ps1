@@ -2,11 +2,11 @@
 # LuzHook.log FAULT check & automatic rollback on any failure.
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build\s124
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build\s124 -DryRun
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build\s124 -SmokeSeconds 10
+#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
+#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build -DryRun
+#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build -SmokeSeconds 10
 param(
-    [string]$BuildDir = 'build\s124',
+    [string]$BuildDir = 'build',
     [string]$Mods = $env:LUZ_MODS,
     [string]$LuzHookDll = '',
     [int]$SmokeSeconds = 30,
@@ -45,9 +45,9 @@ if (-not $SkipSmokeTest) {
     Write-Host "`n[2/4] Running tools/audit-natives.py & manifest i18n check..." -ForegroundColor Yellow
     Push-Location $repo
     try {
-        & python -I tools/audit-natives.py
+        & python -I tools/audit-natives.py --strict-abi
         if ($LASTEXITCODE -ne 0) { throw "SMOKE GATE FAILED: audit-natives.py exited with $LASTEXITCODE" }
-        & python -I -c "import json; m=json.load(open('manifests/LuzLink.luz.json',encoding='utf-8')); de=m.get('i18n',{}).get('de',{}); miss=[s['key'] for p in m['pages'] for s in p.get('settings',[]) if s.get('key') and s['key'] not in de]; assert not miss, f'missing i18n.de: {miss}'; print('manifest i18n.de OK:', len(de), 'keys, version:', m.get('version'))"
+        & python -I -c "import json; m=json.load(open('manifests/LuzLink.luz.json',encoding='utf-8')); de=m.get('i18n',{}).get('de',{}); miss=[k for k in ([m.get('description','')] + [h.get('what','') for h in m.get('hotkeys',[])] + [p.get('title','') for p in m['pages']] + [it.get(f,'') for p in m['pages'] for it in p.get('items',[]) for f in ('label','help')] + [o if isinstance(o,str) else o.get('label','') for p in m['pages'] for it in p.get('items',[]) for o in it.get('options',[])]) if k and k not in de]; assert not miss, f'missing i18n.de: {miss[:5]}'; print('manifest i18n.de OK:', len(de), 'keys, version:', m.get('version'))"
         if ($LASTEXITCODE -ne 0) { throw "SMOKE GATE FAILED: manifest i18n check failed" }
     } finally {
         Pop-Location

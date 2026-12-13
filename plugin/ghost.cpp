@@ -225,6 +225,7 @@ void Ghost::stop() {
     worldProps_.reset(!guest_, false);
     explosions_.reset(!guest_);
     gunplay_.reset();
+    damage_.reset(!guest_, game::nowMs());
     downed_.onDisconnect(game::nowMs());
     worldState_.reset(!guest_);
     streaming_.reset();
@@ -284,7 +285,14 @@ void Ghost::storyAction(uint32_t generation, bool accept) {
 }
 
 void Ghost::handsUp() {
-    if (source_ == Source::File || sky_.active() || !gestures_.handsUp(game::nowMs()))
+    const Entity me = game::activeLocalPed();
+    bool allowLockon = false;
+    if (me.valid() && ENTITY::DOES_ENTITY_EXIST(me)) {
+        const uint32_t cur = WEAPON::GET_SELECTED_PED_WEAPON(me);
+        const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me);
+        allowLockon = (cur == 0 || cur == unarmed);
+    }
+    if (source_ == Source::File || sky_.active() || !gestures_.handsUp(game::nowMs(), allowLockon))
         say(german() ? "Geste gerade nicht möglich" : "Gesture unavailable right now", true, 2);
 }
 
@@ -4250,8 +4258,11 @@ void Ghost::sendInteractionGreet() {
         link_.post(encodeEvent(ev));
     }
     traffic_.note(now, "interaction (S14): tx Greet");
-    handsUp();
-    say(german() ? "Partner gegrüßt" : "Greeted partner", false, 0);
+    // Try local wave/hands-up silently (works while unarmed-targeting with LT/RMB; never fail the greet with a warning toast!).
+    if (source_ != Source::File && !sky_.active()) {
+        (void)gestures_.handsUp(now, /*allowWhileLockon=*/true);
+    }
+    say(german() ? "Partner gegrüßt" : "Greeted partner", true, 0);
 }
 
 void Ghost::toggleCompanionHold() {

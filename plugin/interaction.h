@@ -24,6 +24,8 @@ struct InteractionKeyState {
     bool companionPressed = false;
     bool altPressed = false;
     bool ltHeld = false;
+    bool nativeSlot0Pressed = false;  // Gamepad (A) while native TALK/TAUNT menu is active
+    bool nativeSlot1Pressed = false;  // Gamepad (X) while native TALK/TAUNT menu is active
 };
 
 struct InteractionTickOutput {
@@ -82,6 +84,7 @@ private:
     bool tauntHidden_ = false;
     bool vanillaSuppressedActive_ = false;
     uint32_t silenceVanillaSpeechUntilMs_ = 0;
+    uint32_t lastNativeTapMs_ = 0;
     Entity tauntPed_{};
     std::vector<uint32_t> pedSuppressedHashes_;
     std::vector<uint32_t> globalSuppressedHashes_;

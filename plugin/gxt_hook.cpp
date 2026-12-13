@@ -7,6 +7,7 @@
 #include <MinHook.h>
 #endif
 
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -59,10 +60,12 @@ bool tryBindSdk() {
 constexpr uint32_t kBuild1021 = 1794606036u;
 constexpr uintptr_t kRvaGetTextString = 0x015047C0u;
 constexpr uintptr_t kRvaLookupGxt = 0x0375D280u;
+constexpr uintptr_t kRvaUiPromptSetFlag = 0x00508870u;
 constexpr size_t kMaxHashSlots = 16u;
 constexpr size_t kMaxMatchSlots = 12u;
 constexpr size_t kMaxTextLen = 96u;
 constexpr size_t kMaxMatchLen = 40u;
+constexpr size_t kMaxForcePrompts = 8u;
 
 struct HashSlot {
     uint32_t hash = 0;
@@ -77,17 +80,86 @@ struct MatchSlot {
 
 using FnGetTextString = const char*(__fastcall*)(void* self, uint8_t fallbackEmpty);
 using FnLookupGxt = const char*(__fastcall*)(void* ctx, uint32_t gxtHash, uint8_t flag);
+using FnUiPromptSetFlag = void(__fastcall*)(void* uiPrompt, uint32_t bit, uint8_t val);
 
 FnGetTextString g_origGetTextString = nullptr;
 FnLookupGxt g_origLookupGxt = nullptr;
+FnUiPromptSetFlag g_origUiPromptSetFlag = nullptr;
 void* g_targetGet = nullptr;
 void* g_targetLook = nullptr;
+void* g_targetPromptFlag = nullptr;
 std::atomic<bool> g_localInstalled{false};
+std::atomic<bool> g_promptHookInstalled{false};
+std::atomic<bool> g_forcePromptActive{false};
+std::array<std::atomic<uintptr_t>, kMaxForcePrompts> g_forcePromptUis{};
+std::atomic<bool> g_loggedPromptEnable{false};
 std::atomic<bool> g_localActive{false};
 std::atomic<bool> g_localHasHash{false};
 SRWLOCK g_localLock = SRWLOCK_INIT;
 HashSlot g_localHashSlots[kMaxHashSlots]{};
 MatchSlot g_localMatchSlots[kMaxMatchSlots]{};
+
+void __fastcall hkUiPromptSetFlag(void* uiPrompt, uint32_t bit, uint8_t val) {
+    if (bit == 0 && val == 0 && uiPrompt && g_forcePromptActive.load(std::memory_order_relaxed)) {
+        const auto p = reinterpret_cast<uintptr_t>(uiPrompt);
+        for (const auto& slot : g_forcePromptUis) {
+            if (slot.load(std::memory_order_relaxed) == p) {
+                val = 1;
+                break;
+            }
+        }
+    }
+    g_origUiPromptSetFlag(uiPrompt, bit, val);
+}
+
+bool initPromptEnableHook() {
+    if (g_promptHookInstalled.load(std::memory_order_acquire)) return true;
+    if (getGameVersion() != static_cast<int>(kBuild1021)) return false;
+    auto* base = static_cast<uint8_t*>(getGameBase());
+    if (!base) return false;
+
+    const MH_STATUS initSt = MH_Initialize();
+    if (initSt != MH_OK && initSt != MH_ERROR_ALREADY_INITIALIZED) return false;
+
+    void* tFlag = base + kRvaUiPromptSetFlag;
+    if (MH_CreateHook(tFlag, reinterpret_cast<void*>(&hkUiPromptSetFlag),
+                      reinterpret_cast<void**>(&g_origUiPromptSetFlag)) != MH_OK) {
+        return false;
+    }
+    if (MH_EnableHook(tFlag) != MH_OK) {
+        MH_RemoveHook(tFlag);
+        g_origUiPromptSetFlag = nullptr;
+        return false;
+    }
+    g_targetPromptFlag = tFlag;
+    g_promptHookInstalled.store(true, std::memory_order_release);
+    logLine("LuzLink: CUIPrompt::SetFlag hook active (0x00508870) for native partner prompt enable");
+    return true;
+}
+
+void forceEnablePromptNowSeh(uintptr_t uiAddr) {
+    if (uiAddr < 0x10000ull || uiAddr >= 0x00007FFFFFFFFFFFull || (uiAddr & 0x7u) != 0) return;
+    if (!g_origUiPromptSetFlag) return;
+    uint64_t before = 0, after = 0;
+    bool flipped = false;
+    __try {
+        before = *reinterpret_cast<const uint64_t*>(uiAddr + 0xC0u);
+        if ((before & 1ull) == 0ull) {
+            g_origUiPromptSetFlag(reinterpret_cast<void*>(uiAddr), 0u, 1u);
+            after = *reinterpret_cast<const uint64_t*>(uiAddr + 0xC0u);
+            flipped = true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    if (flipped && !g_loggedPromptEnable.exchange(true, std::memory_order_acq_rel)) {
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "LuzLink: enabled native partner CUIPrompt 0x%llX (flags 0x%llX -> 0x%llX)",
+                      static_cast<unsigned long long>(uiAddr), static_cast<unsigned long long>(before),
+                      static_cast<unsigned long long>(after));
+        logLine(buf);
+    }
+}
 
 bool asciiEqIgnoreCase(const char* a, const char* b) {
     if (!a || !b) return false;
@@ -232,6 +304,9 @@ bool initLocalFallback() {
 }  // namespace
 
 bool GxtTextHook::init() {
+#ifdef LUZLINK_HAS_MINHOOK
+    (void)initPromptEnableHook();
+#endif
     if (tryBindSdk()) return true;
 #ifdef LUZLINK_HAS_MINHOOK
     return initLocalFallback();
@@ -346,7 +421,34 @@ void GxtTextHook::setMatchActive(bool on) {
 #endif
 }
 
+void GxtTextHook::setForceEnablePrompts(const uintptr_t* uiPtrs, size_t count) {
+#ifdef LUZLINK_HAS_MINHOOK
+    if (!g_promptHookInstalled.load(std::memory_order_acquire)) return;
+    const size_t n = (uiPtrs && count > 0) ? (count < kMaxForcePrompts ? count : kMaxForcePrompts) : 0u;
+    for (size_t i = 0; i < kMaxForcePrompts; ++i) {
+        g_forcePromptUis[i].store(i < n ? uiPtrs[i] : 0u, std::memory_order_relaxed);
+    }
+    g_forcePromptActive.store(n > 0, std::memory_order_release);
+    for (size_t i = 0; i < n; ++i) {
+        forceEnablePromptNowSeh(uiPtrs[i]);
+    }
+#else
+    (void)uiPtrs;
+    (void)count;
+#endif
+}
+
+void GxtTextHook::clearForceEnablePrompts() {
+#ifdef LUZLINK_HAS_MINHOOK
+    g_forcePromptActive.store(false, std::memory_order_release);
+    for (auto& slot : g_forcePromptUis) {
+        slot.store(0u, std::memory_order_relaxed);
+    }
+#endif
+}
+
 void GxtTextHook::clear() {
+    clearForceEnablePrompts();
     if (g_sdkReady.load(std::memory_order_acquire) && g_sdkClear) {
         g_sdkClear();
         return;
@@ -371,17 +473,30 @@ void GxtTextHook::clear() {
 void GxtTextHook::shutdown() {
     clear();
 #ifdef LUZLINK_HAS_MINHOOK
+    bool removedAny = false;
+    if (g_promptHookInstalled.exchange(false, std::memory_order_acq_rel)) {
+        if (g_targetPromptFlag) {
+            MH_DisableHook(g_targetPromptFlag);
+            MH_RemoveHook(g_targetPromptFlag);
+            g_targetPromptFlag = nullptr;
+            removedAny = true;
+        }
+    }
     if (g_localInstalled.exchange(false, std::memory_order_acq_rel)) {
         if (g_targetGet) {
             MH_DisableHook(g_targetGet);
             MH_RemoveHook(g_targetGet);
             g_targetGet = nullptr;
+            removedAny = true;
         }
         if (g_targetLook) {
             MH_DisableHook(g_targetLook);
             MH_RemoveHook(g_targetLook);
             g_targetLook = nullptr;
+            removedAny = true;
         }
+    }
+    if (removedAny) {
         // Small grace spin so any concurrent render/game thread exits our trampoline cleanly before FreeLibrary.
         Sleep(15);
     }

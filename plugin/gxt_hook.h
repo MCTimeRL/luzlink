@@ -21,6 +21,10 @@ public:
     static void setMatch(const char* origUtf8, const char* replacementUtf8);
     // Fast atomic toggle: TRUE only while actively targeting the co-op partner.
     static void setMatchActive(bool on);
+    // Force-enable specific active CUIPrompt* instances (bit 0 of CUIPrompt+0xC0 via 0x00508870) while targeting the
+    // partner so GTA VI's native TALK (A) & TAUNT (X) rows light up bright white instead of staying greyed out.
+    static void setForceEnablePrompts(const uintptr_t* uiPtrs, size_t count);
+    static void clearForceEnablePrompts();
     // Clear all overrides and turn match gate OFF (safe any time).
     static void clear();
     // Cleanly remove local MinHook fallback (if used) on unload / Einfg hot-reload.

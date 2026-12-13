@@ -6,9 +6,9 @@
 #   SHA256SUMS.txt
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.16.2] [-BuildDir build]
+#   powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.17.0] [-BuildDir build]
 param(
-    [string]$Version = '0.16.2',
+    [string]$Version = '0.17.0',
     [string]$BuildDir = 'build',
     [string]$LuzHookDll = ''
 )

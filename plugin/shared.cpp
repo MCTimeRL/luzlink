@@ -388,8 +388,9 @@ Entity SharedWorld::spawnCopy(const Description& d, const EntityFrame& f, uint32
     }
     if (ws == WarmState::Failed) return {};
     const Vector3 p = toGame(f.pos);
-    const bool ok = d.kind == Thing::Vehicle ? spawnVehicle(d.model, p, f.rot.z, &e) :
-                    d.kind == Thing::Ped     ? spawnPed(d.model, p, f.rot.z * kPi / 180.f, &e) :
+    const float headingRad = f.rot.z * (kPi / 180.f);
+    const bool ok = d.kind == Thing::Vehicle ? spawnVehicle(d.model, p, headingRad, &e) :
+                    d.kind == Thing::Ped     ? spawnPed(d.model, p, headingRad, &e) :
                                                spawnObject(d.model, p, &e);
     if (!ok || !exists(e)) return {};
     entityTrack(e);
@@ -595,15 +596,13 @@ EntityFrame SharedWorld::readFrame(Entity e, Thing kind, uint32_t now, bool full
         ecs::EntitySnapshot snap{};
         if (ecs::readEntitySnapshotSafe(e, snap, true, false)) {
             f.pos = Vec3{snap.posX, snap.posY, snap.posZ};
-            f.rot = Vec3{snap.rotX, snap.rotY, snap.rotZ};
+            f.rot = rotRadToDeg(Vec3{snap.rotX, snap.rotY, snap.rotZ});
             gotFastTransform = true;
         }
     }
     if (!gotFastTransform) {
         f.pos = position(e);
-        f.rot = fromGame(ENTITY::GET_ENTITY_ROTATION(e, 2));
-        auto degrees = [](float angle) { return std::remainder(angle, 360.f); };
-        f.rot = {degrees(f.rot.x), degrees(f.rot.y), degrees(f.rot.z)};
+        f.rot = rotRadToDeg(fromGame(ENTITY::GET_ENTITY_ROTATION(e, 2)));
     }
     if (kind == Thing::Vehicle) {
         if (!fullFlags && cache) {
@@ -727,7 +726,7 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
             isAnimal && (std::fabs(f.vel.z) > 0.4f || ((desc.flags & kDescLargeAnimal) == 0 && std::fabs(miss.z) > 1.0f));
         if (airborneAnimal) {
             if (error > 4.f) ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
-            ENTITY::SET_ENTITY_ROTATION(e, toGame(f.rot), 2, FALSE);
+            ENTITY::SET_ENTITY_ROTATION(e, toGame(rotDegToRad(f.rot)), 2, FALSE);
             const Vec3 pull = snap ? Vec3{} : miss * (error > 2.5f ? 5.f / error : 2.f);
             ENTITY::SET_ENTITY_VELOCITY(e, toGame(f.vel + pull));
             b.lastGait = f.gait;
@@ -769,7 +768,7 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
         (kind == Thing::Vehicle && vehTypeProfiles_) ? vehicleProfile(VehicleDetailController::classifyModel(desc.model))
                                                      : VehicleProfile{};
     Vec3 curPos{};
-    float curYaw = f.rot.z;
+    float curYaw = f.rot.z * (kPi / 180.f);
     bool haveCurSnap = false;
     if (ecs::buildSupported()) {
         ecs::EntitySnapshot snap{};
@@ -787,7 +786,7 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
         const bool eng = (f.vehFlags & kVehFlagEngineOn) != 0;
         const bool lights = (f.vehFlags & kVehFlagLightsOn) != 0;
         const bool siren = (f.vehFlags & kVehFlagSirenOn) != 0;
-        const float yawDiff = std::fabs(std::remainder(f.rot.z - curYaw, 2.f * kPi));
+        const float yawDiff = std::fabs(std::remainder(f.rot.z * (kPi / 180.f) - curYaw, 2.f * kPi));
         if (haveCurSnap && yawDiff < 0.05f && eng == b.lastEngine && lights == b.lastLights && siren == b.lastSiren)
             return;
     }
@@ -796,7 +795,7 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
     if (kind == Thing::Vehicle && localRidingOrEntering) snapThreshold = std::max(snapThreshold, 14.f);
     const bool place = error > snapThreshold || kind == Thing::Pickup || kind == Thing::Object;
     if (place) ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, toGame(f.pos), FALSE, FALSE, FALSE, -1.f);
-    ENTITY::SET_ENTITY_ROTATION(e, toGame(f.rot), 2, FALSE);
+    ENTITY::SET_ENTITY_ROTATION(e, toGame(rotDegToRad(f.rot)), 2, FALSE);
     const float maxPull = (kind == Thing::Vehicle && vprof.isAir) ? 14.f : 6.f;
     const float gain = kind == Thing::Vehicle ? vprof.pullGain : 2.f;
     Vec3 pull = place ? Vec3{} : miss * (error * gain > maxPull ? maxPull / error : gain);
@@ -892,11 +891,11 @@ bool SharedWorld::readVehicleDescription(Entity veh, Description& out) const {
     return true;
 }
 
-Entity SharedWorld::spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingDeg, uint32_t now,
+Entity SharedWorld::spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingRad, uint32_t now,
                                          Link* evictLink, NetId* outId) {
     if (desc.kind != Thing::Vehicle || !allowedModel(desc)) return {};
     Entity veh{};
-    if (!spawnVehicle(desc.model, toGame(pos), headingDeg, &veh) || !exists(veh)) return {};
+    if (!spawnVehicle(desc.model, toGame(pos), headingRad, &veh) || !exists(veh)) return {};
     VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(veh, FALSE, 0, FALSE);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(veh, TRUE, TRUE);
     applyDescription(veh, desc, nullptr);

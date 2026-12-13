@@ -8,15 +8,15 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.16.2`** (Protokoll 5: **alle Säulen `S1–S16` komplett gebaut & in `0.16.2` im S8-Story-Koop gehärtet — deterministischer ASLR-freier `flowDigest`, echte `getSavesPath`/`getSaveBackups`-Save-Rückkehr, Preflight `mods\Luz\saves`, Checkpoint-Speed-Guard & Solo-Protagonist-Guard** · **`8.344` Offline-Checks `0 failed`** · **alle `34 / 34` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`478` Hashes (`82` Dateien), `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.16.2-win64.zip` (`2.673.939` B) fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.17.0`** (Protokoll 5: **alle Säulen `S1–S16` + `0.17.0` 2-PC-Kopier-/IP-Anzeige-/Firewall-Fixes, Rad/Deg- & `1.0.2.1`-Audit (`477/477` YSC-Natives), VODKA `getGameBase()` & `S14`-Fokus-Finish** · **`8.346` Offline-Checks `0 failed`** · **alle `34 / 34` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`477 / 477` YSC-bestätigte Hashes (`82` Dateien), `0` Fehler** · **Phase 0 `S12.10` + `0.16.2`-Live-Lauf bestätigt (`0` Crashes, `0` Slow-Ticks, `FIX24` `claim=2 ride=2 exit=2`, `S12.6` Auto-Resync)!** · **`dist\LuzLink-v0.17.0-win64.zip` (`2.681.081` B) fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Abnahme-Zähler (S12.9 Backlog-Übersicht, Stand 2026-12-13)
 
 | Kategorie | Anzahl | Hinweis |
 |---|---|---|
-| **Offline-Checks (`coretest.exe`)** | **`8.344` bestanden (`0` Fehler)** | inkl. `storycoop.inc` (ASLR-freier `flowDigest`, Backup-Lookup, Speed/Solo-Guards), `phonetrade`, `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
-| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`34 / 34 ALL PASSED`** | im einmaligen Gesamtlauf alle 34 Suiten grün (`0 failed`, inkl. `test-storycoop.py`, `test-story.py`, `test-damage.py`, `test-phonetrade.py`, `test-presence.py`) |
-| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`478` Hashes über `82` Dateien (`0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` Source-ABI-Warnungen |
+| **Offline-Checks (`coretest.exe`)** | **`8.346` bestanden (`0` Fehler)** | inkl. `verbinden.inc` (Umbruch-`codeIn`), `coretest.cpp` (`±180°`-Wrap), `storycoop.inc`, `phonetrade`, `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
+| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`34 / 34 ALL PASSED`** | im einmaligen Gesamtlauf alle 34 Suiten grün (`0 failed`, inkl. `test-verbinden.py`, `test-storycoop.py`, `test-damage.py`, `test-phonetrade.py`, `test-presence.py`) |
+| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`477 / 477` YSC-Natives (`82` Dateien, `0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` unconfirmed, `0` Source-ABI-Warnungen |
 | **Im Spiel bestätigt (Archiv + Phase 0)** | **`93+` (`T01–T85`, `H01–H03`, `S12.10 ✓`)** | `> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload ohne Crash/Slow-Tick |
 | **Offene Live-Test-Zeilen in dieser Liste** | **`~238` Detailzeilen** *(gebündelt im 4-Stufen-Plan §0)* | über den **4-Stufen-Master-Testplan (§0)** in einem Fluss abnehmbar |
 
@@ -36,7 +36,7 @@ du sagst mir nur, was du siehst.
 
 ---
 
-## 0. Der perfekte 4-Stufen-Master-Testplan (`0.16.2`)
+## 0. Der perfekte 4-Stufen-Master-Testplan (`0.17.0`)
 
 Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..`, `PT15-01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
 
@@ -51,7 +51,7 @@ Get-ChildItem tools\test-*.py | Sort-Object Name | ForEach-Object {
     if ($LASTEXITCODE -ne 0) { throw "FAILED: $($_.Name)" }
 }
 ```
-- **Bestanden, wenn:** `coretest: 8344 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `478` Hashes (`82` Dateien) und alle **34/34** `tools/test-*.py`-Suiten grün durchlaufen (`0.16.2` ✓).
+- **Bestanden, wenn:** `coretest: 8346 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `477 / 477` YSC-bestätigte Hashes (`82` Dateien) und alle **34/34** `tools/test-*.py`-Suiten grün durchlaufen (`0.17.0` ✓).
 
 ### Stufe 2 · Der natürliche 1-PC-Alltagstest mit dem NEUEN autonomen Begleiter-`fakepeer` (~15–20 Min)
 
@@ -80,7 +80,7 @@ Starte ein einziges Fenster **ohne `--scenario`** (`.\build\Release\fakepeer.exe
 
 ### Stufe 4 · Der echte 2-PC-Abend & erste gemeinsame Story-Mission (`T42` + Phase C/D, ~30–45 Min)
 
-1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.16.2-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340`, registriert Discord-URI).
+1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.17.0-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340` für **Privat & Öffentlich**, registriert Discord-URI).
 2. **1-Klick-Beitritt über Discord (`DC04–DC07` / `S1.10`):** Host startet `F4 → Hosten` → schickt in Discord über `+ → Zum Spielen einladen` die grüne Karte → Mitspieler klickt in Discord auf **„Beitreten“** → Sicherheitscode vergleichen.
 3. **20 Min Freeroam + 20 Min echte Story-Mission zu zweit:** Gemeinsam fahren/tauschen (`S4`), Laden überfallen + 50/50-Beute + Polizeiflucht (`S6` + `S3.4`), Laden/Innenraum (`S7` + `S9.2`), `B`-Pings & `Y`-Chat (`S10`), Wiederbeleben (`S5.8`), dann eine komplette Story-Mission vom Host-Start über Cutscene & Ziele bis zum `SaveCheckpoint` (`S8`) durchspielen und auf **beiden** PCs `Diagnose-Bericht speichern`!
 
@@ -614,8 +614,8 @@ Automatisierte Prüfungen: `python -I tools\test-companion.py build/s124`, `pyth
 | CP04 | **S12.4* S5.8 Auto-Revive & `--scenario echo`:** Im Koop niedergeschlagen werden (`S5.8`); danach Gegenprobe mit `fakepeer --listen --port 27315 --scenario echo` | Begleiter läuft zum Niedergeschlagenen und belebt in `2 s` wieder; `--scenario echo` stellt den klassischen 4-m-Spiegelmodus weiterhin exakt bereit | offen |
 | RS01 | **S12.6* Automatische Desync-Selbstheilung:** `fakepeer --listen --port 27315 --scenario desync --desync weather`, 12 s warten und `F4 → Diagnose` beobachten | Nach `2× 5-s-DESYNC` sendet LuzLink automatisch `Ev::Resync (26)`, meldet Abgleich im Feed und zählt in `F4 → Diagnose → Welt neu abgleichen` hoch — ohne Trennung/Teleport | offen |
 | RS02 | **S12.6* Manueller Abgleich & CSV:** In `F4 → Diagnose → Werkzeuge` **„Welt neu abgleichen (S12.6)“** drücken und `diag-*.txt` speichern | `diag-*.txt` enthält Block `Resync (S12.6)` und CSV führt `ev_resync_in,ev_resync_out` | offen |
-| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi` (`4.295.168` B), Manifest & `LuzHook.dll` (`2.203.136` B) mit SHA-256 installiert + Backup angelegt | offen |
-| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.16.2-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` eingetragen, Update bewahrt `LuzLink.ini` | offen |
+| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives --strict-abi` `477/477`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi` (`4.305.408` B), Manifest & `LuzHook.dll` (`2.203.136` B) mit SHA-256 installiert + Backup angelegt | offen |
+| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.17.0-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` für `Private,Public` eingetragen, Update bewahrt `LuzLink.ini` | offen |
 
 ### Live-Fix-Prüfungen (`OV-24`, `OV-25`, `OV-26` & `OV-27` — Pflicht vor Phase-A-Abnahme)
 
@@ -659,7 +659,7 @@ Für Live-Tests mit `fakepeer --listen --port 27339 --scenario mapui --verbose` 
 
 [Konzept](handy-bruecke.md) · [Engine-Befunde](research/handy.md) · [YSC-Native-Katalog](research/ysc-natives-1.0.2.1.md).
 Automatisierte 2-Prozess-Prüfung: `python -I tools\test-phonetrade.py build` (**Clean LAN + 30 % Loss / 30 ms Lag: ALL PASSED**).
-Live-Prüfung im Spiel auf Port `27340` mit `fakepeer --listen --port 27340 --scenario phonetrade --verbose` (bzw. 2 PCs unter **`LuzLink 0.16.2`** inkl. aktualisierter `LuzHook.dll` `2.203.136` B):
+Live-Prüfung im Spiel auf Port `27340` mit `fakepeer --listen --port 27340 --scenario phonetrade --verbose` (bzw. 2 PCs unter **`LuzLink 0.17.0`** inkl. aktualisierter `LuzHook.dll` `2.203.136` B):
 
 | # | Was tun | Worauf achten | Stand |
 |---|---|---|---|

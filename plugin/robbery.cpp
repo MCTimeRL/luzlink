@@ -240,9 +240,10 @@ void RobberyController::tick(Link& link, SharedWorld& shared, WantedController& 
         }
 
         // Check if local player is aiming at a clerk or bystander.
-        Entity aimTarget{};
-        const bool aiming = nativeExists(kGetFreeAimingAt) &&
-                            PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(0, reinterpret_cast<Any>(&aimTarget)) != FALSE;
+        alignas(16) Entity aimTarget{};
+        const int playerId = activeLocalPlayerId();
+        const bool aiming = playerId >= 0 && nativeExists(kGetFreeAimingAt) &&
+                            PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(playerId, reinterpret_cast<Any>(&aimTarget)) != FALSE;
         if (aiming && exists(aimTarget) && aimTarget != me && aimTarget != puppet &&
             ENTITY::IS_ENTITY_A_PED(aimTarget) != FALSE && PED::IS_PED_DEAD_OR_DYING(aimTarget, TRUE) == FALSE &&
             !(isProtected && isProtected(aimTarget))) {

@@ -124,6 +124,8 @@ bool startsLike(const std::string& text, const char* prefix) {
     return n.size() >= 16 && n.compare(0, 2, prefix) == 0;
 }
 
+bool isWrapWs(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
 }  // namespace
 
 const char* pathName(PathKind k, bool german) {
@@ -259,9 +261,29 @@ std::string codeIn(const std::string& text) {
     for (size_t i = 0; i + 3 <= text.size(); i++) {
         const char a = static_cast<char>(text[i] | 32), b = static_cast<char>(text[i + 1] | 32);
         if (a != 'l' || (b != 'z' && b != 'r') || text[i + 2] != '-') continue;
-        size_t end = i + 3;
-        while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '-')) end++;
-        const std::string code = text.substr(i, end - i);
+        if (i > 0 && std::isalnum(static_cast<unsigned char>(text[i - 1]))) continue;
+        std::string code = text.substr(i, 3);
+        size_t j = i + 3;
+        while (j < text.size()) {
+            const char c = text[j];
+            if (std::isalnum(static_cast<unsigned char>(c)) || c == '-') {
+                code += c;
+                ++j;
+                continue;
+            }
+            if (isWrapWs(c)) {
+                size_t k = j;
+                while (k < text.size() && isWrapWs(text[k])) ++k;
+                if (k < text.size() &&
+                    ((!code.empty() && code.back() == '-' && std::isalnum(static_cast<unsigned char>(text[k]))) ||
+                     (text[k] == '-' && k + 1 < text.size() &&
+                      std::isalnum(static_cast<unsigned char>(text[k + 1]))))) {
+                    j = k;
+                    continue;
+                }
+            }
+            break;
+        }
         if (b == 'z' ? looksLikeInvite(code) : looksLikeReturn(code)) return code;
     }
     return {};

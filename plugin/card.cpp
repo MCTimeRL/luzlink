@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.16.2";
+constexpr wchar_t kVersion[] = L"0.17.0";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -27,15 +27,38 @@ unsigned long long writeTime(const std::wstring& file) {
     return (static_cast<unsigned long long>(d.ftLastWriteTime.dwHighDateTime) << 32) | d.ftLastWriteTime.dwLowDateTime;
 }
 
+bool openClipboardRetry() {
+    for (int i = 0; i < 10; ++i) {
+        if (OpenClipboard(nullptr)) return true;
+        Sleep(2);
+    }
+    return false;
+}
+
+bool isInvisibleFormatChar(wchar_t c) {
+    return (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || c == 0x2060 || c == 0xFEFF;
+}
+
 // The printable ASCII of the clipboard, spaces only with SPACES.
 std::string clipboardText(bool spaces = false, size_t max = 64) {
     std::string out;
-    if (!OpenClipboard(nullptr)) return out;
+    if (!openClipboardRetry()) return out;
     if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
         if (const auto* w = static_cast<const wchar_t*>(GlobalLock(h))) {
-            for (; *w && out.size() < max; w++)
+            for (; *w && out.size() < max; w++) {
+                if (isInvisibleFormatChar(*w)) continue;
                 if (*w > 32 && *w < 127) out.push_back(static_cast<char>(*w));
                 else if (spaces && !out.empty() && out.back() != ' ') out.push_back(' ');
+            }
+            GlobalUnlock(h);
+        }
+    } else if (HANDLE h = GetClipboardData(CF_TEXT)) {
+        if (const auto* s = static_cast<const char*>(GlobalLock(h))) {
+            for (; *s && out.size() < max; s++) {
+                const unsigned char uc = static_cast<unsigned char>(*s);
+                if (uc > 32 && uc < 127) out.push_back(*s);
+                else if (spaces && !out.empty() && out.back() != ' ') out.push_back(' ');
+            }
             GlobalUnlock(h);
         }
     }
@@ -44,7 +67,7 @@ std::string clipboardText(bool spaces = false, size_t max = 64) {
 }
 
 bool copyText(const std::string& s) {
-    if (!OpenClipboard(nullptr)) return false;
+    if (!openClipboardRetry()) return false;
     EmptyClipboard();
     const std::wstring w = wide(s);
     HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t));
@@ -64,6 +87,36 @@ bool copyText(const std::string& s) {
 bool addressChar(wchar_t c) {
     return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || c == L'.' ||
            c == L':' || c == L'-' || c == L'_' || c == L' ' || c == L'[' || c == L']';
+}
+
+// Extracts the first clean address/host/code token (stripping surrounding chat text) for Join/Reply paste.
+std::string sanitizeAddressPaste(const std::string& clip, size_t max) {
+    size_t i = 0;
+    while (i < clip.size() && clip[i] == ' ') ++i;
+    std::string out;
+    for (; i < clip.size() && out.size() < max; ++i) {
+        const char c = clip[i];
+        if (c == ' ') {
+            if (!out.empty()) break;
+            continue;
+        }
+        if (addressChar(static_cast<wchar_t>(static_cast<unsigned char>(c)))) out.push_back(c);
+    }
+    return out;
+}
+
+// Fast non-blocking check whether a pasted string looks like an IPv4 / IPv6 / host:port address.
+bool looksLikeIpTarget(const std::string& s) {
+    if (s.size() < 7 || s.size() > 64) return false;
+    if (s.front() == '[' && s.find(']') != std::string::npos && s.find(':') != std::string::npos) return true;
+    int dots = 0, colons = 0, digits = 0;
+    for (unsigned char c : s) {
+        if (c >= '0' && c <= '9') ++digits;
+        else if (c == '.') ++dots;
+        else if (c == ':') ++colons;
+        else if (!((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+    }
+    return (dots == 3 && digits >= 4) || colons >= 2;
 }
 
 // A code is long: its start is enough to recognise it.
@@ -130,9 +183,9 @@ void Card::toggle() {
     wake();
 }
 
-void Card::key(uint32_t vk, wchar_t ch, bool ctrl) {
+void Card::key(uint32_t vk, wchar_t ch, bool ctrl, bool shift) {
     std::lock_guard<std::mutex> l(keysLock_);
-    if (keys_.size() < 64) keys_.push_back({vk, ch, ctrl});
+    if (keys_.size() < 64) keys_.push_back({vk, ch, ctrl, shift});
 }
 
 bool Card::active() {
@@ -309,6 +362,25 @@ std::vector<Card::Row> Card::rows() const {
                        L"and press Enter, and both PCs open the way to each other.",
                        L"Nur wenn dein Mitspieler dich nicht erreicht: Sein F4 zeigt dann einen Antwortcode. Hier "
                        L"einfügen (Strg+V) und Enter, dann öffnen beide PCs den Weg zueinander."));
+                if (!view_->meet.publicAddr.empty()) {
+                    Row pub{K::Address, tr(L"Public IP (Direct)", L"Öffentliche IP (Direkt)"),
+                            tr(L"Your internet IP and UDP port (needs UPnP / router port forwarding, or share the LZ-... invite code for automatic UDP punch). Enter copies.",
+                               L"Deine Internet-IP mit UDP-Port (erfordert UPnP / Portfreigabe am Router; ohne Portfreigabe einfach LZ-... + Antwortcode LR-... nutzen). Enter kopiert sie."),
+                            view_->meet.publicAddr, "Direct"};
+                    r.push_back(std::move(pub));
+                }
+                for (const auto& a : view_->addresses) {
+                    if (a.kind == "LAN" || a.kind == "Tailscale") {
+                        Row loc{K::Address, wide(a.kind) + tr(L" IP", L"-IP"),
+                                a.kind == "Tailscale"
+                                    ? tr(L"Direct Tailscale VPN address: works without port forwarding if both run Tailscale. Enter copies.",
+                                         L"Direkte Tailscale-VPN-Adresse: klappt ohne Portfreigabe, wenn beide Tailscale nutzen. Enter kopiert sie.")
+                                    : tr(L"For a partner in the exact same Wi-Fi/LAN (not over the internet). Enter copies.",
+                                         L"Nur für einen PC im exakt selben WLAN/Heimnetz (nicht übers Internet). Enter kopiert sie."),
+                                a.text, a.kind};
+                        r.push_back(std::move(loc));
+                    }
+                }
             }
             if (!connected && view_->guest && !view_->meet.returnCode.empty()) {
                 add(K::MyCode, tr(L"Your return code", L"Dein Antwortcode"),
@@ -718,9 +790,9 @@ std::vector<Card::Row> Card::rows() const {
                  L"between builds. A different one is refused.",
                  L"Beide Spiele brauchen denselben Build (dasselbe VODKA-Update): Code und Adressen des Spiels "
                  L"unterscheiden sich zwischen Builds. Ein anderer wird abgewiesen."},
-                {L"Major and minor version must match (0.16.x with 0.16.x): they decide what LuzLink sends and does. A "
+                {L"Major and minor version must match (0.17.x with 0.17.x): they decide what LuzLink sends and does. A "
                  L"different patch only shows here.",
-                 L"Haupt- und Nebenversion müssen gleich sein (0.16.x mit 0.16.x): Sie bestimmen, was LuzLink sendet und "
+                 L"Haupt- und Nebenversion müssen gleich sein (0.17.x mit 0.17.x): Sie bestimmen, was LuzLink sendet und "
                  L"tut. Ein anderer Patch steht nur hier."},
                 {L"The hook under LuzLink. Different versions still connect; if something acts up, update both.",
                  L"Der Hook unter LuzLink. Andere Versionen verbinden sich trotzdem; zickt etwas, beide aktualisieren."},
@@ -762,9 +834,9 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.16.2)", L"Versionshinweise (0.16.2)"),
-            tr(L"Highlights of LuzLink 0.16.2 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.16.2 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        add(K::ReleaseNotes, tr(L"Release notes (0.17.0)", L"Versionshinweise (0.17.0)"),
+            tr(L"Highlights of LuzLink 0.17.0 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.17.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
     } else if (tab_ == 2) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
@@ -2192,7 +2264,22 @@ void Card::activate(const Row& r, double t) {
         break;
     }
     case K::Join: {
-        if (join_.empty()) return say(tr(L"Paste the invite code or an address first", L"Erst Einladungscode oder Adresse eingeben"), Tone::Warning, t);
+        if (join_.empty()) {
+            const std::string clip = clipboardText(true, 2000);
+            const std::string code = codeIn(clip);
+            const std::string addr = code.empty() ? sanitizeAddressPaste(clip, 256u) : std::string();
+            const std::string cand = !code.empty() ? code : (looksLikeIpTarget(addr) ? addr : std::string());
+            if (!cand.empty()) {
+                join_ = cand.substr(0, 256u);
+                say(tr(L"Pasted from clipboard — press Enter again to join",
+                       L"Aus Zwischenablage eingefügt — nochmal Enter zum Beitreten"),
+                    Tone::Success, t);
+                return;
+            }
+            return say(tr(L"Copy the invite code or IP, then press Ctrl+V (or Enter)",
+                          L"Erst Einladungscode oder IP kopieren, dann Strg+V (oder Enter)"),
+                       Tone::Warning, t);
+        }
         const bool willGate = !view_->preflight.canProceed ||
                               (view_->preflight.config.warnBeforeFirstConnect && !view_->preflight.sessionConfirmed);
         bridge_->push({Cmd::Join, join_, 0});
@@ -2214,6 +2301,15 @@ void Card::activate(const Row& r, double t) {
         if (copyText(view_->meet.returnCode)) say(tr(L"Return code copied: send it to the host", L"Antwortcode kopiert: an den Host schicken"), Tone::Success, t);
         return;
     case K::Reply:
+        if (reply_.empty()) {
+            const std::string code = codeIn(clipboardText(true, 2000));
+            if (looksLikeReturn(code)) {
+                reply_ = code.substr(0, 256u);
+                return say(tr(L"Return code pasted — press Enter again to open way",
+                              L"Antwortcode eingefügt — nochmal Enter zum Verbinden"),
+                           Tone::Success, t);
+            }
+        }
         if (!looksLikeReturn(reply_)) return say(tr(L"Paste your partner's return code (LR-…)", L"Antwortcode des Gasts einfügen (LR-…)"), Tone::Warning, t);
         bridge_->push({Cmd::Join, reply_, 0});  // a return code while hosting is punched
         reply_.clear();
@@ -2590,8 +2686,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.16.2")) {
-            say(tr(L"Copied release URL for v0.16.2", L"Release-Link zu v0.16.2 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.17.0")) {
+            say(tr(L"Copied release URL for v0.17.0", L"Release-Link zu v0.17.0 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -2608,19 +2704,46 @@ void Card::onKey(const Key& k, double t) {
     std::string* f = field(r.k);
     // Typing into the chosen field: digits, letters, dots, colons, also from the number pad.
     if (f) {
-        const size_t most = r.k == K::Join || r.k == K::Reply ? 220u : 64u;  // an invite code is long
-        if (k.ctrl && k.vk == 'V') {
-            // A code out of a whole message replaces what was there.
-            const std::string code = r.k == K::Join || r.k == K::Reply ? codeIn(clipboardText(true, 2000)) : std::string();
-            if (!code.empty()) {
-                *f = code.substr(0, most);
+        const size_t most = r.k == K::Join || r.k == K::Reply ? 256u : 64u;  // invite/return codes are long
+        const bool doPaste = (k.ctrl && (k.vk == 'V' || k.vk == 'v')) || (k.shift && k.vk == VK_INSERT);
+        if (doPaste) {
+            const std::string clip = clipboardText(true, 2000);
+            if (clip.empty()) {
+                say(tr(L"Clipboard is empty or busy — copy again", L"Zwischenablage leer oder blockiert — nochmal kopieren"),
+                    Tone::Warning, t);
                 return;
             }
-            for (char c : clipboardText(false, most))
-                if (r.k != K::Port || (c >= '0' && c <= '9')) f->push_back(c);
-            if (f->size() > most) f->resize(most);
+            if (r.k == K::Join || r.k == K::Reply) {
+                const std::string code = codeIn(clip);
+                if (!code.empty()) {
+                    *f = code.substr(0, most);
+                    say(tr(L"Code pasted: ", L"Code eingefügt: ") + shortCode(*f), Tone::Success, t);
+                    return;
+                }
+                const std::string clean = sanitizeAddressPaste(clip, most);
+                if (clean.empty()) {
+                    say(tr(L"Clipboard has no invite code or IP address",
+                           L"Zwischenablage enthält keinen Code und keine IP"),
+                        Tone::Warning, t);
+                    return;
+                }
+                *f = clean;
+                say(tr(L"Pasted: ", L"Eingefügt: ") + shortCode(*f), Tone::Success, t);
+                return;
+            }
+            if (r.k == K::Port) {
+                std::string digits;
+                for (char c : clip)
+                    if (c >= '0' && c <= '9' && digits.size() < 5) digits.push_back(c);
+                if (!digits.empty()) {
+                    *f = std::move(digits);
+                    portDirty_ = true;
+                }
+                return;
+            }
+            for (char c : clip)
+                if (f->size() < 32u) f->push_back(c);
             if (r.k == K::Name) nameDirty_ = true;
-            if (r.k == K::Port) portDirty_ = true;
             return;
         }
         if (k.ctrl && k.vk == 'A') {
@@ -4232,19 +4355,17 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.16.2  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.16.2  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.17.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.17.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• 0.16.2 Story Fixes (S8): deterministic ASLR-free flowDigest, working guest save restore via getSavesPath/getSaveBackups, Preflight mods\\Luz\\saves lookup, >120 m & >160 m/s checkpoint guard, solo-mission protag guard & blip script-table check.\n"
-                L"• 0.16.1 Fixes: zero-flicker TALK/TAUNT focus prompts (pinned GXT hashes 0xE1F742F4/0x5BFB936A, 600 ms silence), S15 unarmed 0x5595784F filter & phone log.\n"
-                L"• S15 Phone & Trade Bridge: in-phone LuzLink + LuzMenu tiles, native BuckMe Co-op banner, cross-save bank/cash/weapon+12-attachment/ammo escrow, CRC32 ledger & 2 1.0.2.1 ABI fixes (6,797 YSC RVAs).\n"
-                L"• S14 Focus Menu & S16 Map UI: aim at partner (RMB/LT) for swap/greet/cash/medkit/revive, zero-lag GPU nametags, dual waypoints, passenger nav pill & clickable map dots.\n"
-                L"• Verified offline: 8,344 checks, 34 UDP suites, 478 native hashes (0 ABI warnings). Live tests in docs/live-tests.md.",
-                L"• 0.16.2 Story-Fixes (S8): deterministischer ASLR-freier flowDigest, echte Gast-Save-Rückkehr (getSavesPath/getSaveBackups), Preflight mods\\Luz\\saves, >120 m & >160 m/s Checkpoint-Schutz, Solo-Protagonist- & Blip-Guard.\n"
-                L"• 0.16.1 Fixes: flimmerfreie TALK/TAUNT-Fokus-Prompts (gepinnte GXT-Hashes 0xE1F742F4/0x5BFB936A, 600 ms Silence), S15 Fäuste-Filter (0x5595784F) & Handy-Log.\n"
-                L"• S15 Handy- & Handelsbrücke: LuzLink- & LuzMenu-Kacheln im Handy, BuckMe-Koop-Banner, Cross-Save-Konto-/Bar-/Waffen+12-Aufsatz-/Munitions-Escrow & CRC32-Ledger.\n"
-                L"• S14 Fokus-Menü & S16 Karten-UI: Partner anvisieren (RMB/LT), Null-Lag-Kopfschild, Dual-Wegpunkte, Beifahrer-Navi-Pille & klickbare Karten-Punkte.\n"
-                L"• Offline geprüft: 8.344 Checks, 34 UDP-Suiten, 478 Natives (0 ABI-Warnungen). Live-Tests in docs/live-tests.md.");
+                L"• 0.17.0 2-PC & Audit Release: reliable Ctrl+V / Shift+Ins / Enter auto-paste, wrapped codeIn fix, Host Public/LAN IP view & Private+Public firewall rule.\n"
+                L"• Native 1.0.2.1 & S14 Fixes: true rad/deg vehicle/entity rotation, IS_PED_DUCKING blacklisted, GET_CLOSEST_OBJECT_OF_TYPE ABI, VODKA getGameBase() for S14 GXT/Viewport, global prompt suppression & lock-on quiet Greet.\n"
+                L"• Story Co-op & Phone Bridge (S8 / S15 / S16): ASLR-free flowDigest, real guest save restore, Preflight mods\\Luz\\saves, 3-tab PhoneTrade + BuckMe Co-op & dual waypoints.\n"
+                L"• Verified offline: 8,346 checks, 34/34 UDP suites ALL PASSED, 477/477 YSC-confirmed natives (0 warnings). Both PCs must run 0.17.x.",
+                L"• 0.17.0 2-PC- & Audit-Release: robustes Strg+V / Umschalt+Einfg / Enter-Auto-Paste, Umbruch-CodeIn, direkte Host-IP-Anzeige (Öffentlich/LAN) & Firewall Privat+Öffentlich.\n"
+                L"• Native 1.0.2.1 & S14-Fixes: echte Rad/Deg-Rotation, IS_PED_DUCKING-Blacklist, GET_CLOSEST_OBJECT_OF_TYPE-ABI, VODKA getGameBase() für S14-GXT/Viewport & ruhiges Grüßen.\n"
+                L"• Story-Koop & Handy-Brücke (S8 / S15 / S16): ASLR-freier flowDigest, Gast-Save-Rückkehr, Preflight mods\\Luz\\saves, PhoneTrade + BuckMe Koop & Dual-Wegpunkte.\n"
+                L"• Offline geprüft: 8.346 Checks, 34/34 UDP-Suiten ALL PASSED, 477/477 YSC-Natives (0 Warnungen). Beide PCs brauchen 0.17.x.");
             break;
         case K::Join:
         case K::Last:

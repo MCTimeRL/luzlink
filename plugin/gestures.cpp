@@ -9,6 +9,10 @@ namespace luzlink::game {
 
 namespace {
 
+// Verified GTA VI 1.0.2.1 GET_CLOSEST_OBJECT_OF_TYPE: arg0=Vector3 coords (16B), arg2=uint64_t 64-bit model hash.
+// natives.h declares arg0 as Entity and arg2 as 32-bit Hash, so invoke directly with nativeExists() guard.
+constexpr uint64_t kGetClosestObjectOfType = 0xB6C9BC961EBC05DDull;
+
 // Parses both decimal ("12345") and hex ("0x1A2B3C4D") hashes from LuzLink.ini.
 uint32_t readIniHash(const std::wstring& ini, const wchar_t* section, const std::wstring& key) {
     wchar_t buf[64] = {};
@@ -48,7 +52,7 @@ bool GestureReader::handsActive(uint32_t now) const {
     return handsPed.valid() && p.valid() && handsPed == p && timeDiff(now, handsAt) < 3000;
 }
 
-bool GestureReader::handsUp(uint32_t now) {
+bool GestureReader::handsUp(uint32_t now, bool allowWhileLockon) {
     const Entity p = activeLocalPed();
     if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || ENTITY::IS_ENTITY_DEAD(p)) return false;
     // Toggle off early if hands are already raised.
@@ -58,8 +62,9 @@ bool GestureReader::handsUp(uint32_t now) {
         lastReadMs = 0;
         return true;
     }
+    const bool freeAimBlocked = !allowWhileLockon && (PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId()) != FALSE);
     if (!PLAYER::IS_PLAYER_CONTROL_ON(activeLocalPlayerId()) || !PED::IS_PED_ON_FOOT(p) ||
-        PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId()) || PED::IS_PED_RAGDOLL(p) ||
+        freeAimBlocked || PED::IS_PED_RAGDOLL(p) ||
         ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_CLIMBING(p) ||
         PED::IS_PED_USING_ANY_SCENARIO(p, FALSE) || PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE) ||
         MOBILE::_IS_PED_MOBILE_PHONE_ACTIVE(p) || TASK::IS_PED_RUNNING_TASK_ITEM_INTERACTION(p, FALSE) ||
@@ -93,9 +98,17 @@ Animation GestureReader::read(const PedState& ped) {
     cachedLocalObject = {};
     Animation a;
     if (PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId())) {
-        handsPed = {};
-        cachedAnim = {};
-        return a;
+        // Keep unarmed greet/hands-up pose alive while targeting the co-op partner with LT/RMB; cancel if armed.
+        const bool keepHands = (handsPed == p && timeDiff(ped.timeMs, handsAt) < 3000) && [&]() {
+            const uint32_t cur = WEAPON::GET_SELECTED_PED_WEAPON(p);
+            const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(p);
+            return cur == 0 || cur == unarmed;
+        }();
+        if (!keepHands) {
+            handsPed = {};
+            cachedAnim = {};
+            return a;
+        }
     }
     const bool phoneTask = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE) != FALSE;
     const bool phoneAct = MOBILE::_IS_PED_MOBILE_PHONE_ACTIVE(p) != FALSE;
@@ -195,7 +208,11 @@ bool GesturePlayer::faceTarget(Entity p, const Animation& a, const GestureReader
         TASK::TASK_TURN_PED_TO_FACE_ENTITY(p, obj, 800, 0.f, 0.f, 0.f);
         return true;
     }
-    const Entity obj = OBJECT::GET_CLOSEST_OBJECT_OF_TYPE(p, 3.f, static_cast<Hash>(a.model), FALSE, FALSE, FALSE);
+    const Entity obj =
+        nativeExists(kGetClosestObjectOfType)
+            ? lh::invoke<Entity>(kGetClosestObjectOfType, ENTITY::GET_ENTITY_COORDS(p, FALSE), 3.f, a.model, FALSE,
+                                 FALSE, FALSE)
+            : Entity{};
     if (obj.valid() && ENTITY::DOES_ENTITY_EXIST(obj) && modelOf(obj) == a.model &&
         length(fromGame(ENTITY::GET_ENTITY_COORDS(obj, FALSE)) - a.point) <= 0.5f) {
         TASK::TASK_TURN_PED_TO_FACE_ENTITY(p, obj, 800, 0.f, 0.f, 0.f);

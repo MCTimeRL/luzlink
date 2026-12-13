@@ -231,7 +231,8 @@ Move moveOf(Entity p, bool inVehicle) {
     }
     if (PED::IS_PED_JUMPING(p)) return Move::Jump;
     if (PED::IS_PED_GOING_INTO_COVER(p) || PED::IS_PED_AIMING_FROM_COVER(p)) return Move::Cover;
-    if (PED::IS_PED_DUCKING(p)) return Move::Duck;
+    // Note: 0x4A3A181499F79EF6 (named PED::IS_PED_DUCKING in natives.h) is _IS_PED_EFFECT_ACTIVE in 1.0.2.1
+    // (0x04BD0260 -> 0x02DBE800), which triggers false Move::Duck whenever a ped status effect is active.
     if (TASK::IS_PED_SPRINTING(p)) return Move::Sprint;
     if (TASK::IS_PED_RUNNING(p)) return Move::Run;
     if (TASK::IS_PED_WALKING(p)) return Move::Walk;
@@ -504,7 +505,7 @@ bool LocalReader::read(uint32_t now, PedState& ped, VehicleState& veh, bool& has
     veh.pos = vpos;
     veh.vel = vehKnown_ ? velocity(vpos, lastVehPos_, now - lastVehAt_) : Vec3{};
     lastVehPos_ = vpos, lastVehAt_ = now, vehKnown_ = true;
-    veh.rot = fromGame(ENTITY::GET_ENTITY_ROTATION(v, 2));
+    veh.rot = rotRadToDeg(fromGame(ENTITY::GET_ENTITY_ROTATION(v, 2)));
     hasVeh = true;
     return true;
 }
@@ -715,7 +716,7 @@ bool Puppet::ensureVehicle(const VehicleState& v) {
     veh_ = {};
     seated_ = false;
     Vehicle car;
-    if (!spawnVehicle(v.model, toGame(v.pos), v.rot.z, &car) || !car.valid()) return false;  // rot.z: degrees
+    if (!spawnVehicle(v.model, toGame(v.pos), v.rot.z * (kPi / 180.f), &car) || !car.valid()) return false;  // spawnVehicle takes radians
     veh_ = car;
     entityTrack(veh_);
     vehModel_ = v.model;
@@ -737,7 +738,7 @@ bool Puppet::applyVehicle(const VehicleState& v, Vec3 at, PuppetMode mode) {
     if (mode == PuppetMode::Teleport || distant) {
         if (mode != PuppetMode::Teleport && haveTarget_) snapped_ = true;
         place(veh_, v.pos, vehBias_);
-        ENTITY::SET_ENTITY_ROTATION(veh_, toGame(v.rot), 2, FALSE);
+        ENTITY::SET_ENTITY_ROTATION(veh_, toGame(rotDegToRad(v.rot)), 2, FALSE);
         ENTITY::SET_ENTITY_VELOCITY(veh_, toGame(v.vel));
         return true;
     }
@@ -748,13 +749,14 @@ bool Puppet::applyVehicle(const VehicleState& v, Vec3 at, PuppetMode mode) {
     pull.z *= vprof.pullZScale;
     // At most 20 deg/frame on ground (35 deg/frame for aircraft aerobatics): prevents single-frame flips (T10d).
     const float maxStep = vprof.isAir ? 35.f : 20.f;
-    const Vec3 now = fromGame(ENTITY::GET_ENTITY_ROTATION(veh_, 2));
+    const Vec3 now = rotRadToDeg(fromGame(ENTITY::GET_ENTITY_ROTATION(veh_, 2)));
     auto step = [maxStep](float from, float to) {
-        float d = std::fmod(to - from + 540.f, 360.f) - 180.f;
+        const float d = std::remainder(to - from, 360.f);
         return from + std::fmax(-maxStep, std::fmin(maxStep, d));
     };
-    ENTITY::SET_ENTITY_ROTATION(veh_, toGame(Vec3{step(now.x, v.rot.x), step(now.y, v.rot.y), step(now.z, v.rot.z)}), 2,
-                                FALSE);
+    ENTITY::SET_ENTITY_ROTATION(
+        veh_, toGame(rotDegToRad(Vec3{step(now.x, v.rot.x), step(now.y, v.rot.y), step(now.z, v.rot.z)})), 2,
+        FALSE);
     ENTITY::SET_ENTITY_VELOCITY(veh_, toGame(v.vel + pull));
     // Its turn comes from the rotation set above; a spin left from the physics would rock it until the next frame.
     ENTITY::SET_ENTITY_ANGULAR_VELOCITY(veh_, Vector3{});

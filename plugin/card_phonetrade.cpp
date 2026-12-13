@@ -137,6 +137,7 @@ void Card::tickPhoneTrade(double t) {
         }
         if (ptInRect(mx, my, phoneRectPrimaryBtn_)) {
             lastPhoneClickAt_ = t;
+            if (phoneTab_ == 0) phoneTab0Row_ = 3;  // Send button always corresponds to row 3
             phoneKeyPressed({VK_RETURN, 0, false});
             return;
         }

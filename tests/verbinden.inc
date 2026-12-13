@@ -67,6 +67,12 @@ static void testInviteCodes() {
 
     CHECK(codeIn("hier: " + code + " bis gleich!") == code && codeIn(code) == code && codeIn("LZ-nope") == "" &&
           codeIn("alz-192.168.1.2") == "" && codeIn("") == "");
+    const size_t splitAt = code.find('-', 10);
+    if (splitAt != std::string::npos) {
+        const std::string wrapped1 = "Discord:\n" + code.substr(0, splitAt + 1) + "\r\n " + code.substr(splitAt + 1) + " bis gleich";
+        const std::string wrapped2 = "Chat: " + code.substr(0, splitAt) + "\n" + code.substr(splitAt) + " ok";
+        CHECK(codeIn(wrapped1) == code && codeIn(wrapped2) == code);
+    }
 
     ReturnCode r;
     std::copy_n(fp.begin(), r.tag.size(), r.tag.begin());

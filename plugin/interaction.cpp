@@ -17,6 +17,7 @@
 #include <cstring>
 
 #include "gxt_hook.h"
+#include "main.h"
 #include "natives.h"
 
 namespace luzlink {
@@ -74,15 +75,13 @@ bool isCanonicalPtr(uintptr_t p) {
 }
 
 uintptr_t verifiedGameBaseInteraction() {
-    static int cached = -1;
-    static uintptr_t base = 0;
-    if (cached != -1) return cached ? base : 0;
-    HMODULE mod = GetModuleHandleW(nullptr);
-    if (!mod) {
-        cached = 0;
-        return 0;
-    }
-    const auto b = reinterpret_cast<uintptr_t>(mod);
+    static uintptr_t cachedBase = 0;
+    if (cachedBase != 0) return cachedBase;
+    if (getGameVersion() != static_cast<int>(kExpectedBuildTs)) return 0;
+
+    // Under VODKA, GetModuleHandleW(nullptr) returns larp.exe instead of larp-image-*.dll; use LuzHook's getGameBase().
+    const auto b = reinterpret_cast<uintptr_t>(getGameBase());
+    if (!isCanonicalPtr(b)) return 0;
     uint32_t ts = 0;
     __try {
         const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(b);
@@ -93,9 +92,11 @@ uintptr_t verifiedGameBaseInteraction() {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ts = 0;
     }
-    cached = (ts == kExpectedBuildTs) ? 1 : 0;
-    if (cached) base = b;
-    return cached ? base : 0;
+    if (ts == kExpectedBuildTs) {
+        cachedBase = b;
+        return cachedBase;
+    }
+    return 0;
 }
 
 void deletePromptHandleSeh(int handle) {
@@ -122,6 +123,48 @@ void modifyGlobalPromptSeh(int playerId, uint32_t promptHash, int mode, BOOL sho
         PLAYER::_MODIFY_PLAYER_UI_PROMPT(playerId, promptHash, mode, show);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+}
+
+// Read currently active vanilla prompt CUIPrompt* pointers from GTA VI 1.0.2.1 CInteractionManager
+// ([image+0xA9B3E18]) under SEH. Each CInteractionPrompt* stores its CUIPrompt* at +0x1F0 (verified 0x036EEE47,
+// 0x036C13BE, 0x00503C87) and wrapper->uiPrompt at *(*(uintptr_t*)(p+0x610)) (verified 0x00504782).
+size_t collectActiveInteractionUiPromptsSeh(uintptr_t* outUis, size_t maxCount) {
+    const uintptr_t base = verifiedGameBaseInteraction();
+    if (!base || !outUis || maxCount == 0) return 0;
+    size_t n = 0;
+    auto pushUnique = [&](uintptr_t u) {
+        if (!isCanonicalPtr(u) || n >= maxCount) return;
+        for (size_t k = 0; k < n; ++k) {
+            if (outUis[k] == u) return;
+        }
+        outUis[n++] = u;
+    };
+    __try {
+        const uintptr_t mgr = *reinterpret_cast<const uintptr_t*>(base + kRvaInteractionMgrPtr);
+        if (!isCanonicalPtr(mgr)) return 0;
+        const uint32_t cnt = *reinterpret_cast<const uint32_t*>(mgr + 0xACu);
+        if (cnt == 0 || cnt > 256u) return 0;
+        const auto* arr = reinterpret_cast<const uintptr_t*>(mgr + 0xB0u);
+        for (uint32_t i = 0; i < cnt && n < maxCount; ++i) {
+            const uintptr_t p = arr[i];
+            if (!isCanonicalPtr(p)) continue;
+            const int32_t st = *reinterpret_cast<const int32_t*>(p + 0x70u);
+            const uint32_t h = *reinterpret_cast<const uint32_t*>(p + 0x24u);
+            const bool isTalkOrTaunt = (h == 0x25D7AD80u || h == 0x40586182u || h == 0x0735956Du ||
+                                        h == kHashLockonPos || h == kHashLockonNeg);
+            if (!isTalkOrTaunt && st != 1 && st != 7 && st != 8 && st != 9) continue;
+            const uintptr_t ui1 = *reinterpret_cast<const uintptr_t*>(p + 0x1F0u);
+            if (isCanonicalPtr(ui1)) pushUnique(ui1);
+            const uintptr_t wrap = *reinterpret_cast<const uintptr_t*>(p + 0x610u);
+            if (isCanonicalPtr(wrap)) {
+                const uintptr_t ui2 = *reinterpret_cast<const uintptr_t*>(wrap);
+                if (isCanonicalPtr(ui2)) pushUnique(ui2);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return n;
+    }
+    return n;
 }
 
 // Read currently active vanilla prompt hashes from GTA VI 1.0.2.1 CInteractionManager ([image+0xA9B3E18]) under SEH.
@@ -702,28 +745,37 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
     const bool nativeGxtMode = (cfg.style != InteractionStyle::Anchor) && GxtTextHook::active();
 
     // 2. When Native GXT mode is active on foot: KEEP GTA VI's native TALK/TAUNT rows visible so our GXT hook
-    //    replaces their text natively, AND intercept their button presses + silence vanilla ambient speech!
+    //    replaces their text natively, force-enable their CUIPrompt instances (bit 0 via 0x00508870 so neither row
+    //    looks greyed out on our partner ped!), AND intercept their button presses + silence vanilla ambient speech!
     //    In Anchor (Luz-HUD overlay) mode: cleanly suppress vanilla TALK/TAUNT instead.
+    bool nativeTapSlot0 = false;
+    bool nativeTapSlot1 = false;
     if (nativeGxtMode && in.nativeFocus && !in.sameVehicle) {
         applyVanillaPromptOverride(lf.playerId, puppetPed, false, false);
+        uintptr_t activeUis[8] = {};
+        const size_t uiCount = collectActiveInteractionUiPromptsSeh(activeUis, 8);
+        GxtTextHook::setForceEnablePrompts(activeUis, uiCount);
+
         bool talkHeld = false;
         bool talkJust = false;
         bool tauntJust = false;
         const bool silenceWin = (silenceVanillaSpeechUntilMs_ != 0 &&
                                  static_cast<int32_t>(nowMs - silenceVanillaSpeechUntilMs_) < 0);
         pollVanillaPromptInputsSeh(lf.me, puppetPed, silenceWin, talkHeld, talkJust, tauntJust);
+        talkJust = talkJust || keys.nativeSlot0Pressed;
+        tauntJust = tauntJust || keys.nativeSlot1Pressed;
         if (talkJust || tauntJust) silenceVanillaSpeechUntilMs_ = nowMs + 600u;
-        // Route native TALK -> Slot 0 (SwapLeads / Revive / CompanionHold), native TAUNT -> Slot 1 (Greet / Give500).
+
         if (in.peerDowned) {
             if (talkHeld) in.keyReviveHeld = true;
-        } else if (resolver_.frame().context == InteractionContext::Companion) {
-            if (talkJust) in.keyCompanionPressed = true;
             if (tauntJust) in.keyGivePressed = true;
         } else {
-            if (talkHeld) in.keySwapHeld = true;
-            if (tauntJust) in.keyGreetPressed = true;
+            // Remember native (A) / (X) taps to dispatch directly to the exact visible slots[0] / slots[1] below!
+            nativeTapSlot0 = talkJust;
+            nativeTapSlot1 = tauntJust;
         }
     } else {
+        GxtTextHook::clearForceEnablePrompts();
         // Luz-HUD Anchor mode (or not focused): suppress vanilla TALK/TAUNT cleanly when in Anchor mode.
         applyVanillaPromptOverride(lf.playerId, puppetPed, in.nativeFocus && !in.sameVehicle,
                                    !nativeGxtMode && cfg.hideVanillaTaunt && puppetPed.valid());
@@ -731,6 +783,22 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
 
     // 3. Resolve context, hold timer, abort guards & action trigger in pure core.
     out.triggeredAction = resolver_.tick(in, nowMs);
+
+    // 3b. In Native GXT mode, tapping GTA VI's native (A) / (X) buttons directly triggers the exact action shown on
+    //     row 0 / row 1 (e.g. Page 1: (A) Charakter tauschen, (X) Grüßen / Spruch; Page 2: slots[0] / slots[1])!
+    if (out.triggeredAction == InteractionAction::None && (nativeTapSlot0 || nativeTapSlot1)) {
+        const auto& slots = resolver_.frame().slots;
+        const bool tapReady = (lastNativeTapMs_ == 0 || static_cast<uint32_t>(nowMs - lastNativeTapMs_) >= 350u);
+        if (tapReady) {
+            if (nativeTapSlot0 && !slots.empty() && slots[0].enabled) {
+                out.triggeredAction = slots[0].action;
+                lastNativeTapMs_ = nowMs ? nowMs : 1u;
+            } else if (nativeTapSlot1 && slots.size() > 1 && slots[1].enabled) {
+                out.triggeredAction = slots[1].action;
+                lastNativeTapMs_ = nowMs ? nowMs : 1u;
+            }
+        }
+    }
 
     // 4. Sync optional _UI_PROMPT_* handles and poll native completions.
     syncNativePrompts(puppetPed, resolver_.frame().context);

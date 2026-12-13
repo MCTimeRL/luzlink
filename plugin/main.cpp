@@ -46,6 +46,8 @@ enum IntPressBit : uint32_t {
     kIntPressPage = 1u << 2,
     kIntPressCompanion = 1u << 3,
     kIntPressAlt = 1u << 4,
+    kIntPressNative0 = 1u << 5,
+    kIntPressNative1 = 1u << 6,
 };
 // S1.7: the script fiber's last frame, and LuzLink's own thread that keeps the link alive while there is none.
 std::atomic<uint64_t> g_tickAt{0};
@@ -117,20 +119,19 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
         if (!wasDownBefore) card->toggle();
         return;
     }
+    const bool altGr = (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
+    const bool ctrl = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) && !altGr;
     if (g_bridge.open) {  // the card takes every key, repeats included (holding Backspace)
-        const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);
-        card->key(key, ctrl ? 0 : typed(key, scan), ctrl);
+        card->key(key, ctrl ? 0 : typed(key, scan), ctrl, shift);
         return;
     }
     if (g_bridge.chatOpen) {  // S10.5: the chat line takes every key; its own opening key does not repeat into it
         if (wasDownBefore && (key == s_opener || key == VK_RETURN || key == VK_ESCAPE)) return;
-        const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);
-        card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl);
+        card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl, shift);
         return;
     }
     if (g_bridge.phoneAppOpen.load(std::memory_order_acquire)) {  // S15: smartphone app takes every key while open
-        const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);
-        card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl);
+        card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl, shift);
         return;
     }
     if (wasDownBefore) return;
@@ -164,11 +165,23 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
     // S14.3: capture interaction tap keys ONLY while the target-focus menu is active!
     if (g_bridge.interactionActive.load(std::memory_order_acquire) && !shift &&
         !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
-        if (key == 'Q' || key == VK_GAMEPAD_A) g_intPresses.fetch_or(kIntPressGreet, std::memory_order_acq_rel);
-        else if (key == 'G' || key == VK_GAMEPAD_X) g_intPresses.fetch_or(kIntPressGive, std::memory_order_acq_rel);
-        else if (key == VK_TAB || key == VK_GAMEPAD_RIGHT_SHOULDER) g_intPresses.fetch_or(kIntPressPage, std::memory_order_acq_rel);
-        else if (key == 'H') g_intPresses.fetch_or(kIntPressCompanion, std::memory_order_acq_rel);
-        else if (key == 'T' || key == VK_GAMEPAD_Y) g_intPresses.fetch_or(kIntPressAlt, std::memory_order_acq_rel);
+        const bool nativeMenu = g_bridge.interactionNativeMode.load(std::memory_order_acquire);
+        if (nativeMenu) {
+            // Native GTA VI prompt bar shows (A) = Slot 0 (Swap Leads), (X) = Slot 1 (Greet / Quip), (RB/Tab) = Page!
+            if (key == VK_GAMEPAD_A) g_intPresses.fetch_or(kIntPressNative0, std::memory_order_acq_rel);
+            else if (key == VK_GAMEPAD_X) g_intPresses.fetch_or(kIntPressNative1, std::memory_order_acq_rel);
+            else if (key == 'Q') g_intPresses.fetch_or(kIntPressGreet, std::memory_order_acq_rel);
+            else if (key == 'G') g_intPresses.fetch_or(kIntPressGive, std::memory_order_acq_rel);
+            else if (key == VK_TAB || key == VK_GAMEPAD_RIGHT_SHOULDER) g_intPresses.fetch_or(kIntPressPage, std::memory_order_acq_rel);
+            else if (key == 'H') g_intPresses.fetch_or(kIntPressCompanion, std::memory_order_acq_rel);
+            else if (key == 'T' || key == VK_GAMEPAD_Y) g_intPresses.fetch_or(kIntPressAlt, std::memory_order_acq_rel);
+        } else {
+            if (key == 'Q' || key == VK_GAMEPAD_A) g_intPresses.fetch_or(kIntPressGreet, std::memory_order_acq_rel);
+            else if (key == 'G' || key == VK_GAMEPAD_X) g_intPresses.fetch_or(kIntPressGive, std::memory_order_acq_rel);
+            else if (key == VK_TAB || key == VK_GAMEPAD_RIGHT_SHOULDER) g_intPresses.fetch_or(kIntPressPage, std::memory_order_acq_rel);
+            else if (key == 'H') g_intPresses.fetch_or(kIntPressCompanion, std::memory_order_acq_rel);
+            else if (key == 'T' || key == VK_GAMEPAD_Y) g_intPresses.fetch_or(kIntPressAlt, std::memory_order_acq_rel);
+        }
     }
     uint32_t a = 0;
     if (key == VK_F9) a = shift ? kToggleRecord : kToggleLive;
@@ -266,7 +279,7 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.16.2, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
+    logLine("LuzLink: loaded (0.17.0, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
             "F11 line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
@@ -583,6 +596,8 @@ void scriptBody() {
             ik.pagePressed = (ip & kIntPressPage) != 0;
             ik.companionPressed = (ip & kIntPressCompanion) != 0;
             ik.altPressed = (ip & kIntPressAlt) != 0;
+            ik.nativeSlot0Pressed = (ip & kIntPressNative0) != 0;
+            ik.nativeSlot1Pressed = (ip & kIntPressNative1) != 0;
             const bool rmbHeld = !g_bridge.open && !g_bridge.chatOpen && ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
             ik.ltHeld = g_intLtHeld || rmbHeld;
             ghost.interactionKeys(ik, g_bridge.open, g_bridge.chatOpen);
@@ -591,6 +606,7 @@ void scriptBody() {
         if (ghost.status().downed.peerNearRevivable) blockGameKey('E');  // S5.8: beside downed partner E revives
         ghost.tick();
         g_bridge.interactionActive.store(ghost.status().interactionFrame.visible, std::memory_order_release);
+        g_bridge.interactionNativeMode.store(ghost.status().interactionFrame.nativeMenuReplaced, std::memory_order_release);
         {
             const auto& pt = ghost.status().phoneTrade;
             const bool appNow = pt.enabled && pt.appOpen;

@@ -133,6 +133,14 @@ static void testWire() {
     VehicleState dv;
     CHECK(decode(rv, dv));
     CHECK(dv.id == 7 && dv.model == v.model && near(dv.pos, v.pos, kPosStep) && near(dv.rot, v.rot, kRotStep * 2));
+    // Rotation interpolation wraps at +/-180 degrees (shortest path through 180, never reversing 360 via 0).
+    VehicleState va = v, vb = v;
+    va.timeMs = 100;
+    vb.timeMs = 200;
+    va.rot = {0.f, 0.f, 175.f};
+    vb.rot = {0.f, 0.f, -175.f};
+    const VehicleState vm = blend(va, vb, 0.5f, 0.1f);
+    CHECK(near(std::fabs(vm.rot.z), 180.f, 0.01f));
 }
 
 static PedState at(uint32_t t, Vec3 p, Vec3 v = {}) {
