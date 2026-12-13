@@ -49,6 +49,8 @@ enum class Move : uint8_t {
     Ragdoll,
     Vehicle,  // sitting in a vehicle: the vehicle's own state carries the motion
     Dead,
+    Climb,    // climbing or vaulting over something (0.1.6, appended: the older values keep their numbers)
+    Vault, Dive, Ladder, Duck, Cover, FreeFall, Parachute,
     Count
 };
 
@@ -65,16 +67,39 @@ struct PedState {
     uint8_t seat = kNoSeat;    // vehicle seat, kNoSeat on foot
     uint16_t vehicle = 0;      // LuzLink's id of that vehicle, 0 on foot
     uint64_t model = 0;        // 64-bit model key
+    // S1.8: the model goes only when it changed and once a second (8 bytes of 38). Without it, MODEL is 0 here
+    // and the receiver keeps the one it knows.
+    bool hasModel = true;
+    bool sharedVehicle = false;  // S3.1 reference, distinct from the recording stream
 };
 
 // A vehicle at one moment, sent by its driver.
 struct VehicleState {
     uint32_t timeMs = 0;
-    uint16_t id = 0;           // LuzLink's id, given by the owner
+    uint16_t id = 0;           // LuzLink's id, given by the owner (up to 0x7FFF)
     uint64_t model = 0;        // 64-bit model key
+    bool hasModel = true;      // as PedState::hasModel
     Vec3 pos;
     Vec3 vel;
     Vec3 rot;                  // GET_ENTITY_ROTATION order 2: pitch, roll, yaw in degrees
+};
+
+// What a player does with a weapon at one moment (M3, 0.3.0). Sent beside the PedState.
+struct CombatState {
+    uint32_t timeMs = 0;
+    uint32_t weapon = 0;    // GET_SELECTED_PED_WEAPON, 0 unarmed
+    uint8_t flags = 0;      // kArmed, kAiming, kReloading
+    Vec3 aim;               // the point aimed at (50 m along the camera when nothing nearer is known)
+    uint16_t shots = 0;     // shots fired so far, wrapping: the receiver fires the difference
+};
+constexpr uint8_t kArmed = 1, kAiming = 2, kReloading = 4;
+
+// The host's world (0.4.0): the guest takes its time of day and weather, so both see the same sky.
+struct WorldState {
+    uint32_t timeMs = 0;
+    uint8_t hours = 12, minutes = 0, seconds = 0;
+    uint32_t weatherPrev = 0, weatherNext = 0;  // weather type hashes
+    float weatherBlend = 0;                     // 0..1 from prev to next
 };
 
 }  // namespace luzlink

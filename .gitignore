@@ -1,4 +1,5 @@
 build/
+build-motion/
 out/
 .vs/
 stage/

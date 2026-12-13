@@ -14,6 +14,8 @@ const S& nearer(const S& a, const S& b, float t) {
 
 PedState blend(const PedState& a, const PedState& b, float t, float dt) {
     PedState out = nearer(a, b, t);
+    // Never start an action ahead of its timestamp, especially across a lost packet.
+    if (a.move != Move::Vehicle && b.move != Move::Vehicle && t < 1.f) out.move = a.move;
     out.timeMs = a.timeMs + static_cast<uint32_t>(timeDiff(b.timeMs, a.timeMs) * t);
     // A jump in place (teleport, respawn, entering a vehicle far off): no smooth curve through it.
     const bool teleport = length(b.pos - a.pos) > 50.f;

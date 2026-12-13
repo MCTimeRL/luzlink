@@ -45,17 +45,32 @@ virtuelles LAN (Tailscale, ZeroTier). Kein fremder Server, nichts zu Rockstar od
 | Was | Wer bestimmt | Wie |
 |---|---|---|
 | Eigene Figur (Position, Gangart, Waffe, Gesundheit) | jeder für sich | 30 Hz Zustand, unzuverlässig |
-| Fahrzeug | der Fahrer | 30 Hz Zustand |
+| Fahrzeug | der Fahrer nach bestätigter Übergabe | eigener Fahrzeugkanal über S3.1, Sitz in der Figur |
+| Geteilte Entities | pro ID ein Besitzer | [S3.1](entities.md), zuverlässiger Lebenszyklus und gepackte Zustände |
 | Treffer auf den anderen | der Schütze meldet, das Opfer übernimmt | zuverlässiges Ereignis |
 | Zeit, Wetter, Fahndung | der Host | 1 Hz und bei Änderung |
 | Story, Missionen, Missions-Entities | der Host | §5 |
 | Verkehr, Passanten | jeder für sich (anfangs) | später: der Host in der Nähe beider |
+
+[S3.1 Gemeinsame Welt](entities.md) verbindet lokale Referenzen mit 16-Bit-Netz-IDs.
+Die Kopie folgt dem Besitzer. Nach einer Übergabe oder Rückkehr verwirft der Empfänger
+die alten Proben. Der Bestand im Interessenbereich fließt in S1.9 ein.
+[SDK-Befund und offene Prüfungen](research/entities.md).
+
+[S2.4 Animationen und Gesten](animationen.md) nutzt dieselbe Abspielzeit für Pose und Körper.
+Ein lokaler Szenariopunkt oder ein räumlich geprüftes Objekt gibt das Ziel vor. Weltänderungen
+bleiben beim Besitzer. [Forschungsstand und offene Clip-Fragen](research/animationen.md).
+
+[S2.3 Bewegung](bewegung.md) ergänzt die Zustände um zuverlässige Aktionswechsel. Die Puppe
+ordnet beide nach derselben Senderzeit ein. [SDK-Befund und offene Posen](research/bewegung.md).
 
 Die Puppe wird ~100 ms in der Vergangenheit gezeigt (Playout) und zwischen zwei Zuständen geblendet (Hermite). Über
 den neuesten hinaus wird höchstens 250 ms entlang der Geschwindigkeit weitergerechnet, dann gehalten. Die Uhr des
 anderen wird aus den schnellsten Paketen geschätzt (`Playout` in `core/include/luzlink/interp.h`).
 
 ## 4. Fahrplan
+
+**Abgelöst durch [masterplan.md](masterplan.md)** (2026-12-12): zwölf Säulen, fünf Ausbaustufen, alle Unterpunkte. Die Tabelle unten ist der ursprüngliche Fahrplan.
 
 | Phase | Ziel | Fertig, wenn … |
 |---|---|---|
@@ -88,11 +103,11 @@ Offene Fragen dazu stehen in [research/duo.md](research/duo.md).
 
 Wie im Entwurf (H1–H11), jeweils wenn eine Phase es braucht, als eigener Commit in LuzHook:
 
-- **H2 zuerst:** Entities eines Plugins beim Entladen löschen. Heute bleibt eine Puppe nach Einfg (Neuladen) als
+- **H2 (gebaut, 0.1.1, ungetestet):** Entities eines Plugins beim Entladen löschen, über `entityTrack`. Heute bleibt eine Puppe nach Einfg (Neuladen) als
   Leiche stehen, weil `DllMain` keine Natives aufrufen darf. Der Weg ist da: `DELETE_ENTITY` nimmt einen Zeiger auf
   die Referenz und löscht nur, was das eigene Skript erzeugt hat ([research/netcode.md](research/netcode.md) §3).
-- H1 (Spawnen ohne zu warten) mit M2, H5 (Texteingabe für den Chat) mit M3, H7 (kein Pausieren) sobald M0 zeigt, was
-  bei Alt-Tab passiert, H10 (Autosave-Sperre) mit M5.
+- H1 (Spawnen ohne zu warten) mit M2, H5 (Texteingabe für den Chat) mit M3, H7 (kein Pausieren): Alt-Tab pausiert nicht (T06), nur das
+  Pausemenü hält das Spiel an; H7 betrifft also nur das Pausemenü, H10 (Autosave-Sperre) mit M5.
 
 ## 7. Arbeitsweise
 

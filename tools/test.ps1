@@ -1,9 +1,10 @@
 # Every check that needs no game, after a build (cmake --build build --config Release):
 #   powershell -ExecutionPolicy Bypass -File tools\test.ps1
 # One line per check, the output of a failed one below it; exit code 1 when any failed.
+param([string]$BuildDir = 'build')
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $root 'build\Release'
+$bin = Join-Path (Join-Path $root $BuildDir) 'Release'
 $failed = @()
 
 function Invoke-Check([string]$name, [scriptblock]$run) {

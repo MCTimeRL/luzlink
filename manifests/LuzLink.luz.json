@@ -2,14 +2,16 @@
   "luz": 1,
   "name": "LuzLink",
   "author": "acuteflower",
-  "version": "0.1.0",
-  "description": "Co-op for two: Jason and Lucia, one player each. 0.1 is the ghost: your own movement played back on the other lead, through a pretend network line.",
+  "version": "0.12.0-rc.1",
+  "description": "Co-op for two: Jason and Lucia, one player each, over an encrypted, reliable channel. F4 opens the co-op card: host, join, connection, safety code. F9 is the ghost: your own movement played back on the other lead.",
   "settingsFile": "settings\\LuzLink.ini",
   "applies": "restart",
   "hotkeys": [
+    { "key": "F4", "what": "Co-op card" },
     { "key": "F9", "what": "Ghost on/off" },
     { "key": "F10", "what": "Puppet mode" },
     { "key": "F11", "what": "Pretend line" },
+    { "key": "Shift+F11", "what": "Hands up for three seconds (on foot)" },
     { "key": "Shift+F9", "what": "Record" },
     { "key": "Shift+F10", "what": "Play the newest recording" }
   ],
@@ -54,12 +56,36 @@
         { "type": "toggle", "label": "Status panel", "setting": "hud.panel", "default": "1", "help": "The panel at the top left while the ghost runs." },
         { "type": "toggle", "label": "Name tag", "setting": "hud.tags", "default": "1", "help": "The lead's name over the puppet." }
       ]
+    },
+    {
+      "title": "Body",
+      "items": [
+        { "type": "toggle", "label": "Auto-backup saves", "setting": "body.backup", "default": "1", "help": "Automatically back up your save folder before the first character transformation." },
+        { "type": "toggle", "label": "Transfer all weapons", "setting": "body.weapons", "default": "1", "help": "Bring every owned weapon and its ammo along when transforming or swapping." },
+        { "type": "toggle", "label": "Return weapons on leave", "setting": "body.restore_weapons", "default": "1", "help": "Copy weapons and ammo back onto your original story lead when leaving a session." },
+        { "type": "toggle", "label": "Transform in SkyCam", "setting": "body.skycam", "default": "1", "help": "Switch into your assigned lead unseen while the join camera waits above the city." }
+      ]
+    },
+    {
+      "title": "Appearance",
+      "items": [
+        { "type": "toggle", "label": "Sync appearance", "setting": "appearance.enabled", "default": "1", "help": "Synchronise outfits, clothing kits, hair, tattoos, jewelry and glasses onto the partner's puppet." },
+        { "type": "toggle", "label": "Sync dirt, wetness & blood", "setting": "appearance.surface", "default": "1", "help": "Synchronise dirt, wetness, hair wetness, sweat and blood cleanliness on the puppet." },
+        { "type": "toggle", "label": "Diagnostic probe log", "setting": "appearance.probe", "default": "1", "help": "Log applied outfit hashes, kit counts and read-back diagnostics to LuzHook.log." }
+      ]
+    },
+    {
+      "title": "Diagnostics",
+      "items": [
+        { "type": "toggle", "label": "Net log (CSV)", "setting": "diag.netlog", "default": "0", "help": "Write per-second packet counts and sync stats to mods\\Luz\\LuzLink\\netlog-*.csv." }
+      ]
     }
   ],
   "i18n": {
     "de": {
       "Co-op for two: Jason and Lucia, one player each. 0.1 is the ghost: your own movement played back on the other lead, through a pretend network line.": "Koop zu zweit: Jason und Lucia, jeder spielt einen. 0.1 ist der Geist: deine eigene Bewegung, über eine simulierte Leitung, auf der anderen Hauptfigur abgespielt.",
       "Ghost on/off": "Geist an/aus",
+      "Hands up for three seconds (on foot)": "Hände hoch für drei Sekunden (zu Fuß)",
       "Puppet mode": "Puppen-Modus",
       "Pretend line": "Simulierte Leitung",
       "Record": "Aufnehmen",
@@ -75,7 +101,26 @@
       "Status panel": "Statusfeld",
       "The panel at the top left while the ghost runs.": "Das Feld oben links, solange der Geist läuft.",
       "Name tag": "Namensschild",
-      "The lead's name over the puppet.": "Der Name der Hauptfigur über der Puppe."
+      "The lead's name over the puppet.": "Der Name der Hauptfigur über der Puppe.",
+      "Body": "Figur",
+      "Auto-backup saves": "Spielstand automatisch sichern",
+      "Automatically back up your save folder before the first character transformation.": "Sichert deinen Spielstand-Ordner automatisch vor der ersten Umwandlung.",
+      "Transfer all weapons": "Alle Waffen mitnehmen",
+      "Bring every owned weapon and its ammo along when transforming or swapping.": "Nimmt alle besessenen Waffen und Munition beim Umwandeln und Tauschen mit.",
+      "Return weapons on leave": "Waffen beim Verlassen zurücknehmen",
+      "Copy weapons and ammo back onto your original story lead when leaving a session.": "Überträgt Waffen und Munition beim Verlassen der Sitzung wieder auf deine Original-Figur.",
+      "Transform in SkyCam": "In der SkyCam umwandeln",
+      "Switch into your assigned lead unseen while the join camera waits above the city.": "Wechselt unbemerkt oben während des Beitrittsflugs in deine zugeteilte Figur.",
+      "Appearance": "Aussehen",
+      "Sync appearance": "Aussehen synchronisieren",
+      "Synchronise outfits, clothing kits, hair, tattoos, jewelry and glasses onto the partner's puppet.": "Synchronisiert Outfits, Kleidungs-Kits, Frisur, Tattoos, Schmuck und Brille auf die Puppe des Partners.",
+      "Sync dirt, wetness & blood": "Dreck, Nässe & Blut synchronisieren",
+      "Synchronise dirt, wetness, hair wetness, sweat and blood cleanliness on the puppet.": "Synchronisiert Dreck, Nässe, Haar-Nässe, Schweiß und Blut-Sauberkeit auf der Puppe.",
+      "Diagnostic probe log": "Diagnose-Probe loggen",
+      "Log applied outfit hashes, kit counts and read-back diagnostics to LuzHook.log.": "Protokolliert angewendete Outfit-Hashes, Kit-Anzahl und Rücklese-Prüfung in LuzHook.log.",
+      "Diagnostics": "Diagnose",
+      "Net log (CSV)": "Netz-Log (CSV)",
+      "Write per-second packet counts and sync stats to mods\\Luz\\LuzLink\\netlog-*.csv.": "Schreibt Paketarten pro Sekunde und Sync-Werte nach mods\\Luz\\LuzLink\\netlog-*.csv."
     }
   }
 }

@@ -1,4 +1,5 @@
 #include "luzlink/wire.h"
+#include "luzlink/entities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,28 @@ bool Reader::take(void* out, size_t n) {
     p_ += n;
     return true;
 }
+void Writer::str(const std::string& s) {
+    const size_t n = s.size() < 255 ? s.size() : 255;
+    u8(static_cast<uint8_t>(n));
+    raw(s.data(), n);
+}
+
+std::string Reader::str() {
+    const uint8_t n = u8();
+    const uint8_t* p = view(n);
+    return p ? std::string(reinterpret_cast<const char*>(p), n) : std::string();
+}
+
+const uint8_t* Reader::view(size_t n) {
+    if (!ok_ || left() < n) {
+        ok_ = false;
+        return nullptr;
+    }
+    const uint8_t* p = p_;
+    p_ += n;
+    return p;
+}
+
 uint8_t Reader::u8() { uint8_t v; take(&v, 1); return v; }
 uint16_t Reader::u16() { uint16_t v; take(&v, 2); return v; }
 uint32_t Reader::u32() { uint32_t v; take(&v, 4); return v; }
@@ -67,11 +90,11 @@ void encode(const PedState& s, Writer& w) {
     putPos(w, s.pos);
     putVel(w, s.vel);
     w.u16(static_cast<uint16_t>(std::lround((wrapAngle(s.heading) + kPi) / kHeadingStep) & 0xFFFF));
-    w.u8(static_cast<uint8_t>(s.move));
+    w.u8(static_cast<uint8_t>(s.move) | (s.hasModel ? 0x80 : 0) | (s.sharedVehicle ? 0x40 : 0));
     w.u8(s.health);
     w.u8(s.seat);
     w.u16(s.vehicle);
-    w.u64(s.model);
+    if (s.hasModel) w.u64(s.model);
 }
 
 bool decode(Reader& r, PedState& out) {
@@ -80,11 +103,17 @@ bool decode(Reader& r, PedState& out) {
     s.pos = getPos(r);
     s.vel = getVel(r);
     s.heading = wrapAngle(r.u16() * kHeadingStep - kPi);
-    const uint8_t move = r.u8();
+    const uint8_t moveByte = r.u8();
+    const uint8_t move = moveByte & 0x3F;
+    s.sharedVehicle = (moveByte & 0x40) != 0;
+    s.hasModel = (moveByte & 0x80) != 0;
     s.health = r.u8();
     s.seat = r.u8();
     s.vehicle = r.u16();
-    s.model = r.u64();
+    if (s.sharedVehicle && (move != static_cast<uint8_t>(Move::Vehicle) || !(s.vehicle & 0x7fff))) return false;
+    // A recording from before 0.10.0 has no flag but always the model: 8 bytes are left then.
+    if (!s.hasModel && r.left() == 8) s.hasModel = true;
+    s.model = s.hasModel ? r.u64() : 0;
     if (!r.ok() || move >= static_cast<uint8_t>(Move::Count) || s.health > 100 || !inWorld(s.pos)) return false;
     s.move = static_cast<Move>(move);
     out = s;
@@ -94,8 +123,8 @@ bool decode(Reader& r, PedState& out) {
 void encode(const VehicleState& s, Writer& w) {
     w.u8(static_cast<uint8_t>(Msg::Vehicle));
     w.u32(s.timeMs);
-    w.u16(s.id);
-    w.u64(s.model);
+    w.u16(static_cast<uint16_t>((s.id & 0x7FFF) | (s.hasModel ? 0x8000 : 0)));
+    if (s.hasModel) w.u64(s.model);
     putPos(w, s.pos);
     putVel(w, s.vel);
     putRot(w, s.rot);
@@ -104,8 +133,11 @@ void encode(const VehicleState& s, Writer& w) {
 bool decode(Reader& r, VehicleState& out) {
     VehicleState s;
     s.timeMs = r.u32();
-    s.id = r.u16();
-    s.model = r.u64();
+    const uint16_t id = r.u16();
+    s.id = id & 0x7FFF;
+    s.hasModel = (id & 0x8000) != 0;
+    if (!s.hasModel && r.left() == 8 + 24) s.hasModel = true;  // from before 0.10.0: always the model
+    s.model = s.hasModel ? r.u64() : 0;
     s.pos = getPos(r);
     s.vel = getVel(r);
     s.rot = getRot(r);
@@ -114,10 +146,134 @@ bool decode(Reader& r, VehicleState& out) {
     return true;
 }
 
+void encode(const CombatState& s, Writer& w) {
+    w.u8(static_cast<uint8_t>(Msg::Combat));
+    w.u32(s.timeMs);
+    w.u32(s.weapon);
+    w.u8(s.flags);
+    putPos(w, s.aim);
+    w.u16(s.shots);
+}
+
+bool decode(Reader& r, CombatState& out) {
+    CombatState s;
+    s.timeMs = r.u32();
+    s.weapon = r.u32();
+    s.flags = r.u8();
+    s.aim = getPos(r);
+    s.shots = r.u16();
+    if (!r.ok() || !inWorld(s.aim)) return false;
+    out = s;
+    return true;
+}
+
+void encode(const WorldState& s, Writer& w) {
+    w.u8(static_cast<uint8_t>(Msg::World));
+    w.u32(s.timeMs);
+    w.u8(s.hours);
+    w.u8(s.minutes);
+    w.u8(s.seconds);
+    w.u32(s.weatherPrev);
+    w.u32(s.weatherNext);
+    w.u16(static_cast<uint16_t>(std::lround(std::clamp(s.weatherBlend, 0.f, 1.f) * 65535.f)));
+}
+
+bool decode(Reader& r, WorldState& out) {
+    WorldState s;
+    s.timeMs = r.u32();
+    s.hours = r.u8();
+    s.minutes = r.u8();
+    s.seconds = r.u8();
+    s.weatherPrev = r.u32();
+    s.weatherNext = r.u32();
+    s.weatherBlend = r.u16() / 65535.f;
+    if (!r.ok() || s.hours > 23 || s.minutes > 59 || s.seconds > 59) return false;
+    out = s;
+    return true;
+}
+
+std::vector<uint8_t> entityPacket(const EntityMessage& m, bool event) {
+    Writer w;
+    const auto& f = m.frame;
+    w.u8(static_cast<uint8_t>(event ? Msg::Event : Msg::Entity));
+    if (event) {
+        w.u8(static_cast<uint8_t>(Ev::Entity));
+        w.u8(static_cast<uint8_t>(m.action));
+    }
+    w.u16(f.id);
+    w.u32(m.epoch);
+    if (!event || m.action == Life::Create || m.action == Life::Give) {
+        w.u8(static_cast<uint8_t>(m.desc.kind));
+        if (event && m.action == Life::Create) {
+            w.u64(m.desc.model);
+            w.u16(m.desc.colour);
+            w.u16(m.desc.variant);
+        }
+        w.u32(f.timeMs);
+        putPos(w, f.pos);
+        putVel(w, f.vel);
+        putRot(w, f.rot);
+        if (m.desc.kind == Thing::Ped) w.u8(static_cast<uint8_t>(f.gait));
+        if (m.desc.kind == Thing::Vehicle) {
+            w.i16(q16(f.steering, 1.f / 32767));
+            w.u16(f.seats);
+        }
+    }
+    return w.bytes();
+}
+
+bool readEntity(const std::vector<uint8_t>& data, bool event, EntityMessage& out) {
+    if (data.empty()) return false;
+    Reader r(data.data(), data.size());
+    EntityMessage m;
+    if (r.u8() != static_cast<uint8_t>(event ? Msg::Event : Msg::Entity)) return false;
+    if (event) {
+        if (r.u8() != static_cast<uint8_t>(Ev::Entity)) return false;
+        m.action = static_cast<Life>(r.u8());
+        if (m.action > Life::Confirm) return false;
+    }
+    auto& f = m.frame;
+    f.id = r.u16();
+    m.epoch = r.u32();
+    if (!(f.id & 0x7fff) || !m.epoch) return false;
+    if (!event || m.action == Life::Create || m.action == Life::Give) {
+        m.desc.kind = static_cast<Thing>(r.u8());
+        if (m.desc.kind > Thing::Pickup) return false;
+        if (event && m.action == Life::Create) {
+            m.desc.model = r.u64();
+            m.desc.colour = r.u16();
+            m.desc.variant = r.u16();
+            if (!m.desc.model) return false;
+        }
+        f.timeMs = r.u32();
+        f.pos = getPos(r);
+        f.vel = getVel(r);
+        f.rot = getRot(r);
+        if (!inWorld(f.pos)) return false;
+        if (m.desc.kind == Thing::Ped) {
+            f.gait = static_cast<Move>(r.u8());
+            if (f.gait >= Move::Count) return false;
+        }
+        if (m.desc.kind == Thing::Vehicle) {
+            f.steering = r.i16() / 32767.f;
+            f.seats = r.u16();
+            if (f.steering < -1.f) return false;
+        }
+    }
+    if (!r.ok() || !r.atEnd()) return false;
+    out = m;
+    return true;
+}
+
 uint8_t peekType(const uint8_t* data, size_t size) {
     if (!data || size == 0) return 0;
     const uint8_t t = data[0];
-    return (t == static_cast<uint8_t>(Msg::Ped) || t == static_cast<uint8_t>(Msg::Vehicle)) ? t : 0;
+    if (t == static_cast<uint8_t>(Msg::Entity)) return t;
+    return (t == static_cast<uint8_t>(Msg::Animation) || t == static_cast<uint8_t>(Msg::Ped) || t == static_cast<uint8_t>(Msg::Vehicle) ||
+            t == static_cast<uint8_t>(Msg::Combat) || t == static_cast<uint8_t>(Msg::World) ||
+            t == static_cast<uint8_t>(Msg::Vitals) || t == static_cast<uint8_t>(Msg::Appearance))
+               ? t
+               : 0;
 }
 
 }  // namespace luzlink
