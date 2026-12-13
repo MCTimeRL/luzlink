@@ -1,16 +1,16 @@
-# LuzLink 0.14.0 · Ingame-Tests zum Mitmachen
+# LuzLink 0.15.0 · Ingame-Tests zum Mitmachen
 
 **[Ergebnis melden](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)** · [Offene Testberichte](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+is%3Aopen+%22%5BPlaytest%5D%22+in%3Atitle) · [Detailprotokoll](live-tests.md) · [Masterplan](masterplan.md) · [Build-Prüfung](release-checks.md)
 
 **English** · Pick one test below. Every linked ID opens the original procedure and expected result in German. Report in English or German. Include the build, whether you used one or two PCs and what each player actually saw. **Offen** means unverified, **Nachtest** means retest, **Belegt** means a previous run passed in its stated setup. Start with **CH03** for text chat or **PR02** for interiors. A local companion test cannot confirm two-player behaviour.
 
-Stand 13. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook 1.0.0-rc.2 · Protokoll 5.
+Stand 13. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook 1.0.0-rc.2 · Protokoll 5 · **LuzLink 0.15.0**.
 
-[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Fokusmenü](#geplante-tests-für-das-fokusmenü) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
+[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Fokusmenü, Karte & Preflight (`0.15.0`)](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
 
 ## Was zuerst geprüft werden muss
 
-Im lokalen Spieltest mit einem simulierten Mitspieler am 13. Dezember von 16:22 bis 16:50 traten vier Probleme auf. **Für keines ist hier ein erfolgreicher Nachtest dokumentiert.** Die Ergebnisse gelten für diesen Versuch. Ob beide echten PCs dasselbe Verhalten zeigen, ist gesondert zu prüfen. Die folgenden Werte sind Abnahmekriterien für einen Build mit Korrektur.
+Im lokalen Spieltest (`0.14.0`) mit einem simulierten Mitspieler am 13. Dezember von 16:22 bis 16:50 traten vier Probleme auf. **Die technischen Korrekturen (`OV-24`–`OV-27`) stecken ab `0.15.0` im Build** (`FIX26` lief am 13.12. ab `19:02` 10 Minuten lokal ohne `PROF slow tick`), **offizielle Nachtests mit aktuellem Begleiter und zwei PCs stehen noch aus.** Die folgenden Werte sind Abnahmekriterien für den Nachtest:
 
 | Priorität | Beobachtung | So prüft ihr die Korrektur | Bestanden, wenn … |
 |---|---|---|---|
@@ -511,18 +511,24 @@ Diese Varianten bleiben für neue Berichte getrennt. Sie überschneiden sich mit
 
 [Frühere Sammelziele](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L658-L674) werden über die heutigen Fälle geprüft. F01–F06 betreffen Mitfahrt, Karte, Zeit und Wetter, Treffen, Chat und Dauerlauf. K01–K05 gehören zu Darstellung, Treffern, Hilfe und Fahndung. S01–S08 betreffen Figuren, Speichern, Wechsel, Missionen, Gastschutz und den vollständigen Missionslauf. Für Zeit und Wetter zusätzlich auf beiden PCs zur selben Spielminute Uhr und Himmel vergleichen, auch nach erneutem Beitritt.
 
-## Geplante Tests für das Fokusmenü
+<a name="fokusmenü-karten-ui-und-vorab-checkliste-0150"></a>
 
-**IN14-01 bis IN14-06 gehören zur Entwicklung.** Im veröffentlichten Paket 0.14.0 wird dieses Menü nicht vorausgesetzt. Nur mit einem passenden Testbuild prüfen und dessen Commit nennen. Diese Fälle sind noch offen.
+## Fokusmenü, Karten-UI und Vorab-Checkliste (`0.15.0`)
 
-| ID | Versuch | Erwartung |
-|---|---|---|
-| IN14-01 | Zu Fuß aus weniger als 3,5 m den Partner mit LT fokussieren. | Aktionen erscheinen einmal, ohne überlagerte Texte oder zweiten Hinweis am Kopf. |
-| IN14-02 | Tausch halten, anschließend grüßen und im Testprofil 500 Spiel-Dollar übertragen. | Fortschritt sichtbar, Rollen wechseln, Gruß erscheint beim Gegenüber und das Geld wird genau einmal verbucht. |
-| IN14-03 | Zweite Seite öffnen, Aktion beginnen, Abstand über 4 m erhöhen. Danach hilfsbedürftigen Partner fokussieren. | Halten bricht ab, Hilfe rückt an die erste Stelle. |
-| IN14-04 | Im selben Wagen Sitze tauschen. Separat den Testbegleiter warten und wieder folgen lassen. | Richtige Sitze und klarer Wechsel zwischen Warten und Folgen. |
-| IN14-05 | Mitten im Menü zwischen Tastatur und Controller wechseln. | Symbole passen zur Eingabe, keine doppelte Spielaktion. |
-| IN14-06 | Mit aktivem Menü neu laden. Diagnose und deutsche Beschriftungen prüfen. | Keine verwaisten Hinweise, Zähler und Bericht vorhanden, alle Texte lesbar. |
+Ab **LuzLink `0.15.0`** im Build enthalten und offline getestet; Live-Bestätigung im Spiel und auf zwei PCs noch offen ([Details in live-tests.md](live-tests.md)):
+
+| ID | Bereich & Versuch | Erwartung | Stand |
+|---|---|---|---|
+| IN14-01 | Zu Fuß aus `< 3,5 m` den Partner mit `RMB` / `LT` anvisieren. | Ohne Anvisieren kein ungefragtes Eckmenü; beim Anvisieren verschwinden `TALK`/`TAUNT` (`CInteractionManager`), Luz-HUD-Aktionen erscheinen sauber über `JASON/LUCIA` und Null-Lag-Kopfschild klebt flüssig über dem Partner. | Offen |
+| IN14-02 | Tausch halten, anschließend grüßen (`Q`/`A`) und `500 $` übertragen (`G`/`X`). | Fortschritt sichtbar, Rollen wechseln, Gruß erscheint beim Gegenüber und Geld wird exakt verbucht. | Offen |
+| IN14-03 | Zweite Seite öffnen, Aktion beginnen, Abstand `> 4 m` erhöhen; danach hilfsbedürftigen Partner fokussieren. | Halten bricht ab, Wiederbeleben rückt an Stelle 1. | Offen |
+| IN14-04 | Im selben Wagen über 1-Zeilen-Auto-Pille Sitze tauschen (`T`); Begleiter warten/folgen schalten. | Kompakte Pille im Auto, richtiger Sitzwechsel & klarer Begleiter-Befehl. | Offen |
+| IN14-05 | Mitten im Menü zwischen Tastatur und Controller wechseln. | Symbole passen zur Eingabe, keine doppelte Spielaktion. | Offen |
+| IN14-06 | Mit aktivem Menü `Einfg` neu laden; Diagnose & deutsche Beschriftungen prüfen. | Keine verwaisten Prompts (`_MODIFY_PLAYER_UI_PROMPT` sauber zurück), Zähler & Bericht vorhanden. | Offen |
+| UI16-01 | Host und Gast setzen getrennte Wegpunkte auf Karte & Minimap (`S16.1`). | Beide Wegpunkte gleichzeitig sichtbar; kein Überschreiben auf der Gegenseite. | Offen |
+| UI16-02..03 | Als Beifahrer beim Fahrer mit Wegpunkt einsteigen; einmal mitfahren, einmal eigenen neuen Wegpunkt setzen (`S16.2`). | Übernahme der Fahrer-Route mit Navi-Pille & Rückkehr des eigenen Ziels nach Ausstieg; manuell neu gesetzter Beifahrer-Punkt bleibt erhalten. | Offen |
+| UI16-04..07 | Pause-Karte (`Esc` / `M`) öffnen, auf Partner-Dot & Ziel-Dot klicken (`S16.3`/`S16.4`). | Koop-HUD blendet auf der Karte aus, Hover-Infokarte erscheint, 1× Klick setzt Live-Folgewegpunkt bzw. übernimmt Ziel (`Einfg`-sicher). | Offen |
+| PF01 | Vor dem ersten Verbinden **Vorab-Checkliste (`Preflight`)** testen: Schnellspeichern, Backup & optionaler 2-Stufen-Unlock. | Speicherwarnung, Schnellspeicher-Status (`_QUEUE_SAVEGAME_OPERATION`), Backup in `mods\Luz\backups` und `Einfg`-Cleanup sauber. | Teilbelegt lokal |
 
 ## Frühere Ergebnisse und offene Forschung
 
@@ -537,3 +543,4 @@ Neue bestätigte Berichte mit Datum, Fall-ID, Build, Testart und Quelle hier erg
 | Datum | Fall | Build und Umgebung | Ergebnis | Nachweis |
 |---|---|---|---|---|
 | 13.12.2026 | FIX24–FIX27 | 0.14.0 · ein PC mit Testbegleiter | Vier Befunde, Nachtests offen | [Beobachtungen und Kriterien](#was-zuerst-geprüft-werden-muss) |
+| 13.12.2026 | FIX26 / PF01 | 0.14.0 (`build/s14_hud` + `LuzHook.dll` neu) · ein PC lokal (19:02–19:12) | 10 min stabil ohne `PROF slow tick` / Fault; `Preflight` Quicksave/Backup/Unlock liefen lokal durch (2-PC- & `fakepeer`-Nachtest für `0.15.0` offen) | [LuzHook.log-Prüfung (`19:08`/`19:18`)](overseer.md) |

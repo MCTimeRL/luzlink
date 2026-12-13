@@ -96,7 +96,18 @@ int fallbackGetPedOutfitKits(Ped ped, LhOutfitKit* out, int cap) {
     if (count == 0) return 0;
     if (count > 512 || stride < 8 || stride > 64 || (arrFlags & 1u) != 0) return -1;
     const uint32_t toRead = (out && cap > 0) ? std::min<uint32_t>(count, static_cast<uint32_t>(cap)) : 0u;
+    if (toRead == 0) return static_cast<int>(count);
     const size_t copyBytes = std::min<size_t>(stride, sizeof(LhOutfitKit));
+    // Single bulk SEH copy (zero VirtualQuery, zero per-element __try overhead).
+    std::vector<uint8_t> bulk(static_cast<size_t>(toRead) * stride);
+    if (memRead(arr + 0x28ull, bulk.data(), bulk.size())) {
+        for (uint32_t i = 0; i < toRead; ++i) {
+            LhOutfitKit k{};
+            std::memcpy(&k, bulk.data() + static_cast<size_t>(i) * stride, copyBytes);
+            out[i] = k;
+        }
+        return static_cast<int>(count);
+    }
     for (uint32_t i = 0; i < toRead; ++i) {
         uint8_t elem[64] = {};
         if (!memRead(arr + 0x28ull + static_cast<uint64_t>(i) * stride, elem, stride)) return static_cast<int>(i);
@@ -135,9 +146,9 @@ int readKits(Ped ped, std::vector<OutfitKit>& out) {
     out.clear();
     if (!ecs::canUsePedKitData(ped)) return -1;
     std::array<LhOutfitKit, kMaxOutfitKits> buf{};
-    auto& b = bridge();
-    const int n = b.getKits ? b.getKits(ped, buf.data(), static_cast<int>(buf.size()))
-                            : fallbackGetPedOutfitKits(ped, buf.data(), static_cast<int>(buf.size()));
+    // Always use our VirtualQuery-free bulk SEH reader directly so hot-reloading LuzLink.asi never inherits
+    // VirtualQuery stalls from an older LuzHook.dll still loaded in the game process.
+    const int n = fallbackGetPedOutfitKits(ped, buf.data(), static_cast<int>(buf.size()));
     if (n <= 0) return n;
     const int take = std::min<int>(n, static_cast<int>(buf.size()));
     out.reserve(static_cast<size_t>(take));
@@ -232,6 +243,8 @@ void AppearanceSync::reset() {
     haveLocal_ = false;
     lastLocal_ = AppearanceState{};
     lastReadMs_ = 0;
+    lastKitsReadMs_ = 0;
+    lastSurfaceReadMs_ = 0;
     forceRead_ = true;
     lastModelMismatch_ = false;
     lastMethod_.clear();
@@ -261,33 +274,51 @@ bool AppearanceSync::readLocalPed(Entity ped, uint32_t nowMs, AppearanceState& o
     if (ch != 0 && nativeExists(kGetActivePerscharOutfitHash)) {
         s.perscharOutfitHash = static_cast<uint32_t>(_UNNAMED::_GET_ACTIVE_PERSCHAR_OUTFIT_HASH(ch, FALSE));
     }
-    (void)readKits(ped, s.kits);
+    // Reading all 42 outfit kits costs native spinlock work; only re-read when forced,
+    // when any cheap outfit/appearance hash changed, or on a 15 s background safety check.
+    const bool hashesChanged = !haveLocal_ || s.model != lastLocal_.model || s.outfitHash != lastLocal_.outfitHash ||
+                               s.appearanceHash != lastLocal_.appearanceHash ||
+                               s.perscharOutfitHash != lastLocal_.perscharOutfitHash;
+    const bool kitsDue = forceRead_ || hashesChanged || !lastKitsReadMs_ || timeDiff(nowMs, lastKitsReadMs_) >= 15000;
+    if (kitsDue) {
+        (void)readKits(ped, s.kits);
+        lastKitsReadMs_ = nowMs ? nowMs : 1u;
+    } else {
+        s.kits = lastLocal_.kits;
+    }
 
     if (cfg_.syncSurface) {
-        if (nativeExists(kGetPedDirtLevel)) {
-            s.surface.dirt = PED::_GET_PED_DIRT_LEVEL(ped);
-            s.surface.flags |= kSurfaceHasDirt;
-        }
-        bool haveWet = false;
-        if (nativeExists(kGetPedWetnessLevel)) {
-            s.surface.wetness = PED::_GET_PED_WETNESS_LEVEL(ped);
-            haveWet = true;
-        }
-        if (nativeExists(kGetPedWetnessAmount)) {
-            s.surface.wetnessAmount = PED::_GET_PED_WETNESS_AMOUNT(ped);
-            haveWet = true;
-        }
-        if (haveWet) s.surface.flags |= kSurfaceHasWetness;
-        if (nativeExists(kGetPedSweat)) {
-            s.surface.sweat = PED::_GET_PED_SWEAT(ped);
-            s.surface.flags |= kSurfaceHasSweat;
-        }
-        if (nativeExists(kGetPedDamageCleanliness)) {
-            const int cl = PED::_GET_PED_DAMAGE_CLEANLINESS(ped);
-            if (cl >= 0 && cl <= 3) {
-                s.surface.cleanliness = static_cast<uint8_t>(cl);
-                s.surface.flags |= kSurfaceHasCleanliness;
+        const bool surfaceDue = forceRead_ || hashesChanged || !lastSurfaceReadMs_ ||
+                                timeDiff(nowMs, lastSurfaceReadMs_) >= 1000;
+        if (surfaceDue) {
+            lastSurfaceReadMs_ = nowMs ? nowMs : 1u;
+            if (nativeExists(kGetPedDirtLevel)) {
+                s.surface.dirt = PED::_GET_PED_DIRT_LEVEL(ped);
+                s.surface.flags |= kSurfaceHasDirt;
             }
+            bool haveWet = false;
+            if (nativeExists(kGetPedWetnessLevel)) {
+                s.surface.wetness = PED::_GET_PED_WETNESS_LEVEL(ped);
+                haveWet = true;
+            }
+            if (nativeExists(kGetPedWetnessAmount)) {
+                s.surface.wetnessAmount = PED::_GET_PED_WETNESS_AMOUNT(ped);
+                haveWet = true;
+            }
+            if (haveWet) s.surface.flags |= kSurfaceHasWetness;
+            if (nativeExists(kGetPedSweat)) {
+                s.surface.sweat = PED::_GET_PED_SWEAT(ped);
+                s.surface.flags |= kSurfaceHasSweat;
+            }
+            if (nativeExists(kGetPedDamageCleanliness)) {
+                const int cl = PED::_GET_PED_DAMAGE_CLEANLINESS(ped);
+                if (cl >= 0 && cl <= 3) {
+                    s.surface.cleanliness = static_cast<uint8_t>(cl);
+                    s.surface.flags |= kSurfaceHasCleanliness;
+                }
+            }
+        } else {
+            s.surface = lastLocal_.surface;
         }
     }
 
@@ -298,7 +329,7 @@ bool AppearanceSync::readLocalPed(Entity ped, uint32_t nowMs, AppearanceState& o
 
 AppearanceTrigger AppearanceSync::pollLocal(Entity localPed, uint32_t nowMs, AppearanceState& out) {
     if (!cfg_.enabled) return AppearanceTrigger::None;
-    if (!forceRead_ && lastReadMs_ != 0 && timeDiff(nowMs, lastReadMs_) < 150) return AppearanceTrigger::None;
+    if (!forceRead_ && lastReadMs_ != 0 && timeDiff(nowMs, lastReadMs_) < 500) return AppearanceTrigger::None;
 
     AppearanceState cur;
     if (!readLocalPed(localPed, nowMs, cur)) return AppearanceTrigger::None;

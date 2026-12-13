@@ -30,7 +30,7 @@ add_library(luzlink-core STATIC
   core/src/link.cpp
   core/src/udp.cpp
   core/src/crypto.cpp
-  core/src/events.cpp core/src/compat.cpp core/src/roles.cpp core/src/pacer.cpp core/src/diag.cpp core/src/body.cpp core/src/vitals.cpp core/src/appearance.cpp core/src/population.cpp core/src/wanted.cpp core/src/worldprops.cpp core/src/explosions.cpp core/src/worldstate.cpp core/src/streaming.cpp core/src/vehicles.cpp core/src/vehdetail.cpp core/src/vehowner.cpp core/src/comms.cpp core/src/weapons.cpp core/src/aim.cpp core/src/throwables.cpp core/src/damage.cpp core/src/downed.cpp core/src/invite.cpp core/src/nat.cpp core/src/portmap.cpp core/src/connect.cpp core/src/robbery.cpp core/src/economy.cpp core/src/shops.cpp core/src/storycoop.cpp core/src/presence.cpp core/src/discord.cpp core/src/discord_pipe.cpp core/src/presentation.cpp core/src/speech.cpp core/src/resync.cpp core/src/companion.cpp)
+  core/src/events.cpp core/src/compat.cpp core/src/roles.cpp core/src/pacer.cpp core/src/diag.cpp core/src/body.cpp core/src/vitals.cpp core/src/appearance.cpp core/src/population.cpp core/src/wanted.cpp core/src/worldprops.cpp core/src/explosions.cpp core/src/worldstate.cpp core/src/streaming.cpp core/src/vehicles.cpp core/src/vehdetail.cpp core/src/vehowner.cpp core/src/comms.cpp core/src/weapons.cpp core/src/aim.cpp core/src/throwables.cpp core/src/damage.cpp core/src/downed.cpp core/src/invite.cpp core/src/nat.cpp core/src/portmap.cpp core/src/connect.cpp core/src/robbery.cpp core/src/economy.cpp core/src/shops.cpp core/src/storycoop.cpp core/src/presence.cpp core/src/discord.cpp core/src/discord_pipe.cpp core/src/presentation.cpp core/src/speech.cpp core/src/resync.cpp core/src/companion.cpp core/src/perf.cpp core/src/preflight.cpp core/src/interaction.cpp core/src/mapui.cpp core/src/viewport.cpp)
 target_include_directories(luzlink-core PUBLIC core/include)
 target_compile_definitions(luzlink-core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(luzlink-core PUBLIC ws2_32 iphlpapi bcrypt crypt32)
@@ -62,13 +62,18 @@ target_link_libraries(luzlink-luzui PUBLIC d3d11 dxgi d2d1 dwrite dcomp dxguid w
 
 # LuzLink.asi: the plugin LuzHook loads from mods\Luz.
 if(EXISTS "${LUZHOOK_LIB}")
-  add_library(LuzLink SHARED plugin/main.cpp plugin/gestures.cpp plugin/game.cpp plugin/ghost.cpp plugin/skycam.cpp plugin/body.cpp plugin/appearance.cpp plugin/card.cpp plugin/notify.cpp plugin/modlist.cpp plugin/card_comms.cpp)
-  set_source_files_properties(plugin/card.cpp plugin/notify.cpp plugin/modlist.cpp plugin/card_comms.cpp PROPERTIES COMPILE_DEFINITIONS "UNICODE;_UNICODE")
-  target_sources(LuzLink PRIVATE plugin/shared.cpp plugin/wanted.cpp plugin/worldprops.cpp plugin/explosions.cpp plugin/worldstate.cpp plugin/streaming.cpp plugin/vehicles.cpp plugin/vehdetail.cpp plugin/vehowner.cpp plugin/comms.cpp plugin/gunplay.cpp plugin/damage.cpp plugin/downed.cpp plugin/meeting.cpp plugin/robbery.cpp plugin/economy.cpp plugin/shops.cpp plugin/mission.cpp plugin/storycoop.cpp plugin/dialogue.cpp plugin/presence.cpp plugin/presentation.cpp plugin/discord_rpc.cpp)
+  add_library(LuzLink SHARED plugin/main.cpp plugin/gestures.cpp plugin/game.cpp plugin/ghost.cpp plugin/skycam.cpp plugin/body.cpp plugin/appearance.cpp plugin/card.cpp plugin/notify.cpp plugin/modlist.cpp plugin/card_comms.cpp plugin/card_mapui.cpp)
+  set_source_files_properties(plugin/card.cpp plugin/notify.cpp plugin/modlist.cpp plugin/card_comms.cpp plugin/card_mapui.cpp PROPERTIES COMPILE_DEFINITIONS "UNICODE;_UNICODE")
+  target_sources(LuzLink PRIVATE plugin/shared.cpp plugin/wanted.cpp plugin/worldprops.cpp plugin/explosions.cpp plugin/worldstate.cpp plugin/streaming.cpp plugin/vehicles.cpp plugin/vehdetail.cpp plugin/vehowner.cpp plugin/comms.cpp plugin/gunplay.cpp plugin/damage.cpp plugin/downed.cpp plugin/meeting.cpp plugin/robbery.cpp plugin/economy.cpp plugin/shops.cpp plugin/mission.cpp plugin/storycoop.cpp plugin/dialogue.cpp plugin/presence.cpp plugin/presentation.cpp plugin/discord_rpc.cpp plugin/interaction.cpp plugin/mapui.cpp plugin/preflight.cpp plugin/viewport_proj.cpp plugin/gxt_hook.cpp)
   set_target_properties(LuzLink PROPERTIES SUFFIX ".asi")
   target_link_options(LuzLink PRIVATE /MAP)  # LuzLink.map: names the place a FAULT line gives
   target_include_directories(LuzLink PRIVATE "${LUZHOOK_DIR}/sdk/inc" "${LUZHOOK_DIR}/data/lists" plugin)
   target_link_libraries(LuzLink PRIVATE luzlink-core luzlink-luzui "${LUZHOOK_LIB}")
+  if(EXISTS "${LUZHOOK_DIR}/build/Release/minhook.lib" AND EXISTS "${LUZHOOK_DIR}/build/_deps/minhook-src/include/MinHook.h")
+    target_include_directories(LuzLink PRIVATE "${LUZHOOK_DIR}/build/_deps/minhook-src/include")
+    target_link_libraries(LuzLink PRIVATE "${LUZHOOK_DIR}/build/Release/minhook.lib")
+    target_compile_definitions(LuzLink PRIVATE LUZLINK_HAS_MINHOOK=1)
+  endif()
   target_compile_options(LuzLink PRIVATE /W4 /EHa /utf-8)
   install(TARGETS LuzLink RUNTIME DESTINATION mods/Luz)
   install(FILES manifests/LuzLink.luz.json DESTINATION mods/Luz)

@@ -16,7 +16,11 @@
 #include "luzlink/damage.h"
 #include "luzlink/dialogue.h"
 #include "luzlink/discord.h"
+#include "luzlink/interaction.h"
+#include "luzlink/mapui.h"
 #include "luzlink/diag.h"
+#include "luzlink/perf.h"
+#include "luzlink/preflight.h"
 #include "luzlink/resync.h"
 #include "luzlink/downed.h"
 #include "luzlink/economy.h"
@@ -97,6 +101,7 @@ struct View {
     TrafficSec diagSec;
     bool diagHaveSec = false;
     SyncReport sync;
+    PerfGovernorStats perfStats{};
     bool netLogOn = false;
     std::string netLogFile;
     int simLine = 0;
@@ -257,6 +262,7 @@ struct View {
         uint16_t targetNetId = 0;
         bool onScreen = false;
         float screenX = 0.5f, screenY = 0.5f;
+        Vec3 worldPos{};
         EdgeArrow edge{};
         float distanceM = -1.f;
         uint32_t ageMs = 0;
@@ -332,10 +338,27 @@ struct View {
     DiscordConfig discordCfg;
     DiscordStats discordStats;
     std::vector<DiscordJoinRequest> discordJoinRequests;
+    // S14: Native target-focus interactions (LT menu, Native-Anchor HUD, Ev::Interaction = 32).
+    InteractionConfig intCfg;
+    InteractionFrame intFrame;
+    InteractionStats intStats;
+    // S16: Interactive Map UI, independent dual waypoints, passenger adoption & Pause-Map HUD guard (Ev::MapUi = 33).
+    MapUiConfig mapUiCfg;
+    MapUiHudState mapUiHud;
+    MapUiStats mapUiStats;
+    // Pre-connect save reminder, Jason/Lucia story-switch readiness & two-tier experimental unlock.
+    PreflightSnapshot preflight{};
+    uint8_t peerCoopFlags = 0;
     bool myHandsUp = false;
     // The partner on screen (0..1 of the game's client area), for the name tag.
     bool tagShown = false;
     float tagX = 0, tagY = 0, tagMetres = 0;
+    // Live render-thread zero-lag overhead tag anchor (projected on every D2D1 Present frame).
+    bool tagLiveActive = false;
+    uintptr_t tagEntityPtr = 0;
+    Vec3 tagWorldRoot{};
+    float tagHeadDz = 1.12f;
+    Vec3 localWorldPos{};
     // Settings.
     bool panel = true, tags = true;
     // The ghost (F9) or a recording playing, for the status pill.
@@ -373,6 +396,13 @@ enum class Cmd : uint8_t {
     DiscordEnabled, DiscordAllowJoin, DiscordAutoAccept, DiscordShowCharacter, DiscordShowActivity,
     DiscordShowPartner, DiscordStatusDisplay, DiscordAcceptReq, DiscordDeclineReq, DiscordPrepareInvite,
     DiscordRegisterUri,
+    IntEnabled, IntStyle, IntHideTaunt, IntKeepPill, IntMaxRange, IntVehicleCtx, IntCompanionOrders,
+    IntGreetTest, IntCompanionToggle,
+    MapUiEnabled, MapUiIndepWp, MapUiPassengerAdopt, MapUiClickableDots, MapUiFollowWp, MapUiHideHud,
+    MapUiMinimapPill, MapUiHoverCard, MapUiPauseMapRe, MapUiDiagProbe,
+    MapUiFollowPartner, MapUiAdoptPeerWp, MapUiStopFollow,
+    PreflightConfirm, PreflightCancel, PreflightBackup, PreflightQuickSave, PreflightWarn,
+    PreflightExpUnlock, PreflightExpRamSwitch,
     NetLan, NetUpnp, NetIpv6
 };
 
@@ -411,11 +441,34 @@ public:
     // S10.4: 3D world ping hotkey state.
     std::atomic<bool> pingReady{false};
     std::atomic<uint32_t> pingKey{'B'};
+    // S14: true while the target-focus interaction corner menu is visible (gates Q/G/Tab/H capture).
+    std::atomic<bool> interactionActive{false};
+    // S16: fiber tick heartbeat (for render-thread pause detection without game natives) & pause-map probe telemetry.
+    std::atomic<uint64_t> lastFiberTickMs{0};
+    std::atomic<bool> mapUiGamepadAPulse{false};
+    std::atomic<bool> mapUiHoverActive{false};
+
+    void publishMapProbe(const PauseMapProbeSnapshot& snap, MapHoverTarget hover) {
+        std::lock_guard<std::mutex> l(m_);
+        mapProbe_ = snap;
+        mapHover_ = hover;
+        hasMapProbe_ = true;
+    }
+    bool readMapProbe(PauseMapProbeSnapshot& outSnap, MapHoverTarget& outHover) const {
+        std::lock_guard<std::mutex> l(m_);
+        if (!hasMapProbe_) return false;
+        outSnap = mapProbe_;
+        outHover = mapHover_;
+        return true;
+    }
 
 private:
     mutable std::mutex m_;
     std::shared_ptr<const View> view_;
     std::vector<Command> cmds_;
+    bool hasMapProbe_ = false;
+    PauseMapProbeSnapshot mapProbe_{};
+    MapHoverTarget mapHover_ = MapHoverTarget::None;
 };
 
 }  // namespace luzlink

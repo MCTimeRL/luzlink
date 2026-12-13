@@ -1,13 +1,13 @@
 # S12.8 & S12.9 · Kontrollierte Installation, Rauchtest & 1-Klick-Verteilung
 
-Stand 13.12.2026 · Paketversion **`0.14.0`** (`OV-06` vereinheitlicht)
+Stand 13.12.2026 · Paketversion **`0.15.0`** (`OV-06` vereinheitlicht)
 
 ## S12.9 · Kontrollierter Entwickler-Installer (`tools/install.ps1`)
 
 Ein einziger abgesicherter Installationsweg ins lokale VODKA-`mods`-Verzeichnis:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build\s124
+powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
 ```
 
 Ablauf:
@@ -18,11 +18,11 @@ Ablauf:
 ## S12.8 · 1-Klick-Paket für den Mitspieler (`tools/package.ps1`)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.14.0 -BuildDir build\s124
+powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.15.0 -BuildDir build
 ```
 
-Erzeugt `dist\LuzLink-v0.14.0-win64.zip` + `dist\SHA256SUMS.txt` mit:
-- **`Install-LuzLink.cmd`:** Findet den VODKA-`mods`-Ordner automatisch (`%LUZ_MODS%` oder `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`), prüft GTA VI Build `1794606036`, sichert Vorversionen nach `mods\_before-luzhook-<Zeit>`, installiert `LuzHook.dll`, `LuzLink.asi` & `LuzLink.luz.json` und trägt automatisch die eingehende Windows-Defender-Firewall-Regel **`LuzLink Co-op UDP (27314-27339)`** (privates Profil) ein.
+Erzeugt `dist\LuzLink-v0.15.0-win64.zip`, `dist\LuzLink-v0.15.0-component-win64.zip` + `dist\SHA256SUMS.txt` mit:
+- **`Install-LuzLink.cmd`:** Findet den VODKA-`mods`-Ordner automatisch (`%LUZ_MODS%` oder `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`), prüft GTA VI Build `1794606036`, sichert Vorversionen nach `mods\_before-luzhook-<Zeit>`, installiert `LuzHook.dll`, `LuzLink.asi` & `LuzLink.luz.json` und trägt automatisch die eingehende Windows-Defender-Firewall-Regel **`LuzLink Co-op UDP (27314-27340)`** (privates Profil) ein.
 - **`Update-LuzLink.cmd`:** Aktualisiert ausschließlich die Binaries + Manifest bei geschlossenem Spiel; persönliche Einstellungen (`LuzLink.ini`, `personal-vehicle.ini`, `garage.ini`, `profile-*.json`) bleiben unberührt.
 - **`Uninstall-LuzLink.cmd`:** Entfernt `LuzLink.asi`, Manifest, Firewall-Regel und den admin-freien `HKCU\Software\Classes\discord-*`-URI-Handler (`S13.5`) spurlos; Spielstände und Backups bleiben geschützt.
 - **F4-Handshake-Hinweis:** Weichen die LuzLink-Versionen beim Verbinden ab, zeigt **F4 → Verbindung → Kompatibilität** direkt den exakten Dateinamen `LuzLink-v<Partner>-win64.zip` und den Verweis auf `Update-LuzLink.cmd`.

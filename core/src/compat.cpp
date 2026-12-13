@@ -1,4 +1,5 @@
 #include "luzlink/compat.h"
+#include "luzlink/preflight.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -87,6 +88,36 @@ void appendStoryCheck(std::vector<Check>& checks, bool known, bool match, uint64
         }
     }
     checks.push_back(std::move(st));
+}
+
+void appendReadinessCheck(std::vector<Check>& checks, uint8_t myCoopFlags, uint8_t peerCoopFlags) {
+    const bool haveMine = (myCoopFlags & kCoopFlagPresent) != 0;
+    const bool havePeer = (peerCoopFlags & kCoopFlagPresent) != 0;
+    Check rd{Check::Kind::Readiness, Fit::Unknown,
+             haveMine ? formatCoopFlagsShort(myCoopFlags, false) : "-",
+             havePeer ? formatCoopFlagsShort(peerCoopFlags, false) : "-", {}};
+    if (haveMine && havePeer) {
+        const bool myNatural = (myCoopFlags & kCoopFlagSwitchUnlocked) != 0 &&
+                               (myCoopFlags & (kCoopFlagExperimentalUnlock | kCoopFlagRamSwitchFlag)) == 0;
+        const bool peerNatural = (peerCoopFlags & kCoopFlagSwitchUnlocked) != 0 &&
+                                 (peerCoopFlags & (kCoopFlagExperimentalUnlock | kCoopFlagRamSwitchFlag)) == 0;
+        if (myNatural && peerNatural) {
+            rd.fit = Fit::Same;
+        } else {
+            rd.fit = Fit::Warn;
+            if (!myNatural)
+                rd.diff.push_back("You: Jason/Lucia story switch not naturally unlocked (" + rd.mine + ")");
+            if (!peerNatural)
+                rd.diff.push_back("Partner: Jason/Lucia story switch not naturally unlocked (" + rd.theirs + ")");
+        }
+    } else if (haveMine && ((myCoopFlags & kCoopFlagSwitchUnlocked) == 0)) {
+        rd.fit = Fit::Warn;
+        rd.diff.push_back("You: Jason/Lucia story switch not naturally unlocked (" + rd.mine + ")");
+    } else if (havePeer && ((peerCoopFlags & kCoopFlagSwitchUnlocked) == 0)) {
+        rd.fit = Fit::Warn;
+        rd.diff.push_back("Partner: Jason/Lucia story switch not naturally unlocked (" + rd.theirs + ")");
+    }
+    checks.push_back(std::move(rd));
 }
 
 Fit worst(const std::vector<Check>& checks) {

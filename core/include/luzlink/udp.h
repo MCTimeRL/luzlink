@@ -18,10 +18,12 @@ public:
         Broadcast = 4,  // may send to broadcast addresses
     };
 
+    enum class WaitResult : uint8_t { Timeout, Readable, Woken, Stopped, Closed };
+
     Udp() = default;
     Udp(const Udp&) = delete;
     Udp& operator=(const Udp&) = delete;
-    ~Udp() { close(); }
+    ~Udp();
 
     // PORT 0: any free one. False with error() set.
     bool open(uint16_t port, unsigned flags = 0);
@@ -33,11 +35,19 @@ public:
     bool send(Addr to, const std::vector<uint8_t>& data);
     // The next waiting packet; false when none is.
     bool receive(Addr& from, std::vector<uint8_t>& out);
+    // Event-driven wait (WSAEventSelect FD_READ) without busy polling; safe to call while no lock is held
+    // (sockEvent_ stays valid for the lifetime of this Udp object).
+    void prepareEvent() { ensureEvent(); }
+    WaitResult waitReadable(void* stopEvent, void* wakeEvent, uint32_t timeoutMs);
+    // Wait on stop/wake events only (used when no socket is open yet).
+    static WaitResult waitEvents(void* stopEvent, void* wakeEvent, uint32_t timeoutMs);
 
     const std::string& error() const { return error_; }
 
 private:
+    void ensureEvent();
     uintptr_t sock_ = ~uintptr_t{0};
+    void* sockEvent_ = nullptr;  // persistent WSAEVENT, closed only in ~Udp()
     uint16_t port_ = 0;
     bool v6_ = false;
     std::string error_;

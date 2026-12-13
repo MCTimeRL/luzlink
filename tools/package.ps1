@@ -6,10 +6,10 @@
 #   SHA256SUMS.txt
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.14.0] [-BuildDir build\s124]
+#   powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Version 0.15.0] [-BuildDir build]
 param(
-    [string]$Version = '0.14.0',
-    [string]$BuildDir = 'build\s124',
+    [string]$Version = '0.15.0',
+    [string]$BuildDir = 'build',
     [string]$LuzHookDll = ''
 )
 $ErrorActionPreference = 'Stop'

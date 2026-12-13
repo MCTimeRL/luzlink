@@ -44,6 +44,8 @@
 #include "luzlink/dialogue.h"
 #include "luzlink/discord.h"
 #include "luzlink/discord_pipe.h"
+#include "luzlink/interaction.h"
+#include "luzlink/mapui.h"
 #include "luzlink/shops.h"
 #include "luzlink/storycoop.h"
 #include "luzlink/presence.h"
@@ -78,11 +80,13 @@ BOOL WINAPI onCtrl(DWORD) {
     return TRUE;
 }
 
-uint32_t nowMs() {
+uint64_t nowUs() {
     static const auto start = std::chrono::steady_clock::now();
-    return static_cast<uint32_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 }
+
+uint32_t nowMs() { return static_cast<uint32_t>(nowUs() / 1000); }
 
 const char* stateName(Link::State s) {
     switch (s) {
@@ -467,6 +471,8 @@ int main(int argc, char** argv) {
     }
     const bool companionDriver = (scenario == "companion_driver");
     const bool resyncScenario = (scenario == "resync");
+    const bool interactionScenario = (scenario == "interaction");
+    const bool mapuiScenario = (scenario == "mapui");
     const bool companionMode = (scenario == "companion") || (scenario.empty() && file.empty() && !stand && !explicitEcho);
     if (scenario == "echo") explicitEcho = true;
     const char* modeLabel = !scenario.empty() ? scenario.c_str() : stand ? "stand" : !file.empty() ? "play" : explicitEcho ? "echo" : "companion";
@@ -816,6 +822,16 @@ int main(int argc, char** argv) {
     Vec3 speechLocalPos{100.f, 200.f, 30.f};
     // S12.4* autonomous companion brain (new default mode when no explicit --scenario / echo / play / --stand).
     CompanionBrain companion;
+    InteractionContextResolver interactionCtrl;
+    uint32_t intStart = 0, intTickAt = 0;
+    int intStep = 0;
+    MapUiEngine mapUiCtrl;
+    uint32_t mapUiStart = 0, mapUiTickAt = 0;
+    int mapUiStep = 0;
+    bool mapUiLocalWpActive = false;
+    Vec3 mapUiLocalWpPos{};
+    bool mapUiSameVeh = false;
+    Vec3 mapUiPeerPos{100.f, 200.f, 30.f};
     companion.configure(compCfg);
     uint32_t compTickAt = 0;
     uint32_t compDriverStart = 0;
@@ -840,15 +856,23 @@ int main(int argc, char** argv) {
         Addr from;
         std::vector<uint8_t> pkt;
         while (udp.receive(from, pkt)) {
+            const uint64_t rxUs = nowUs();
+            const uint32_t rxMs = static_cast<uint32_t>(rxUs / 1000);
             // --drop: 20 s on, 20 s off, so the rate is seen to fall and to come back.
-            if (dropPct && (now - started) / 20000 % 2 == 0 && static_cast<int>(rand() % 100) < dropPct) continue;
-            if (meeting && meet.onPacket(from, pkt.data(), pkt.size(), now, link)) continue;
-            if (useSim) simIn.sendTagged(now, from, pkt);
-            else link.onPacket(from, pkt.data(), pkt.size(), now);
+            if (dropPct && (rxMs - started) / 20000 % 2 == 0 && static_cast<int>(rand() % 100) < dropPct) continue;
+            if (meeting && meet.onPacket(from, pkt.data(), pkt.size(), rxMs, link)) continue;
+            if (useSim) simIn.sendTagged(rxMs, from, pkt);
+            else link.onPacket(from, pkt.data(), pkt.size(), rxMs, rxUs);
+        }
+        if (!useSim && link.needsImmediateFlush()) {
+            const uint64_t fUs = nowUs();
+            link.flush(static_cast<uint32_t>(fUs / 1000), fUs);
+            for (auto& o : link.outbox()) udp.send(o.to, o.data);
+            link.outbox().clear();
         }
         if (useSim) {
             uint64_t tag = 0;
-            while (simIn.receiveTagged(now, tag, pkt)) link.onPacket(tag, pkt.data(), pkt.size(), now);
+            while (simIn.receiveTagged(now, tag, pkt)) link.onPacket(tag, pkt.data(), pkt.size(), now, nowUs());
         }
         // Reset before the first delivery, including a Create in the confirming packet.
         if (link.generation() != gen) {
@@ -1431,6 +1455,45 @@ int main(int argc, char** argv) {
                         speechSync.noteReplayResult(play);
                         if (verbose || scenario == "speech")
                             std::printf("speech: rx ctx=0x%08X dist=%.1f play=%d\n", spEv.context, distM, play ? 1 : 0);
+                    }
+                    continue;
+                }
+                if (eventKind(d.data) == static_cast<uint8_t>(Ev::MapUi)) {
+                    MapUiEvent meEv;
+                    if (decodeEvent(d.data, meEv)) {
+                        MapUiTickActions act;
+                        if (mapUiCtrl.onRemoteEvent(meEv, now, act)) {
+                            for (const auto& oe : act.outgoingEvents) link.post(encodeEvent(oe));
+                            if (verbose || mapuiScenario)
+                                std::printf("mapui <- op=%s seq=%u flags=0x%02X pos=(%.1f,%.1f,%.1f)\n",
+                                            mapUiOpName(meEv.op), meEv.seq, unsigned(meEv.flags), meEv.pos.x,
+                                            meEv.pos.y, meEv.pos.z);
+                        }
+                    } else {
+                        mapUiCtrl.noteBadPacket();
+                        if (verbose || mapuiScenario) std::printf("mapui <- BAD packet rejected\n");
+                    }
+                    continue;
+                }
+                if (eventKind(d.data) == static_cast<uint8_t>(Ev::Interaction)) {
+                    InteractionEvent ie;
+                    if (decodeEvent(d.data, ie)) {
+                        InteractionRemoteResult rr;
+                        if (interactionCtrl.onRemoteEvent(ie, now, rr) && rr.valid) {
+                            if (rr.playGreetGesture) {
+                                link.post(animationPacket(Animation{now, ie.seq, Pose::Hands}, true));
+                                if (verbose || interactionScenario)
+                                    std::printf("interaction <- Greet seq=%u emote=%u\n", ie.seq, unsigned(ie.emoteId));
+                            }
+                            if (rr.companionHoldChanged) {
+                                companion.setHold(rr.companionHoldValue);
+                                std::printf("interaction <- companion hold=%d\n", rr.companionHoldValue ? 1 : 0);
+                            }
+                            if (rr.sendAck) link.post(encodeEvent(rr.ackEvent));
+                        }
+                    } else {
+                        interactionCtrl.noteBadPacket();
+                        if (verbose || interactionScenario) std::printf("interaction <- BAD packet rejected\n");
                     }
                     continue;
                 }
@@ -4013,6 +4076,131 @@ int main(int argc, char** argv) {
             encode(ps, wp);
             sendSample(wp.bytes());
         }
+        // S14: target-focus interactions scenario (Ev::Interaction = 32) for tools/test-interaction.py & port 27338.
+        if (interactionScenario && link.state() == Link::State::Connected && now - intTickAt >= 50) {
+            intTickAt = now;
+            if (intStart == 0) intStart = now ? now : 1u;
+            const uint32_t el = now - intStart;
+            if (!listen) {
+                InteractionEvent ev;
+                if (intStep == 0 && el >= 400) {
+                    intStep = 1;
+                    if (interactionCtrl.makeOutgoing(InteractionOp::Greet, 0, 1, 0xCAFEBABEu, 0, now, ev))
+                        link.post(encodeEvent(ev));
+                    // Deliberate rapid burst within 50 ms to verify RateLimiter blocks spam.
+                    (void)interactionCtrl.makeOutgoing(InteractionOp::Greet, 0, 2, 0, 0, now + 20u, ev);
+                } else if (intStep == 1 && el >= 1000) {
+                    intStep = 2;
+                    if (interactionCtrl.makeOutgoing(InteractionOp::CompanionHold, kIntFlagHold, 0, 0, 1, now, ev))
+                        link.post(encodeEvent(ev));
+                } else if (intStep == 2 && el >= 1500) {
+                    intStep = 3;
+                    // Deliberate corrupt Ev::Interaction frame (invalid op=9, reserved flags, seq=0).
+                    std::vector<uint8_t> corrupt = {static_cast<uint8_t>(Msg::Event),
+                                                    static_cast<uint8_t>(Ev::Interaction),
+                                                    9u, 0xFFu, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+                    link.post(corrupt);
+                } else if (intStep == 3 && el >= 2000) {
+                    intStep = 4;
+                    if (interactionCtrl.makeOutgoing(InteractionOp::CompanionHold, 0, 0, 0, 0, now, ev))
+                        link.post(encodeEvent(ev));
+                } else if (intStep == 4 && el >= 2500) {
+                    intStep = 5;
+                    if (interactionCtrl.makeOutgoing(InteractionOp::ActionHint, 0, 1, 0, 500, now, ev))
+                        link.post(encodeEvent(ev));
+                }
+            }
+            PedState ps;
+            ps.timeMs = now;
+            ps.pos = listen ? Vec3{100.f, 200.f, 30.f} : Vec3{102.5f, 200.f, 30.f};
+            ps.move = Move::Still;
+            sync.recordSelf(ps.timeMs, ps.pos);
+            Writer wp;
+            encode(ps, wp);
+            link.send(wp.bytes());
+        }
+        // S16: interactive map UI, independent dual waypoints, passenger adoption & FollowPartner (Ev::MapUi = 33, port 27339).
+        if (mapuiScenario && link.state() == Link::State::Connected && now - mapUiTickAt >= 50) {
+            mapUiTickAt = now;
+            if (mapUiStart == 0) mapUiStart = now ? now : 1u;
+            const uint32_t el = now - mapUiStart;
+            const float hostX = 100.f + (static_cast<float>(el) * 0.025f);  // moves 25 m/s -> triggers FollowPartner updates
+            const Vec3 hostPos{hostX, 200.f, 30.f};
+            const Vec3 guestPos{10.f, 10.f, 20.f};
+            auto postMapActions = [&](const MapUiTickActions& act) {
+                if (act.setNativeWaypoint) {
+                    mapUiLocalWpActive = true;
+                    mapUiLocalWpPos = act.targetWaypointPos;
+                } else if (act.clearNativeWaypoint) {
+                    mapUiLocalWpActive = false;
+                    mapUiLocalWpPos = {};
+                }
+                for (const auto& oe : act.outgoingEvents) link.post(encodeEvent(oe));
+            };
+
+            if (listen) {
+                if (mapUiStep == 0 && el >= 350) {
+                    mapUiStep = 1;
+                    mapUiLocalWpActive = true;
+                    mapUiLocalWpPos = {850.f, -420.f, 22.f};
+                } else if (mapUiStep == 1 && el >= 1800) {
+                    mapUiStep = 2;
+                    mapUiLocalWpActive = true;
+                    mapUiLocalWpPos = {1120.f, -640.f, 25.f};
+                }
+            } else {
+                if (mapUiStep == 0 && el >= 400) {
+                    mapUiStep = 1;
+                    mapUiLocalWpActive = true;
+                    mapUiLocalWpPos = {-250.f, 400.f, 15.f};
+                } else if (mapUiStep == 1 && el >= 950) {
+                    mapUiStep = 2;
+                    postMapActions(mapUiCtrl.triggerFollowPartner(true, hostPos, true, now));
+                } else if (mapUiStep == 2 && el >= 1450) {
+                    mapUiStep = 3;
+                    // Deliberate corrupt Ev::MapUi frame (invalid op=9, reserved flags, seq=0).
+                    std::vector<uint8_t> corrupt = {static_cast<uint8_t>(Msg::Event), static_cast<uint8_t>(Ev::MapUi),
+                                                    9u, 0xFFu, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+                    link.post(corrupt);
+                } else if (mapUiStep == 3 && el >= 2000) {
+                    mapUiStep = 4;
+                    // Stop follow cleanly and enter shared car as passenger -> triggers lossless passenger adoption.
+                    postMapActions(mapUiCtrl.stopFollowPartner(false, now));
+                    mapUiLocalWpActive = true;
+                    mapUiLocalWpPos = {-250.f, 400.f, 15.f};
+                    mapUiSameVeh = true;
+                } else if (mapUiStep == 4 && el >= 2700) {
+                    mapUiStep = 5;
+                    // Exit shared car -> triggers lossless own waypoint restoration.
+                    mapUiSameVeh = false;
+                } else if (mapUiStep == 5 && el >= 3100) {
+                    mapUiStep = 6;
+                    // 1-click adopt partner waypoint dot -> sends RouteAck.
+                    postMapActions(mapUiCtrl.triggerAdoptPartnerWaypoint(true, now));
+                }
+            }
+
+            MapUiInput mi{};
+            mi.connected = true;
+            mi.localValid = true;
+            mi.localPos = listen ? hostPos : guestPos;
+            mi.localWpActive = mapUiLocalWpActive;
+            mi.localWpPos = mapUiLocalWpPos;
+            mi.sameVehicle = mapUiSameVeh;
+            mi.localIsDriver = listen;
+            mi.partnerValid = true;
+            mi.partnerPos = listen ? guestPos : hostPos;
+            postMapActions(mapUiCtrl.tick(mi, now));
+
+            PedState ps;
+            ps.timeMs = now;
+            ps.pos = listen ? hostPos : guestPos;
+            ps.move = listen ? Move::Run : Move::Still;
+            sync.recordSelf(ps.timeMs, ps.pos);
+            Writer wp;
+            encode(ps, wp);
+            link.send(wp.bytes());
+        }
         // S12.6* Automated desync self-healing scenario (Ev::Resync = 26) for tools/test-resync.py.
         if (resyncScenario && link.state() == Link::State::Connected && now - resyncTickAt >= 50) {
             resyncTickAt = now;
@@ -4101,12 +4289,16 @@ int main(int argc, char** argv) {
             }
         }
         link.tick(now);
-        link.flush(now);
-        for (auto& o : link.outbox()) {
-            if (useSim) simOut.sendTagged(now, o.to, o.data);
-            else udp.send(o.to, o.data);
+        {
+            const uint64_t fUs = nowUs();
+            const uint32_t fNow = static_cast<uint32_t>(fUs / 1000);
+            link.flush(fNow, fUs);
+            for (auto& o : link.outbox()) {
+                if (useSim) simOut.sendTagged(fNow, o.to, o.data);
+                else udp.send(o.to, o.data);
+            }
+            link.outbox().clear();
         }
-        link.outbox().clear();
         if (useSim) {
             uint64_t tag = 0;
             std::vector<uint8_t> out;
@@ -4131,9 +4323,9 @@ int main(int argc, char** argv) {
         if (now - lastPrint >= 1000) {
             lastPrint = now;
             const auto& st = link.stats();
-            std::printf("[%5.1f s] %s  in %u  out %u  echoed %u  ping %.0f ms  loss %.0f%%  events %u/%u  %s\n",
+            std::printf("[%5.1f s] %s  in %u  out %u  echoed %u  ping %.1f ms (var %.1f)  loss %.0f%%  events %u/%u  %s\n",
                         (now - started) / 1000.f, stateName(link.state()), link.received(), link.sent(), echoed,
-                        st.rttMs, st.loss * 100, st.eventsIn, st.eventsOut, link.why().c_str());
+                        st.rttMs, st.rttVarMs, st.loss * 100, st.eventsIn, st.eventsOut, link.why().c_str());
             if (verbose && traffic.hasLatest()) {
                 const auto c = entities.census();
                 std::printf("          entities %u hash %016llX\n", unsigned(c.count), static_cast<unsigned long long>(c.hash));
@@ -4369,12 +4561,27 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        udp.waitReadable(nullptr, nullptr, 2);
     }
     if (worldStateSeen && !listen) {
         const auto rest = worldStateSync.reset(false);
         std::printf("worldstate restore ipls=%zu sets=%zu\n", rest.requestIpls.size() + rest.removeIpls.size(),
                     rest.activateSets.size() + rest.deactivateSets.size());
+    }
+    if (interactionScenario) {
+        const auto is = interactionCtrl.stats();
+        std::printf("INTERACTION_SUMMARY greets_tx=%u greets_rx=%u ack_tx=%u ack_rx=%u comp_tx=%u comp_rx=%u "
+                    "hint_tx=%u hint_rx=%u bad=%u rate=%u\n",
+                    is.greetsSent, is.greetsRecv, is.acksSent, is.acksRecv, is.companionHoldsSent,
+                    is.companionHoldsRecv, is.hintsSent, is.hintsRecv, is.badPackets, is.rateLimited);
+    }
+    if (mapuiScenario) {
+        const auto ms = mapUiCtrl.stats();
+        std::printf("MAPUI_SUMMARY ev_tx=%u ev_rx=%u own_chg=%u peer_chg=%u pass_ad=%u pass_res=%u "
+                    "flw_start=%u flw_upd=%u clk_p=%u clk_wp=%u bad=%u\n",
+                    ms.eventsSent, ms.eventsRecv, ms.ownWpChanges, ms.peerWpChanges, ms.passengerAdopts,
+                    ms.passengerRestores, ms.followStarts, ms.followUpdates, ms.dotClicksPartner,
+                    ms.dotClicksWaypoint, ms.badPackets);
     }
     if (netlogFp) {
         std::fflush(netlogFp);

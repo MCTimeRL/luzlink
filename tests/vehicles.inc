@@ -5,9 +5,11 @@ static void testVehicles() {
     {
         Boarding b;
         const uint32_t t = 0xffffff00u;
+        CHECK(Boarding::kTimeoutMs == 6000u);
         CHECK(b.step(1, 0, 2.99f, false, t) == BoardingStep::Start);
-        CHECK(b.step(1, 0, 0, false, t + 3499) == BoardingStep::Wait);
-        CHECK(b.step(1, 0, 0, false, t + 3500) == BoardingStep::Warp);
+        CHECK(b.step(1, 0, 0, false, t + 3500) == BoardingStep::Wait);
+        CHECK(b.step(1, 0, 0, false, t + 5999) == BoardingStep::Wait);
+        CHECK(b.step(1, 0, 0, false, t + 6000) == BoardingStep::Warp);
         CHECK(b.step(1, 0, 0, false, 1) == BoardingStep::Start);
         CHECK(b.step(1, 0, 3, false, 2) == BoardingStep::Warp);
         CHECK(b.step(1, 1, 2, true, 3) == BoardingStep::Arrived);

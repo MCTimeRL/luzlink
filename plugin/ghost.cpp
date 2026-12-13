@@ -9,6 +9,7 @@
 
 #include "luzlink/wire.h"
 #include "notify.h"
+#include "safe_ecs.h"
 
 namespace luzlink {
 
@@ -111,7 +112,10 @@ void Ghost::load(const std::wstring& home) {
     netHost_ = narrow(b);
     meet_.load(dir_, ini_);
     netPort_ = static_cast<uint16_t>(std::clamp(iniInt(ini_, L"net", L"port", kDefaultPort), 1024, 65535));
-    netDelayMs_ = static_cast<uint32_t>(std::clamp(iniInt(ini_, L"net", L"delay", 120), 30, 1000));
+    const int rawDelay = iniInt(ini_, L"net", L"delay", -1);
+    delayCustom_ = rawDelay >= 30;
+    netDelayMs_ = delayCustom_ ? static_cast<uint32_t>(std::clamp(rawDelay, 30, 1000)) : 90u;
+    udp_.prepareEvent();
     GetPrivateProfileStringW(L"net", L"name", L"", b, 256, ini_.c_str());
     name_ = narrow(b).substr(0, 32);
     line_.setProfile(kNetProfiles[net_]);
@@ -148,6 +152,9 @@ void Ghost::load(const std::wstring& home) {
     storyCoop_.load(dir_, ini_);
     presence_.load(ini_);
     presentation_.load(ini_);
+    interaction_.load(ini_, german());
+    mapUi_.load(ini_, german());
+    preflight_.load(home, ini_);
     worldProps_.setCashHook([this](uint32_t itemHash, uint32_t amount, Vec3 pos) {
         economy_.onPickupCashGrant(itemHash, amount, pos, game::nowMs());
     });
@@ -189,13 +196,18 @@ void Ghost::stop() {
     vitalsSender_.reset();
     peerVitals_.reset();
     appearance_.reset();
+    interaction_.onLeave();
+    mapUi_.reset();
     if (source_ == Source::Net) {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        netActive_.store(false, std::memory_order_release);
+        netConnected_.store(false, std::memory_order_release);
         link_.stop();  // a Bye, so the other one knows at once
         for (auto& o : link_.outbox()) udp_.send(o.to, o.data);
         link_.outbox().clear();
         udp_.close();
         linkWas_ = Link::State::Off;
+        source_ = Source::Off;
         meet_.end();
         if (!keepMapping_) meet_.release();  // S1.10: the router closes the port again
     }
@@ -244,7 +256,7 @@ void Ghost::stop() {
 
 void Ghost::storyAction(uint32_t generation, bool accept) {
     // Bind consent to this session. Keep disk access outside the network lock.
-    std::unique_lock<std::mutex> lock(netLock_);
+    std::unique_lock<std::recursive_mutex> lock(netLock_);
     if (source_!=Source::Net || link_.state()!=Link::State::Connected || !link_.encrypted() ||
         story_.view().switching || status_.peerPaused) return;
     if (generation!=link_.generation() || guest_!=accept) return;
@@ -289,15 +301,6 @@ bool Ghost::host(bool keepKey) {
     keepMapping_ = false;
     guest_ = false;
     // The port, or the next free one: another program, or a socket a reload left behind, may hold it.
-    bool open = false;
-    for (int i = 0; i < 10 && !open; i++) open = udp_.open(static_cast<uint16_t>(netPort_ + i), meet_.socketFlags(true));
-    if (!open) {
-        say("network: " + udp_.error());
-        meet_.release();
-        return false;
-    }
-    start(Source::Net);
-    wantSpawn_ = false;  // the puppet comes with the other player's first state
     const PeerInfo me = whoAmI();
     Beacon about;
     about.protocol = kProtocol;
@@ -305,18 +308,36 @@ bool Ghost::host(bool keepKey) {
     about.build = me.build;
     about.model = me.model;
     about.name = me.name;
-    meet_.host(link_, udp_.port(), keepKey, udp_.dualStack(), about, game::nowMs());
-    wrongKeySeen_ = 0;
-    link_.start(Link::Role::Host, 0, me, game::nowMs());
-    linkGen_ = link_.generation();
-    linkWas_ = link_.state();
-    traffic_.reset(game::nowMs());
-    sync_.reset(game::nowMs());
-    resync_.reset(game::nowMs());
+    uint16_t openedPort = 0;
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        bool open = false;
+        for (int i = 0; i < 10 && !open; i++)
+            open = udp_.open(static_cast<uint16_t>(netPort_ + i), meet_.socketFlags(true));
+        if (!open) {
+            say("network: " + udp_.error());
+            meet_.release();
+            return false;
+        }
+        start(Source::Net);
+        wantSpawn_ = false;  // the puppet comes with the other player's first state
+        meet_.host(link_, udp_.port(), keepKey, udp_.dualStack(), about, game::nowMs());
+        wrongKeySeen_ = 0;
+        link_.start(Link::Role::Host, 0, me, game::nowMs());
+        linkGen_ = link_.generation();
+        linkWas_ = link_.state();
+        traffic_.reset(game::nowMs());
+        sync_.reset(game::nowMs());
+        resync_.reset(game::nowMs());
+        openedPort = udp_.port();
+        netConnected_.store(false, std::memory_order_release);
+        netActive_.store(true, std::memory_order_release);
+    }
+    if (netWakeEvent_) SetEvent(static_cast<HANDLE>(netWakeEvent_));
     if (netLogOn_) openNetLog();
-    traffic_.note(game::nowMs(), "hosting on port " + std::to_string(udp_.port()));
-    say(german() ? "Sitzung offen (Port " + std::to_string(udp_.port()) + "): F4 zeigt den Einladungscode"
-                 : "hosting on port " + std::to_string(udp_.port()) + ": F4 shows the invite code",
+    traffic_.note(game::nowMs(), "hosting on port " + std::to_string(openedPort));
+    say(german() ? "Sitzung offen (Port " + std::to_string(openedPort) + "): F4 zeigt den Einladungscode"
+                 : "hosting on port " + std::to_string(openedPort) + ": F4 shows the invite code",
         true, 0);
     rememberSession(true, "");
     return true;
@@ -328,7 +349,7 @@ bool Ghost::punchCode(const std::string& code) {
         say(german() ? "Das ist ein Antwortcode: den fügt der Host ein" : "that is a return code: the host pastes it", true, 2);
         return false;
     }
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (!meet_.punch(code, game::nowMs())) {
         say(german() ? "Der Antwortcode passt nicht zu dieser Sitzung (oder ist unvollständig)"
                      : "that return code is damaged or belongs to another session",
@@ -359,44 +380,52 @@ bool Ghost::join(const std::string& target) {
     }
     stop();
     guest_ = true;
-    if (!udp_.open(0, meet_.socketFlags(false))) {
-        say("network: " + udp_.error());
-        return false;
-    }
+    const Entity me = PLAYER::PLAYER_PED_ID();
+    const PeerInfo myInfo = whoAmI();
     std::vector<Candidate> calls;
     Addr relay = 0;
-    if (code) {
-        for (const Candidate& c : candidatesOf(invite.addrs)) {
-            if (isAddr6(c.addr) && !udp_.dualStack()) continue;
-            if (c.kind == PathKind::Relay) relay = c.addr;
-            calls.push_back(c);
-        }
-        if (calls.empty()) {
-            say(german() ? "Der Code enthält keine erreichbare Adresse" : "the code holds no address this PC can reach",
-                true, 3);
-            udp_.close();
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        if (!udp_.open(0, meet_.socketFlags(false))) {
+            say("network: " + udp_.error());
             return false;
         }
+        if (code) {
+            for (const Candidate& c : candidatesOf(invite.addrs)) {
+                if (isAddr6(c.addr) && !udp_.dualStack()) continue;
+                if (c.kind == PathKind::Relay) relay = c.addr;
+                calls.push_back(c);
+            }
+            if (calls.empty()) {
+                say(german() ? "Der Code enthält keine erreichbare Adresse"
+                             : "the code holds no address this PC can reach",
+                    true, 3);
+                udp_.close();
+                return false;
+            }
+        }
+        netHost_ = target;
+        start(Source::Net);
+        wantSpawn_ = false;
+        link_.setIdentity(nullptr);
+        wrongKeySeen_ = 0;
+        if (code) {
+            link_.start(Link::Role::Guest, calls, myInfo, game::nowMs(), &invite.fp);
+            meet_.guest(invite.fp, relay, udp_.port(), udp_.dualStack(), game::nowMs());
+        } else {
+            link_.start(Link::Role::Guest, peer, myInfo, game::nowMs());
+        }
+        linkGen_ = link_.generation();
+        linkWas_ = link_.state();
+        traffic_.reset(game::nowMs());
+        sync_.reset(game::nowMs());
+        resync_.reset(game::nowMs());
+        netConnected_.store(false, std::memory_order_release);
+        netActive_.store(true, std::memory_order_release);
     }
-    netHost_ = target;
+    if (netWakeEvent_) SetEvent(static_cast<HANDLE>(netWakeEvent_));
     WritePrivateProfileStringW(L"net", L"host", std::wstring(target.begin(), target.end()).c_str(), ini_.c_str());
     rememberSession(false, target);
-    start(Source::Net);
-    wantSpawn_ = false;
-    const Entity me = PLAYER::PLAYER_PED_ID();
-    link_.setIdentity(nullptr);
-    wrongKeySeen_ = 0;
-    if (code) {
-        link_.start(Link::Role::Guest, calls, whoAmI(), game::nowMs(), &invite.fp);
-        meet_.guest(invite.fp, relay, udp_.port(), udp_.dualStack(), game::nowMs());
-    } else {
-        link_.start(Link::Role::Guest, peer, whoAmI(), game::nowMs());
-    }
-    linkGen_ = link_.generation();
-    linkWas_ = link_.state();
-    traffic_.reset(game::nowMs());
-    sync_.reset(game::nowMs());
-    resync_.reset(game::nowMs());
     if (netLogOn_) openNetLog();
     const std::string whom = code ? "with the invite code (" + std::to_string(calls.size()) + " addresses)" : addrText(peer);
     traffic_.note(game::nowMs(), "joining " + whom);
@@ -443,7 +472,7 @@ void Ghost::landBesideHost() {
     const bool havePed = peds_.newest() != nullptr;
     const bool haveFar = streaming_.hasPeerFarPresence();
     const bool netConnected = [&]() {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         return link_.state() == Link::State::Connected;
     }();
     if (!sky_.waiting() || !netConnected || (!havePed && !haveFar)) return;
@@ -488,7 +517,7 @@ void Ghost::landBesideHost() {
 
 bool Ghost::flyToPartner() {
     const bool connected = [&]() {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         return link_.state() == Link::State::Connected;
     }();
     if (source_ != Source::Net || !connected ||
@@ -504,7 +533,7 @@ bool Ghost::flyToPartner() {
 
 bool Ghost::flyToPosition(Vec3 target) {
     const bool connected = [&]() {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         return link_.state() == Link::State::Connected;
     }();
     if (source_ != Source::Net || !connected || sky_.active()) return false;
@@ -521,7 +550,7 @@ void Ghost::setName(const std::string& name) {
     name_ = name.substr(0, 32);
     WritePrivateProfileStringW(L"net", L"name", std::wstring(name_.begin(), name_.end()).c_str(), ini_.c_str());
     checksDirty_ = true;
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (link_.state() == Link::State::Connected) {
         const game::LocalFrameCache& lf = game::localFrame();
         const uint64_t meModel = lf.meValid ? lf.myModel : 0;
@@ -535,7 +564,7 @@ void Ghost::setPort(uint16_t port) {
 }
 
 bool Ghost::probe() {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (source_ != Source::Net || link_.state() != Link::State::Connected || probing_) return false;
     probeRun_ = (game::nowMs() * 2654435761u) | 1u;
     probeStart_ = game::nowMs();
@@ -554,7 +583,7 @@ void Ghost::probeTick(uint32_t now) {
     if (!probing_) return;
     bool timedOut = false;
     {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         timedOut = link_.state() != Link::State::Connected || timeDiff(now, probeStart_) > 15000;
     }
     if (timedOut) {
@@ -590,6 +619,7 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
         if (news && !p.name.empty()) say(p.name + " is " + game::leadName(p.model));
         peerMods_ = p.mods;
         peerHaveMods_ = p.haveMods;
+        peerCoopFlags_ = p.coopFlags;
         checksDirty_ = true;
         if (p.model == game::kLeadA || p.model == game::kLeadB) game::prewarmModel64(p.model, now);
         // What differs, once the list is there: said once per connection (the card keeps showing it).
@@ -598,14 +628,22 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
         mine.model = lf.meValid ? lf.myModel : mine.model;
         PeerInfo theirs = link_.peerInfo();
         if (p.model) theirs.model = p.model;
+        auto cmp = compare(mine, theirs, mods_, peerMods_, peerHaveMods_, game::leadName);
+        appendReadinessCheck(cmp, preflight_.localCoopFlags(), peerCoopFlags_);
         std::string warn;
-        for (const Check& c : compare(mine, theirs, mods_, peerMods_, peerHaveMods_, game::leadName)) {
+        for (const Check& c : cmp) {
             if (c.fit != Fit::Warn) continue;
             if (!warn.empty()) warn += "; ";
             if (c.kind == Check::Kind::Leads) warn += german() ? "ihr spielt beide " + c.mine + ": einer sollte wechseln" : "you both play " + c.mine + ": one should switch";
             else if (c.kind == Check::Kind::Mods) warn += std::to_string(c.diff.size()) + (german() ? " Mods unterschiedlich" : " mods differ");
             else if (c.kind == Check::Kind::Hook) warn += "LuzHook " + c.mine + " / " + c.theirs;
             else if (c.kind == Check::Kind::Link) warn += "LuzLink " + c.mine + " / " + c.theirs;
+            else if (c.kind == Check::Kind::Readiness) {
+                warn += german() ? "Jason/Lucia-Wechsel noch nicht beidseitig im Storymodus frei (" +
+                                       formatCoopFlagsShort(peerCoopFlags_, true) + ")"
+                                 : "Jason/Lucia story switch not naturally unlocked on both sides (" +
+                                       formatCoopFlagsShort(peerCoopFlags_, false) + ")";
+            }
         }
         if (!warn.empty()) say((german() ? "Hinweis: " : "note: ") + warn, true, 2);
         break;
@@ -914,6 +952,33 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
         }
         break;
     }
+    case Ev::Interaction: {  // S14: target-focus Greet, Ack, CompanionHold, ActionHint
+        InteractionEvent ie;
+        if (decodeEvent(msg, ie)) {
+            InteractionRemoteResult rr;
+            if (interaction_.onRemoteEvent(ie, now, rr) && rr.valid) {
+                traffic_.note(now, std::string("interaction (S14): rx ") + interactionOpName(ie.op));
+                if (rr.playGreetGesture && puppet_.alive()) {
+                    if (rr.greetVoiceContext != 0 && speechOn_) (void)game::speak(puppet_.ped(), rr.greetVoiceContext);
+                    animTrack_.push(Animation{now, ie.seq, Pose::Hands});
+                }
+                if (rr.sendAck) {
+                    std::lock_guard<std::recursive_mutex> lock(netLock_);
+                    link_.post(encodeEvent(rr.ackEvent));
+                }
+                if (!rr.noticeDe.empty()) say(german() ? rr.noticeDe : rr.noticeEn, true, rr.noticeTone);
+            }
+        } else {
+            interaction_.noteBadPacket();
+        }
+        break;
+    }
+    case Ev::MapUi: {  // S16: Independent dual waypoints, FollowNotify & RouteAck
+        mapUi_.onEvent(msg, link_, now,
+                       [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+        traffic_.note(now, "mapui (S16): rx Ev::MapUi");
+        break;
+    }
     default: break;
     }
 }
@@ -923,24 +988,33 @@ void Ghost::sendUdp(Addr to, const std::vector<uint8_t>& data, uint32_t now) {
     else udp_.send(to, data);
 }
 
-void Ghost::pumpUdp(uint32_t now) {
+void Ghost::pumpUdp(uint32_t now, uint64_t nowUs) {
     Addr from;
     std::vector<uint8_t> pkt;
     if (simLine_ > 0) {
         while (udp_.receive(from, pkt)) netSimIn_.sendTagged(now, from, pkt);
         uint64_t tag = 0;
-        while (netSimIn_.receiveTagged(now, tag, pkt))
-            if (!meet_.onPacket(tag, pkt, now, link_, traffic_)) link_.onPacket(tag, pkt.data(), pkt.size(), now);
+        while (netSimIn_.receiveTagged(now, tag, pkt)) {
+            const uint64_t rxUs = game::nowUs();
+            const uint32_t rxMs = static_cast<uint32_t>(rxUs / 1000);
+            if (!meet_.onPacket(tag, pkt, rxMs, link_, traffic_))
+                link_.onPacket(tag, pkt.data(), pkt.size(), rxMs, rxUs);
+        }
         while (netSimOut_.receiveTagged(now, tag, pkt)) udp_.send(tag, pkt);
     } else {
-        while (udp_.receive(from, pkt))
-            if (!meet_.onPacket(from, pkt, now, link_, traffic_)) link_.onPacket(from, pkt.data(), pkt.size(), now);
+        while (udp_.receive(from, pkt)) {
+            const uint64_t rxUs = game::nowUs();
+            const uint32_t rxMs = static_cast<uint32_t>(rxUs / 1000);
+            if (!meet_.onPacket(from, pkt, rxMs, link_, traffic_))
+                link_.onPacket(from, pkt.data(), pkt.size(), rxMs, rxUs);
+        }
     }
+    (void)nowUs;
 }
 
-void Ghost::flushNet(uint32_t now) {
+void Ghost::flushNet(uint32_t now, uint64_t nowUs) {
     if (source_ != Source::Net) return;
-    link_.flush(now);
+    link_.flush(now, nowUs);
     for (auto& o : link_.outbox()) sendUdp(o.to, o.data, now);
     link_.outbox().clear();
     meet_.tick(link_, meetOut_, now, traffic_);  // S1.10: STUN, beacon, punches
@@ -962,33 +1036,53 @@ void Ghost::leave() {
     say("left the session", true, 0);
 }
 
-void Ghost::pauseBeat() {
-    std::unique_lock<std::mutex> lock(netLock_, std::try_to_lock);
-    if (!lock.owns_lock() || inControllers_.load(std::memory_order_acquire) || source_ != Source::Net) return;  // tick holds netLock_ or synchronous controllers
-    const uint32_t now = game::nowMs();
-    if (!pausedSent_ && link_.state() == Link::State::Connected) {
+void Ghost::netIoStep(void* stopEvent, void* wakeEvent, bool gamePaused) {
+    if (!netActive_.load(std::memory_order_acquire)) {
+        Udp::waitEvents(stopEvent, wakeEvent, 100);
+        return;
+    }
+    const uint32_t waitMs = gamePaused ? 50u : (netConnected_.load(std::memory_order_acquire) ? 10u : 50u);
+    if (udp_.waitReadable(stopEvent, wakeEvent, waitMs) == Udp::WaitResult::Stopped) return;
+
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
+    if (source_ != Source::Net || !udp_.isOpen()) return;
+    const uint64_t nowUs = game::nowUs();
+    const uint32_t now = static_cast<uint32_t>(nowUs / 1000);
+    if (gamePaused && !pausedSent_ && link_.state() == Link::State::Connected) {
         pausedSent_ = true;
         status_.paused = true;
         link_.post(encodeEvent(PauseEvent{true}));
     }
-    pumpUdp(now);
-    // States are worth nothing later (the newest comes again); events wait for the fiber.
+    pumpUdp(now, nowUs);
     auto& in = link_.inbox();
-    in.erase(std::remove_if(in.begin(), in.end(), [](const Link::Delivery& d) { return !d.event; }), in.end());
+    if (gamePaused) {
+        // States are worth nothing later (the newest comes again); events wait for the fiber.
+        in.erase(std::remove_if(in.begin(), in.end(), [](const Link::Delivery& d) { return !d.event; }), in.end());
+    }
     if (in.size() > 4096) in.erase(in.begin(), in.begin() + static_cast<ptrdiff_t>(in.size() - 4096));
-    link_.tick(now);
-    link_.flush(now);
-    for (auto& o : link_.outbox()) sendUdp(o.to, o.data, now);
-    link_.outbox().clear();
-    meet_.tick(link_, meetOut_, now, traffic_);
-    for (auto& o : meetOut_) sendUdp(o.to, o.data, now);
-    meetOut_.clear();
+    if (gamePaused) link_.tick(now);
+    // Fast path: answer kPing / reliable kEvent ACKs and emit due 4-Hz RTT probes in < 1 ms!
+    if (gamePaused || link_.needsImmediateFlush() || link_.pingDue(now) || !link_.outbox().empty()) {
+        const uint64_t fUs = game::nowUs();
+        const uint32_t fNow = static_cast<uint32_t>(fUs / 1000);
+        link_.flush(fNow, fUs);
+        for (auto& o : link_.outbox()) sendUdp(o.to, o.data, fNow);
+        link_.outbox().clear();
+    }
+    if (gamePaused) {
+        meet_.tick(link_, meetOut_, now, traffic_);
+        for (auto& o : meetOut_) sendUdp(o.to, o.data, now);
+        meetOut_.clear();
+    }
     if (simLine_ > 0) {
         uint64_t tag = 0;
         std::vector<uint8_t> out;
         while (netSimOut_.receiveTagged(now, tag, out)) udp_.send(tag, out);
     }
+    netConnected_.store(link_.state() == Link::State::Connected, std::memory_order_release);
 }
+
+void Ghost::pauseBeat() { netIoStep(nullptr, nullptr, true); }
 
 void Ghost::rememberSession(bool hosting, const std::string& addr) {
     const std::wstring w(addr.begin(), addr.end());
@@ -1031,7 +1125,10 @@ void Ghost::sendSpeech(uint32_t now) {
 void Ghost::setUpload(uint32_t kbps) {
     uploadKb_ = kbps;
     pacer_.configure(selfHz_, kbps * 1000);
-    link_.setStateBudget(kbps * 1000);
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        link_.setStateBudget(kbps * 1000);
+    }
     WritePrivateProfileStringW(L"net", L"upload", std::to_wstring(kbps).c_str(), ini_.c_str());
 }
 
@@ -1080,6 +1177,7 @@ void Ghost::setNetLog(bool on) {
 }
 
 void Ghost::setSimLine(int profile) {
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     simLine_ = std::clamp(profile, 0, kNetProfileCount - 1);
     netSimIn_.clear();
     netSimOut_.clear();
@@ -1750,7 +1848,7 @@ void Ghost::sendTestSpeechLine() {
         return;
     }
     if (source_ == Source::Net) {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         if (link_.state() == Link::State::Connected) link_.post(encodeEvent(ev));
     }
     if (puppet_.alive()) {
@@ -1781,6 +1879,7 @@ void Ghost::saveShopGarageSlot() {
 }
 
 void Ghost::summonShopGarageSlot() {
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     const uint8_t slot = shops_.info(game::nowMs()).activeGarageSlot;
     Link* evictLink = (source_ == Source::Net && link_.state() == Link::State::Connected) ? &link_ : nullptr;
     shops_.summonGarageSlot(slot, shared_, evictLink, game::nowMs(),
@@ -1841,6 +1940,7 @@ void Ghost::driverSwap() {
 }
 
 void Ghost::savePersonalVehicle() {
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     const uint32_t now = game::nowMs();
     Link* evictLink = (source_ == Source::Net && link_.state() == Link::State::Connected) ? &link_ : nullptr;
     if (vehOwner_.saveCurrentVehicleAsPersonal(shared_, evictLink, now)) {
@@ -1853,6 +1953,7 @@ void Ghost::savePersonalVehicle() {
 }
 
 void Ghost::summonPersonalVehicle() {
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     const uint32_t now = game::nowMs();
     if (sky_.active()) return;
     Link* evictLink = (source_ == Source::Net && link_.state() == Link::State::Connected) ? &link_ : nullptr;
@@ -1882,27 +1983,30 @@ void Ghost::setVehTypeProfiles(bool on) {
 }
 
 MeetInfo Ghost::meetInfo() {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     return meet_.info(game::nowMs());
 }
 
-void Ghost::listenLan(bool cardOpen) { meet_.listen(cardOpen && source_ != Source::Net, game::nowMs()); }
+void Ghost::listenLan(bool cardOpen) {
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
+    meet_.listen(cardOpen && source_ != Source::Net, game::nowMs());
+}
 
 void Ghost::setLan(bool on) {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     meet_.setLan(on);
 }
 void Ghost::setUpnp(bool on) {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     meet_.setUpnp(on);
 }
 void Ghost::setIpv6(bool on) {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     meet_.setIpv6(on);
 }
 
 void Ghost::requestResync() {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
     const uint32_t now = game::nowMs();
     ResyncEvent req;
@@ -2229,6 +2333,24 @@ std::string Ghost::saveDiagSnapshot(const DiscordStats* discord) {
                       unsigned(exs.activeRemoteFires), exs.firesExpired, exs.entityFiresSent, exs.entityFiresRecv);
         header += exb;
     }
+    {
+        const auto pf = perf_.stats();
+        const auto& sec = traffic_.latest();
+        char pfb[384];
+        std::snprintf(pfb, sizeof(pfb),
+                      "Frame Budget (S12.5): ema=%.2f ms last=%.2f ms dampen=%u sliceCap=%u trans=%u defer=%u | "
+                      "avg(shared=%.2f send=%.2f ctrl=%.2f poll=%.2f draw=%.2f flush=%.2f) "
+                      "peak(shared=%.2f send=%.2f ctrl=%.2f poll=%.2f draw=%.2f flush=%.2f) ms\n",
+                      pf.emaTickUs / 1000.0, pf.lastTickUs / 1000.0, unsigned(pf.dampenLevel),
+                      unsigned(pf.ambientSliceCap), pf.dampenTransitions, pf.heavyDeferrals,
+                      sec.tickAvgPhasesUs.shared / 1000.0, sec.tickAvgPhasesUs.sendLocal / 1000.0,
+                      sec.tickAvgPhasesUs.controllers / 1000.0, sec.tickAvgPhasesUs.pollNet / 1000.0,
+                      sec.tickAvgPhasesUs.draw / 1000.0, sec.tickAvgPhasesUs.flushNet / 1000.0,
+                      sec.tickPeakPhasesUs.shared / 1000.0, sec.tickPeakPhasesUs.sendLocal / 1000.0,
+                      sec.tickPeakPhasesUs.controllers / 1000.0, sec.tickPeakPhasesUs.pollNet / 1000.0,
+                      sec.tickPeakPhasesUs.draw / 1000.0, sec.tickPeakPhasesUs.flushNet / 1000.0);
+        header += pfb;
+    }
     if (discord) {
         char dcb[320];
         std::snprintf(dcb, sizeof(dcb),
@@ -2351,6 +2473,39 @@ std::string Ghost::saveDiagSnapshot(const DiscordStats* discord) {
                       vos.crimeHooksFired);
         header += vob;
     }
+    {
+        const auto& is = interaction_.stats();
+        const auto& ic = interaction_.config();
+        char inb[280];
+        std::snprintf(inb, sizeof(inb),
+                      "Interaction (S14): on=%d style=%s ctx=%s page=%u input=%s | natFocus=%d natPrompts=%d(%u) "
+                      "tauntHide=%d holdComp=%d | hits=%u pgSw=%u act=%u greet=%u/%u ack=%u/%u comp=%u/%u hint=%u/%u "
+                      "abort=%u rate=%u bad=%u\n",
+                      ic.enabled ? 1 : 0, interactionStyleName(ic.style, false),
+                      interactionContextName(is.activeContext, false), unsigned(is.activePage),
+                      inputKindName(is.inputKind, false), is.nativeFocusActive ? 1 : 0, is.nativePromptsActive ? 1 : 0,
+                      unsigned(is.nativePromptCount), is.vanillaTauntHidden ? 1 : 0, is.companionHolding ? 1 : 0,
+                      is.focusHits, is.pageSwitches, is.actionsTriggered, is.greetsSent, is.greetsRecv, is.acksSent,
+                      is.acksRecv, is.companionHoldsSent, is.companionHoldsRecv, is.hintsSent, is.hintsRecv,
+                      is.holdsAborted, is.rateLimited, is.badPackets);
+        header += inb;
+    }
+    {
+        const auto& ms = mapUi_.stats();
+        const auto& mc = mapUi_.config();
+        char mub[280];
+        std::snprintf(mub, sizeof(mub),
+                      "MapUi (S16): on=%d indep=%d passAdopt=%d(saved=%d,ovrd=%d) follow=%d | reOk=%d mapOpen=%d "
+                      "hash=0x%08X hovBlip=%d | ownChg=%u peerChg=%u pAd=%u pRes=%u flw=%u/%u/%u clk=%u/%u "
+                      "ev=%u/%u rate=%u bad=%u\n",
+                      mc.enabled ? 1 : 0, mc.independentWaypoints ? 1 : 0, ms.passengerAdopted ? 1 : 0,
+                      ms.savedOwnActive ? 1 : 0, ms.manualOverrideInRide ? 1 : 0, ms.followActive ? 1 : 0,
+                      ms.pauseMapReOk ? 1 : 0, ms.pauseMapOpen ? 1 : 0, ms.lastMapStateHash, ms.lastHoveredBlip,
+                      ms.ownWpChanges, ms.peerWpChanges, ms.passengerAdopts, ms.passengerRestores, ms.followStarts,
+                      ms.followUpdates, ms.followArrivals, ms.dotClicksPartner, ms.dotClicksWaypoint, ms.eventsSent,
+                      ms.eventsRecv, ms.rateLimited, ms.badPackets);
+        header += mub;
+    }
     header += "Upload cap: " + (uploadKb_ ? std::to_string(uploadKb_) + " kB/s" : std::string("off")) +
               "  |  Pacer: " + std::to_string(static_cast<int>(pacer_.scale() * 100)) + "%  |  SimLine: " +
               (simLine_ > 0 ? kNetProfiles[simLine_].name : "off") + "\n";
@@ -2407,7 +2562,8 @@ LocalSyncState Ghost::buildSyncState(uint32_t now) {
 }
 
 void Ghost::goodbye(bool tryOnly) {
-    std::unique_lock<std::mutex> lock(netLock_, std::defer_lock);
+    preflight_.shutdown();
+    std::unique_lock<std::recursive_mutex> lock(netLock_, std::defer_lock);
     if (tryOnly) {
         if (!lock.try_lock()) return;
     } else {
@@ -2431,7 +2587,7 @@ void Ghost::rolesTick(uint32_t now) {
     for (const auto& a : acts) {
         switch (a.kind) {
         case Roles::Action::Kind::Send: {
-            std::lock_guard<std::mutex> lock(netLock_);
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
             link_.post(encodeEvent(a.event));
             break;
         }
@@ -2505,6 +2661,16 @@ void Ghost::restoreBody() {
 
 void Ghost::swapKey(bool held) {
     const uint32_t now = game::nowMs();
+    // S14: when the bottom-right target-focus menu owns T/Y (PedFoot page 0 or SharedVehicle), avoid double-triggering.
+    const auto& ifr = interaction_.frame();
+    if (ifr.visible && ifr.suppressHeadPill &&
+        ((ifr.context == InteractionContext::PedFoot && ifr.page == 0) ||
+         ifr.context == InteractionContext::SharedVehicle)) {
+        holdSince_ = 0;
+        holdDone_ = false;
+        status_.swapHold = 0;
+        return;
+    }
     const bool beside = status_.swapNear;
     if (!held || !beside || !roles_.active() || story_.view().switching) {
         holdSince_ = 0;
@@ -2548,17 +2714,46 @@ void Ghost::tickComms(uint32_t now) {
     p.connected = source_ == Source::Net && link_.state() == Link::State::Connected;
     p.host = !guest_;
     p.lead = roles_.theirs() != Lead::None ? roles_.theirs() : leadOfModel(link_.peerModel());
+    p.name = status_.peerName;
     p.puppet = puppet_.ped();
     p.puppetShown = puppet_.alive() && !puppet_.farParked() && !sky_.active();
     p.farZone = streaming_.info(now).stats.zone == StreamZone::Far;
     p.farBlipWanted = streaming_.config().farBlip;
     p.havePos = p.connected && peerPosition(p.pos, &p.inVehicle);
+    comms_.setIndependentWaypoints(mapUi_.config().enabled && mapUi_.config().independentWaypoints);
+    comms_.setSuppressWaypointEcho(mapUi_.suppressCommsEcho());
+    comms_.setExternalPeerWaypoint(mapUi_.hud().peerWpActive, mapUi_.hud().peerWpPos);
     comms_.tick(link_, p, shared_, now);
     streaming_.noteFarBlip(p.farZone && comms_.blipMode() == BlipMode::Coord);
+
+    // S16: Independent dual waypoints, lossless passenger minimap adoption & FollowPartner live tracking.
+    game::MapUiFiberContext mctx{};
+    mctx.connected = p.connected;
+    const auto& lf = game::localFrame();
+    mctx.localValid = lf.meValid;
+    mctx.localPos = lf.myPos;
+    const auto vi = vehCtrl_.info();
+    mctx.sameVehicle = vi.sameVehicle;
+    mctx.localIsDriver = (vi.localSeat == kSeatDriver);
+    mctx.partnerValid = p.havePos;
+    mctx.partnerPos = p.pos;
+    mctx.partnerBlipHandle = comms_.partnerBlipHandle();
+    mctx.markerBlipHandle = comms_.markerBlipHandle();
+    mctx.commsPeerWpActive = comms_.peerHasWaypoint();
+    mctx.commsPeerWpPos = comms_.peerWaypointPos();
+    mctx.hasProbeTelemetry = hasMapProbe_;
+    mctx.probeTelemetry = mapProbe_;
+    mctx.hoverTelemetry = mapHover_;
+    mapUi_.tick(link_, mctx, now, [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+    comms_.setSuppressWaypointEcho(mapUi_.suppressCommsEcho());
+    comms_.setExternalPeerWaypoint(mapUi_.hud().peerWpActive, mapUi_.hud().peerWpPos);
+    status_.mapUiCfg = mapUi_.config();
+    status_.mapUiHud = mapUi_.hud();
+    status_.mapUiStats = mapUi_.stats();
 }
 
 void Ghost::chat(const std::string& text) {
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (source_ != Source::Net) return;
     comms_.say(link_, text, name_, game::nowMs(),
                [this](const std::string& t, bool pop, int tone) { say(t, pop, tone); });
@@ -2572,7 +2767,7 @@ void Ghost::placePing() {
                        : (roles_.mine() == Lead::Lucia ? "Lucia"
                           : roles_.mine() == Lead::Jason ? "Jason"
                                                          : (guest_ ? "Gast" : "Host"));
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (comms_.placePing(link_, shared_, who, now,
                          [this](const std::string& t, bool pop, int tone) { say(t, pop, tone); })) {
         traffic_.note(now, "comms (S10.4): 3D ping sent");
@@ -2639,11 +2834,15 @@ void Ghost::reset() {
     vitalsSender_.reset();
     peerVitals_.reset();
     appearance_.reset();
+    interaction_.onLeave();
+    mapUi_.newPeer();
     worldSaid_ = false;
     lastWeather_ = 0;
     probing_ = false;
     nextWorld_ = 0;
     lastPeerSampleMs_ = 0;
+    lastPeerStateTimeMs_ = 0;
+    peerIntervalMs_ = 55.f;
     lastPuppetRenderedPos_ = {};
     wanted_.reset(!guest_, game::nowMs(), puppet_.ped());
     worldProps_.reset(!guest_, true);  // Keep 64-door override ring table across reconnects for DoorSnapshot
@@ -2680,7 +2879,7 @@ void Ghost::reset() {
 // The socket, every frame: what arrived through the link, Hellos and keep-alives out, connects and losses.
 void Ghost::pollNet(uint32_t now, bool& justConnected) {
     justConnected = false;
-    std::lock_guard<std::mutex> lock(netLock_);
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (pausedSent_) {  // scripts run again
         pausedSent_ = false;
         status_.paused = false;
@@ -2689,8 +2888,9 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
         logLine("LuzLink: the game runs again: the partner knows");
     }
     if (source_ != Source::Net) return;
-    pumpUdp(now);
+    pumpUdp(now, game::nowUs());
     link_.tick(now);
+    netConnected_.store(link_.state() == Link::State::Connected, std::memory_order_release);
     if (link_.generation() != linkGen_) {  // someone (new) is there
         if (disconnectFadePending_) {
             disconnectFadePending_ = false;
@@ -2718,7 +2918,7 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
             true, 1);
         const game::LocalFrameCache& lf = game::localFrame();
         const uint64_t meModel = lf.meValid ? lf.myModel : 0;
-        link_.post(encodeEvent(ProfileEvent{name_, meModel, kLinkVersion, true, mods_}));
+        link_.post(encodeEvent(ProfileEvent{name_, meModel, kLinkVersion, true, mods_, preflight_.localCoopFlags()}));
         // S1.5: the host keeps its lead and tells the guest the other; the guest waits for that.
         connectedAt_ = now ? now : 1;
         roles_.start(!guest_, leadOfModel(meModel), now);
@@ -2760,16 +2960,18 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
     }
     for (auto& d : link_.inbox()) {
         if (link_.state() != Link::State::Connected) break;
+        const uint32_t recvAt = d.recvMs ? d.recvMs : now;
         if (d.event ? eventKind(d.data) == static_cast<uint8_t>(Ev::Entity)
                     : peekType(d.data.data(), d.data.size()) == static_cast<uint8_t>(Msg::Entity)) {
-            shared_.receive(link_, d, now);
+            shared_.receive(link_, d, recvAt);
             continue;
         }
         if (d.event) takeEvent(d.data, now);
-        else take(d.data, now);
+        else take(d.data, recvAt);
     }
     link_.inbox().clear();
     linkWas_ = link_.state();
+    netConnected_.store(linkWas_ == Link::State::Connected, std::memory_order_release);
 }
 
 void Ghost::togglePlayback() {
@@ -2964,6 +3166,7 @@ void Ghost::feedFile(uint32_t now) {
         lastPeerPose_ = Pose::Off;
         peerVitals_.reset();
         appearance_.reset();
+    interaction_.onLeave();
         playout_.reset();  // the sender's clock starts over
     }
 }
@@ -3023,6 +3226,11 @@ void Ghost::take(const std::vector<uint8_t>& pkt, uint32_t now) {
         } else {
             s.model = peerPedModel_;
         }
+        if (lastPeerStateTimeMs_) {
+            const int32_t dt = timeDiff(s.timeMs, lastPeerStateTimeMs_);
+            if (dt >= 10 && dt <= 250) peerIntervalMs_ = 0.9f * peerIntervalMs_ + 0.1f * static_cast<float>(dt);
+        }
+        lastPeerStateTimeMs_ = s.timeMs;
         playout_.onReceive(s.timeMs, now);
         peds_.push(s);
     } else if (type == static_cast<uint8_t>(Msg::Vehicle)) {
@@ -3155,8 +3363,8 @@ void Ghost::draw(uint32_t now) {
         wakeAt_ = 0;
         // The game's own lead only while it is in the world (and not owned/parked by Body, S2.1): parked, it is a
         // hidden shell nothing shows (T18-T31), and a spawned one is the whole character once shown (T32).
-        const bool inWorld = second.valid() && ENTITY::DOES_ENTITY_EXIST(second) && !body_.owns(second) &&
-                             game::modelOf(second) == model && ENTITY::IS_ENTITY_VISIBLE(second);
+        const bool inWorld = !preflight_.forceSpawnedPuppet() && second.valid() && ENTITY::DOES_ENTITY_EXIST(second) &&
+                             !body_.owns(second) && game::modelOf(second) == model && ENTITY::IS_ENTITY_VISIBLE(second);
         if (inWorld && puppet_.adopt(second, ped.pos, ped.heading)) {
             say(std::string("puppet: the game's own ") + game::leadName(model) + " (" + puppet_.adoptNote() + ")");
         } else {
@@ -3258,6 +3466,16 @@ void Ghost::draw(uint32_t now) {
     }
     if (const std::string later = puppet_.takeLaterNote(); !later.empty()) say("puppet " + later);
     status_.puppetPos = ped.pos;
+    if (puppet_.alive()) {
+        status_.puppetEntityPtr = static_cast<uintptr_t>(game::ecs::safeEntityPtr(puppet_.ped()));
+        const bool inVeh = (ped.move == Move::Vehicle);
+        const bool crouched = (ped.move == Move::Duck || ped.move == Move::Cover);
+        const bool downedOrDead = (ped.move == Move::Dead || ped.move == Move::Ragdoll);
+        status_.puppetHeadDz = inVeh ? 0.94f : downedOrDead ? 0.65f : crouched ? 0.82f : 1.12f;
+    } else {
+        status_.puppetEntityPtr = 0;
+        status_.puppetHeadDz = 1.12f;
+    }
     if (puppet_.alive() && status_.sample == Sample::Interpolated) {
         lastPeerSampleMs_ = t;
         lastPuppetRenderedPos_ = puppet_.position();
@@ -3286,18 +3504,12 @@ void Ghost::tick() {
     reader_.frame();
     mark("reader_.frame");
     const bool netConnected = source_ == Source::Net && [&]() {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         return link_.state() == Link::State::Connected;
     }();
     mark("lockConnected");
-    struct InControllersGuard {
-        std::atomic<bool>& flag;
-        ~InControllersGuard() { flag.store(false, std::memory_order_release); }
-    };
-    mark("guard");
     {
-        inControllers_.store(true, std::memory_order_release);
-        InControllersGuard ctrlGuard{inControllers_};
+        std::lock_guard<std::recursive_mutex> ctrlLock(netLock_);
         const uint64_t ctrlStartUs = game::nowUs();
         if (netConnected) {
             constexpr uint64_t kGetPlayerSwitchState = 0xF138ABC713B17A4Cull;
@@ -3402,7 +3614,8 @@ void Ghost::tick() {
             {
                 const uint64_t ts0 = game::nowUs();
                 shared_.tick(link_, pacer_, now, playout_.renderTime(now), peds_.newest(), puppet_.ped(), suspended,
-                             [this](Entity e) { return body_.owns(e); }, wanted_.shouldShareCops(), allowTakeover);
+                             [this](Entity e) { return body_.owns(e); }, wanted_.shouldShareCops(), allowTakeover,
+                             &perf_);
                 phases.shared = static_cast<uint32_t>(game::nowUs() - ts0);
             }
             vehCtrl_.tick(link_, shared_, now, peds_.newest(), puppet_.ped(), suspended,
@@ -3501,6 +3714,9 @@ void Ghost::tick() {
         }
         tickComms(now);
         economy_.tickIdle(now);
+        preflight_.tick(now, [this](const std::string& en, const std::string& de, int tone) {
+            say(german() ? de : en, true, tone);
+        });
         const uint32_t ctrlTotalUs = static_cast<uint32_t>(game::nowUs() - ctrlStartUs);
         const uint32_t subCtrlUs = phases.shared + phases.worldState;
         phases.controllers = ctrlTotalUs >= subCtrlUs ? ctrlTotalUs - subCtrlUs : 0;
@@ -3529,6 +3745,94 @@ void Ghost::tick() {
     mark("L250");
     rolesTick(now);
     mark("rolesTick");
+    // S14: Native target-focus interaction resolver & action dispatch (0.03 ms native target poll).
+    {
+        const auto& lf = game::localFrame();
+        InteractionInput ii;
+        ii.inSession = (source_ == Source::Net);
+        ii.connected = (source_ == Source::Net && link_.state() == Link::State::Connected);
+        ii.flying = sky_.active();
+        ii.paused = status_.paused || status_.peerPaused;
+        ii.cardOpen = intCardOpen_;
+        ii.chatOpen = intChatOpen_;
+        ii.localDead = lf.meDead;
+        ii.localDowned = (downed_.info().localPhase != DownedPhase::Alive);
+        if (lf.meValid && puppet_.alive()) {
+            const Vec3 ppos = puppet_.position();
+            ii.distanceM = length(ppos - lf.myPos);
+            ii.peerAlive = true;
+            if (ii.distanceM <= interaction_.config().maxRangeM + 1.0f && !lf.inVehicle) {
+                const uint32_t curWep = WEAPON::GET_SELECTED_PED_WEAPON(lf.me);
+                const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(lf.me);
+                ii.localArmed = (curWep != 0 && curWep != unarmed);
+            }
+        }
+        const auto di = downed_.info();
+        ii.peerDowned = (di.peerPhase == DownedPhase::Downed || di.peerPhase == DownedPhase::BeingRevived);
+        ii.peerBeingRevived = (di.peerPhase == DownedPhase::BeingRevived);
+        ii.externalReviveHold = di.localReviveProgress;
+        const auto vi = vehCtrl_.info();
+        ii.sameVehicle = vi.sameVehicle;
+        const auto voi = vehOwner_.info();
+        ii.localIsVehOwner = (vi.sharedVehId != 0 && voi.localPersonalId == vi.sharedVehId);
+        ii.vehLocked = (voi.localAccess == PersonalVehAccess::Locked);
+        ii.peerIsCompanion = (status_.peerName == "fakepeer" || status_.peerName.find("Companion") != std::string::npos ||
+                              status_.peerName.find("companion") != std::string::npos ||
+                              interaction_.config().companionOrders);
+        ii.companionHolding = interaction_.companionHolding();
+        ii.peerRole = static_cast<int>(roles_.theirs());
+        ii.peerName = status_.peerName;
+        ii.swapAsked = roles_.asked();
+        ii.swapPeerAsked = roles_.peerAsked();
+        ii.externalSwapHold = status_.swapHold;
+        const auto ei = economy_.info();
+        ii.canAfford500 = (ei.stats.localCash >= 500 || !ei.config.cashTransfers);
+        ii.localMedkits = economy_.sync().itemCount(ItemKind::Medkit);
+        ii.localArmourPacks = economy_.sync().itemCount(ItemKind::BodyArmorLight) +
+                              economy_.sync().itemCount(ItemKind::BodyArmorHeavy);
+
+        const auto iOut = interaction_.tick(ii, intKeys_, puppet_.ped(), puppet_.alive() ? puppet_.position() : Vec3{}, now);
+        switch (iOut.triggeredAction) {
+        case InteractionAction::SwapLeads: swapToggle(); break;
+        case InteractionAction::Greet: sendInteractionGreet(); break;
+        case InteractionAction::GiveCash500: {
+            sendCashToPartner(500);
+            InteractionEvent hint;
+            if (interaction_.makeOutgoing(InteractionOp::ActionHint, 0, 1, 0, 500, now, hint)) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                link_.post(encodeEvent(hint));
+            }
+            break;
+        }
+        case InteractionAction::GiveMedkit: {
+            giveInventoryItem(ItemKind::Medkit, 1);
+            InteractionEvent hint;
+            if (interaction_.makeOutgoing(InteractionOp::ActionHint, 0, 2, 0, 1, now, hint)) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                link_.post(encodeEvent(hint));
+            }
+            break;
+        }
+        case InteractionAction::InviteActivity:
+            if (mission_.info().stats.phase != MissionPhase::Idle) sendMissionInvite();
+            else sendPresenceInvite();
+            break;
+        case InteractionAction::PartnerGesture: handsUp(); break;
+        case InteractionAction::RevivePartner:
+            // Driven by shared DownedController::reviveHeld_ (zero duplicate ReviveComplete!).
+            break;
+        case InteractionAction::DriverSwap: driverSwap(); break;
+        case InteractionAction::ToggleVehLock:
+            setPersonalAccess(ii.vehLocked ? PersonalVehAccess::Everyone : PersonalVehAccess::Locked);
+            break;
+        case InteractionAction::VehHazardPing: placePing(); break;
+        case InteractionAction::CompanionHold: toggleCompanionHold(); break;
+        default: break;
+        }
+        status_.interactionCfg = interaction_.config();
+        status_.interactionFrame = interaction_.frame();
+        status_.interactionStats = interaction_.stats();
+    }
     probeTick(now);
     mark("probeTick");
     feedFile(now);
@@ -3542,7 +3846,7 @@ void Ghost::tick() {
     }
     mark("draw");
     {
-        std::lock_guard<std::mutex> lock(netLock_);
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
         // S1.9: desync evaluation and 5 s reliable sync check.
         if (source_ == Source::Net && link_.state() == Link::State::Connected) {
             sync_.onFrame(now, status_.sample, puppet_.error(), puppet_.errorZ(), puppet_.alive(),
@@ -3577,12 +3881,15 @@ void Ghost::tick() {
         status_.resyncStats = resync_.stats();
         {
             const uint64_t tf0 = game::nowUs();
-            flushNet(now);
+            const uint32_t flushNow = static_cast<uint32_t>(tf0 / 1000);
+            flushNet(flushNow, tf0);
             phases.flushNet = static_cast<uint32_t>(game::nowUs() - tf0);
         }
         mark("syncFlush");
         const uint32_t tickUs = static_cast<uint32_t>(game::nowUs() - tickStartUs);
         phases.total = tickUs;
+        perf_.observeTick(tickUs, now, justConnected);
+        status_.perfStats = perf_.stats();
         if (!justConnected && tickUs > 5000 && (!lastSlowTickLogAt_ || timeDiff(now, lastSlowTickLogAt_) >= 5000)) {
             lastSlowTickLogAt_ = now ? now : 1;
             char slowBuf[900];
@@ -3639,7 +3946,13 @@ void Ghost::tick() {
         status_.netOut = link_.sent();
         status_.silentMs = link_.silentMs(now);
         status_.stats = link_.stats();
-        if (linkState == Link::State::Connected) pacer_.observe(link_.stats().recentLoss, link_.stats().rttMs, now);
+        if (linkState == Link::State::Connected) {
+            pacer_.observe(link_.stats().recentLoss, link_.stats().rttMs, now);
+            if (source_ == Source::Net && !delayCustom_) {
+                const float target = peerIntervalMs_ * 1.25f + link_.stats().rttVarMs * 2.5f + 10.f;
+                playout_.adaptTarget(static_cast<uint32_t>(std::lround(target)), now, 75, 160);
+            }
+        }
         status_.sendHz = source_ == Source::Net ? pacer_.hz(Channel::Self) : 0;
         status_.paceScale = pacer_.scale();
         status_.congested = pacer_.congested();
@@ -3663,12 +3976,14 @@ void Ghost::tick() {
                     const auto scs = storyCoop_.info(now).stats;
                     appendStoryCheck(status_.checks, scs.flowDigestKnown, scs.flowDigestMatch, scs.localFlowDigest,
                                      scs.peerFlowDigest, guest_);
+                    appendReadinessCheck(status_.checks, preflight_.localCoopFlags(), peerCoopFlags_);
                 }
                 status_.fit = worst(status_.checks);
             }
         } else if (!status_.checks.empty() || status_.fit != Fit::Unknown) {
             status_.checks.clear();
             status_.fit = Fit::Unknown;
+            peerCoopFlags_ = 0;
             checksDirty_ = true;
         }
         // The host turned someone away: say who and why, once each.
@@ -3751,6 +4066,187 @@ void Ghost::tick() {
     status_.probeResult = probeResult_;
     status_.probeOk = probeOk_;
     status_.probeAt = probeAt_;
+    status_.preflight = preflight_.snapshot();
+    status_.peerCoopFlags = peerCoopFlags_;
+}
+
+void Ghost::requestHost() {
+    PendingConnect imm;
+    if (preflight_.requestConnect(PendingConnectKind::Host, {}, imm)) {
+        host();
+    } else {
+        status_.preflight = preflight_.snapshot();
+        say(german() ? "Bitte vor dem ersten Verbinden Speicher- & Koop-Hinweis in F4 bestätigen"
+                     : "Please confirm the save & co-op readiness check in F4 first",
+            false, 2);
+    }
+}
+
+void Ghost::requestJoin(const std::string& target) {
+    PendingConnect imm;
+    if (preflight_.requestConnect(PendingConnectKind::Join, target, imm)) {
+        join(imm.target);
+    } else {
+        status_.preflight = preflight_.snapshot();
+        say(german() ? "Bitte vor dem ersten Verbinden Speicher- & Koop-Hinweis in F4 bestätigen"
+                     : "Please confirm the save & co-op readiness check in F4 first",
+            true, 2);
+    }
+}
+
+bool Ghost::requestDiscordPrepareInvite() {
+    PendingConnect imm;
+    if (preflight_.requestConnect(PendingConnectKind::DiscordPrepareInvite, {}, imm)) {
+        return true;
+    }
+    status_.preflight = preflight_.snapshot();
+    say(german() ? "Bitte vor dem ersten Verbinden Speicher- & Koop-Hinweis in F4 bestätigen"
+                 : "Please confirm the save & co-op readiness check in F4 first",
+        false, 2);
+    return false;
+}
+
+bool Ghost::confirmPreflightAndProceed(bool& outDiscordPrepareInvite) {
+    outDiscordPrepareInvite = false;
+    PendingConnect act;
+    if (!preflight_.confirmAndProceed(act)) {
+        status_.preflight = preflight_.snapshot();
+        say(german() ? "Jason/Lucia-Wechsel noch gesperrt — erst im Storymodus freischalten oder Experimentellen Unlock aktivieren"
+                     : "Jason/Lucia story switch still locked — unlock in story or enable Experimental unlock",
+            true, 2);
+        return false;
+    }
+    status_.preflight = preflight_.snapshot();
+    switch (act.kind) {
+    case PendingConnectKind::Host: host(); break;
+    case PendingConnectKind::Join: join(act.target); break;
+    case PendingConnectKind::DiscordPrepareInvite: outDiscordPrepareInvite = true; break;
+    default: break;
+    }
+    return true;
+}
+
+void Ghost::cancelPreflight() {
+    preflight_.cancelGate();
+    status_.preflight = preflight_.snapshot();
+}
+
+void Ghost::setPreflightWarn(bool on) {
+    preflight_.setWarnBeforeFirstConnect(on, ini_);
+    status_.preflight = preflight_.snapshot();
+}
+
+void Ghost::setExperimentalUnlock(bool on) {
+    preflight_.setExperimentalUnlock(on, ini_, [this](const std::string& en, const std::string& de, int tone) {
+        say(german() ? de : en, true, tone);
+    });
+    status_.preflight = preflight_.snapshot();
+    checksDirty_ = true;
+}
+
+void Ghost::setExperimentalRamSwitch(bool on) {
+    preflight_.setExperimentalRamSwitch(on, ini_, [this](const std::string& en, const std::string& de, int tone) {
+        say(german() ? de : en, true, tone);
+    });
+    status_.preflight = preflight_.snapshot();
+    checksDirty_ = true;
+}
+
+void Ghost::runPreflightBackup() {
+    preflight_.triggerSaveBackup("before-luzlink-session",
+                                 [this](const std::string& en, const std::string& de, int tone) {
+                                     say(german() ? de : en, true, tone);
+                                 });
+    status_.preflight = preflight_.snapshot();
+}
+
+void Ghost::runPreflightQuickSave() {
+    preflight_.triggerInGameQuickSave(game::nowMs(),
+                                      [this](const std::string& en, const std::string& de, int tone) {
+                                          say(german() ? de : en, true, tone);
+                                      });
+    status_.preflight = preflight_.snapshot();
+}
+
+void Ghost::setInteractionEnabled(bool on) { interaction_.setEnabled(on); }
+void Ghost::setInteractionStyle(InteractionStyle st) { interaction_.setStyle(st); }
+void Ghost::setInteractionHideTaunt(bool on) { interaction_.setHideVanillaTaunt(on); }
+void Ghost::setInteractionKeepPill(bool on) { interaction_.setKeepPillFallback(on); }
+void Ghost::setInteractionMaxRange(float m) { interaction_.setMaxRangeM(m); }
+void Ghost::setInteractionVehicleContext(bool on) { interaction_.setVehicleContext(on); }
+void Ghost::setInteractionCompanionOrders(bool on) { interaction_.setCompanionOrders(on); }
+
+void Ghost::sendInteractionGreet() {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    const uint32_t voiceCtx = lf.meValid ? game::lastSpeech(lf.me) : 0u;
+    InteractionEvent ev;
+    if (!interaction_.makeOutgoing(InteractionOp::Greet, 0, 1, voiceCtx, 0, now, ev)) return;
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        link_.post(encodeEvent(ev));
+    }
+    traffic_.note(now, "interaction (S14): tx Greet");
+    handsUp();
+    say(german() ? "Partner gegrüßt" : "Greeted partner", false, 0);
+}
+
+void Ghost::toggleCompanionHold() {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    const uint32_t now = game::nowMs();
+    const bool nextHold = !interaction_.companionHolding();
+    InteractionEvent ev;
+    if (!interaction_.makeOutgoing(InteractionOp::CompanionHold, nextHold ? kIntFlagHold : 0u, 0, 0, nextHold ? 1u : 0u,
+                                   now, ev)) {
+        return;
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        link_.post(encodeEvent(ev));
+    }
+    traffic_.note(now, std::string("interaction (S14): tx CompanionHold=") + (nextHold ? "1" : "0"));
+    say(nextHold ? (german() ? "Begleiter: Hier warten" : "Companion: Wait here")
+                 : (german() ? "Begleiter: Mir folgen" : "Companion: Follow me"),
+        true, 0);
+}
+
+void Ghost::setMapUiEnabled(bool on) { mapUi_.setEnabled(on); }
+void Ghost::setMapUiIndependentWaypoints(bool on) { mapUi_.setIndependentWaypoints(on); }
+void Ghost::setMapUiPassengerAdopt(bool on) { mapUi_.setPassengerAdopt(on); }
+void Ghost::setMapUiClickableDots(bool on) { mapUi_.setClickableDots(on); }
+void Ghost::setMapUiFollowPartnerWp(bool on) { mapUi_.setFollowPartnerWp(on); }
+void Ghost::setMapUiHideHudOnMap(bool on) { mapUi_.setHideHudOnMap(on); }
+void Ghost::setMapUiMinimapPill(bool on) { mapUi_.setMinimapPill(on); }
+void Ghost::setMapUiHoverCard(bool on) { mapUi_.setHoverCard(on); }
+void Ghost::setMapUiPauseMapRe(bool on) { mapUi_.setPauseMapRe(on); }
+void Ghost::setMapUiDiagProbe(bool on) { mapUi_.setDiagProbe(on); }
+
+void Ghost::triggerMapUiFollowPartner(bool fromMapDot) {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    Vec3 pPos{};
+    const bool havePos = peerPosition(pPos, nullptr);
+    const uint32_t now = game::nowMs();
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
+    mapUi_.triggerFollowPartner(link_, havePos, pPos, fromMapDot, now,
+                                [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+    traffic_.note(now, "mapui (S16): trigger FollowPartner");
+}
+
+void Ghost::triggerMapUiAdoptPeerWp(bool fromMapDot) {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    const uint32_t now = game::nowMs();
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
+    mapUi_.triggerAdoptPartnerWaypoint(link_, fromMapDot, now,
+                                       [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+    traffic_.note(now, "mapui (S16): trigger AdoptPartnerWaypoint");
+}
+
+void Ghost::stopMapUiFollow(bool clearWaypoint) {
+    const uint32_t now = game::nowMs();
+    std::lock_guard<std::recursive_mutex> lock(netLock_);
+    mapUi_.stopFollowPartner(link_, clearWaypoint, now,
+                             [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
 }
 
 }  // namespace luzlink

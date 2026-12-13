@@ -6,6 +6,20 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.15.0 · Fokus-Menü, Karten-Upgrades, Vorab-Checkliste & High-Density-Performance
+
+**Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)
+
+![Screenshot-Platzhalter: die gemeinsame Fahrt](media/luzlink-ride.png)
+
+- 🎯 **Ziel-Fokus-Menü (`S14` + `S14/HUD`)**: Partner anvisieren (`RMB`/`LT`) für Schnellaktionen (Rollentausch, Grüßen, `500 $`, Medkit, Revive, Fahrersitz, Begleiter-Befehle), schlanke 1-Zeilen-Auto-Pille, saubere `TALK`/`TAUNT`-Unterdrückung, nativer GXT-Text-Hook (`textOverride*`) & Null-Lag-GPU-Kopfschilder (`grcViewport`)
+- 🗺️ **Karten-UI & getrennte Wegpunkte (`S16`)**: unabhängige Dual-Wegpunkte, verlustfreie Beifahrer-Minimap-Route mit Pille, HUD-Ausblendung auf Pause-Karte & klickbarer Partner-/Ziel-Dot mit Live-Verfolgung
+- 🛡️ **Vorab-Checkliste (`Preflight`)**: Speicherhinweis vor dem ersten Verbinden, Schnellspeichern im Spiel, 1-Klick-Backup, Switch-Status-Prüfung & optionaler 2-Stufen-Unlock
+- ⚡ **High-Density-Welt & Live-Fixes (`OV-24`–`OV-27`)**: `256` Entities/Seite, `96` Ambient (`150 m`), 16-Slice-`SwissWorldScanner`, `VirtualQuery`-Entfernung (`0` Slow-Tick-Warnungen im 10-Min-Lokaltest), `6000 ms`-Auto-Einstieg, `0x1857A152`-Karten-Blip & Revive-Timeout-Schutz
+- 📜 **Release-Infos im Menü**: Höhepunkte direkt unter **F4 → Verbindung → Versionshinweise (`0.15.0`)** einsehen
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.14.0 · Mehr Story-Koop, leichter beitreten
 
 **Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)

@@ -19,6 +19,8 @@ struct CommsConfig {
     bool blip = true;        // blip=1: the partner on the minimap and the map
     bool blipEntity = true;  // blip_entity=1: stuck to the figure when near (0: coordinate blips only)
     bool colour = true;      // blip_colour=1: Jason blue, Lucia orange
+    uint32_t blipSprite = 0; // blip_sprite=0 (optional verified sprite hash for SET_BLIP_SPRITE, OV-25)
+    float blipScale = 1.15f; // blip_scale=115 (% -> 0.50..2.00 for SET_BLIP_SCALE, OV-25)
     WaypointMode waypoint = WaypointMode::Marker;  // waypoint=0 off, 1 marker, 2 adopt
     bool chat = true;        // chat=1
     int chatKey = 'Y';       // chat_key= virtual-key code
@@ -48,6 +50,7 @@ struct CommsPeer {
     bool connected = false;
     bool host = false;  // we are the host
     Lead lead = Lead::None;
+    std::string name;   // partner display name for custom map blip label (GxtTextHook)
     Entity puppet{};
     bool puppetShown = false;  // spawned and visible
     bool farZone = false;      // S3.10: parked, 1 Hz presence only
@@ -107,6 +110,17 @@ public:
     void tick(Link& link, const CommsPeer& peer, const SharedWorld& shared, uint32_t now);
 
     BlipMode blipMode() const;
+    // S16: Blip handles, peer waypoint accessors & echo/independent guards (zero duplicate blips).
+    int partnerBlipHandle() const { return entityBlip_ ? entityBlip_ : coordBlip_; }
+    int markerBlipHandle() const { return markerBlip_; }
+    bool peerHasWaypoint() const { return waypoint_.peerHasWaypoint(); }
+    Vec3 peerWaypointPos() const { return waypoint_.peerWaypoint().pos; }
+    void setSuppressWaypointEcho(bool on) { suppressWpEcho_ = on; }
+    void setIndependentWaypoints(bool on) { independentWp_ = on; }
+    void setExternalPeerWaypoint(bool active, Vec3 pos) {
+        extPeerWpActive_ = active;
+        extPeerWpPos_ = pos;
+    }
     Info info(uint32_t now) const;
 
 private:
@@ -116,6 +130,8 @@ private:
     void remember() const;  // the live handles, for a reload (a deleted script cannot clean up)
     void forget();          // removes what an earlier load of LuzLink in this game left behind
     void paintBlip(int handle) const;
+    void styleBlip(int handle, Hash style, float scale, bool allowSprite, uint32_t labelGxtHash = 0) const;
+    void updateBlipLabels(const CommsPeer& peer);
     void tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now);
     void tickWaypoint(Link& link, const CommsPeer& peer, Vec3 localPos, uint32_t now);
 
@@ -130,6 +146,10 @@ private:
     Lead peerLead_ = Lead::None, paintedLead_ = Lead::None;
     Vec3 markerPos_{};
     uint32_t nextWaypointAt_ = 0, coordRetryAt_ = 0;
+    bool suppressWpEcho_ = false;
+    bool independentWp_ = false;
+    bool extPeerWpActive_ = false;
+    Vec3 extPeerWpPos_{};
     int logs_ = 0;
     // For the HUD & S10.4 3D pings.
     bool connected_ = false, havePos_ = false, inVehicle_ = false, far_ = false;

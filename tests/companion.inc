@@ -218,26 +218,78 @@ static void testCompanion() {
         CHECK(out.combat.shots >= 1u);
         CHECK(bot.stats().combatShots >= 1u);
 
-        // S5.8 peer downed 8 m away -> companion rushes over, sends ReviveStart, holds 2000 ms, sends ReviveComplete!
-        DownedEvent down;
-        down.op = DownedOp::Downed;
-        down.seq = 9;
-        down.pos = {208.f, 300.f, 20.f};
-        bot.onDownedEvent(down, 6000);
+        // S5.8 + OV-27 End-to-End: real DownedSync victim downed -> CompanionBrain rushes over, sends distinct
+        // monotonic seqs for ReviveStart and ReviveComplete -> DownedSync MUST NOT dedup ReviveComplete and MUST
+        // emit StandUpRevived!
+        DownedSync victim;
+        DownedConfig dcfg;
+        victim.configure(dcfg);
+        victim.reset(true, 6000);
+        CHECK(victim.triggerLocalDown(Vec3{208.f, 300.f, 20.f}, 6000, false, false, false));
+        auto d0 = victim.tick(6000, false, false, 8.f, Vec3{208.f, 300.f, 20.f});
+        CHECK(d0.outgoing.size() == 1u);
+        for (const auto& ev : d0.outgoing) bot.onDownedEvent(ev, 6000);
 
-        bool sentStart = false, sentComplete = false;
+        uint32_t startSeq = 0, completeSeq = 0;
+        bool gotStandUp = false;
         uint32_t t = 6050;
-        for (int i = 0; i < 160 && !sentComplete; ++i, t += 50) {
+        for (int i = 0; i < 160 && !completeSeq; ++i, t += 50) {
             out = {};
             bot.tick(t, out);
             for (const auto& de : out.downedEvents) {
-                if (de.op == DownedOp::ReviveStart && de.seq == 9) sentStart = true;
-                if (de.op == DownedOp::ReviveComplete && de.seq == 9) sentComplete = true;
+                if (de.op == DownedOp::ReviveStart) startSeq = de.seq;
+                if (de.op == DownedOp::ReviveComplete) completeSeq = de.seq;
+                victim.onEvent(de, t);
+            }
+            auto vd = victim.tick(t, false, false, 1.f, Vec3{208.f, 300.f, 20.f});
+            for (const auto& act : vd.actions) {
+                if (act.kind == DownedActionKind::StandUpRevived) gotStandUp = true;
             }
         }
-        CHECK(sentStart);
-        CHECK(sentComplete);
+        CHECK(startSeq != 0);
+        CHECK(completeSeq != 0);
+        CHECK(completeSeq > startSeq);  // OV-27: never reuse seq!
+        CHECK(gotStandUp);
+        CHECK(victim.stats().deduped == 0u);
+        CHECK(victim.stats().revivesReceived == 1u);
+        CHECK(victim.localPhase() == DownedPhase::Grace);
         CHECK(bot.stats().revivesCompleted == 1u);
         CHECK(bot.state() == CompanionState::Idle);
+
+        // OV-27 failsafe: if a rescuer stalls/drops after ReviveStart, BeingRevived times out cleanly back to Downed.
+        DownedSync stalled;
+        stalled.configure(dcfg);
+        stalled.reset(true, 20000);
+        CHECK(stalled.triggerLocalDown(Vec3{10.f, 10.f, 5.f}, 20000, false, false, false));
+        (void)stalled.tick(20000, false, false, 1.f, Vec3{10.f, 10.f, 5.f});
+        DownedEvent rs{};
+        rs.op = DownedOp::ReviveStart;
+        rs.seq = 101;
+        rs.pos = Vec3{10.f, 10.f, 5.f};
+        rs.timeMs = 20100;
+        stalled.onEvent(rs, 20100);
+        CHECK(stalled.localPhase() == DownedPhase::BeingRevived);
+        // Still BeingRevived before reviveHoldMs + 4000 ms (6000 ms).
+        (void)stalled.tick(25000, false, false, 1.f, Vec3{10.f, 10.f, 5.f});
+        CHECK(stalled.localPhase() == DownedPhase::BeingRevived);
+        // Past 6000 ms -> automatically recovers to Downed (never softlocks!).
+        (void)stalled.tick(26200, false, false, 1.f, Vec3{10.f, 10.f, 5.f});
+        CHECK(stalled.localPhase() == DownedPhase::Downed);
+        CHECK(stalled.stats().revivesCancelled >= 1u);
+
+        // OV-27 emergency escape: holding Give-Up (Backspace) during BeingRevived also triggers CoopRespawn.
+        DownedEvent rs2 = rs;
+        rs2.seq = 102;
+        rs2.timeMs = 26300;
+        stalled.onEvent(rs2, 26300);
+        CHECK(stalled.localPhase() == DownedPhase::BeingRevived);
+        bool gaveUp = false;
+        for (uint32_t gt = 26400; gt <= 29000; gt += 100) {
+            auto gd = stalled.tick(gt, true, false, 1.f, Vec3{10.f, 10.f, 5.f});
+            for (const auto& act : gd.actions)
+                if (act.kind == DownedActionKind::CoopRespawn) gaveUp = true;
+        }
+        CHECK(gaveUp);
+        CHECK(stalled.localPhase() == DownedPhase::Respawning);
     }
 }

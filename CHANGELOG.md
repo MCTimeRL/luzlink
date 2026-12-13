@@ -1,6 +1,229 @@
 # Changelog
 
-## Release-Kandidat `0.14.0` · S12.4* Autonomer Begleiter-`fakepeer`, S12.6* Desync-Selbstheilung, S12.8 1-Klick-Verteilung, S12.9 Rauchtest-Installer & `OV-21..OV-23` (2026-12-13)
+## LuzLink 0.15.0 · Fokus-Menü, Karten-UI, Vorab-Checkliste, 256-Entity-Performance & Release-Doku im F4-Menü (Protokoll 5, 2026-12-13)
+
+- **Version & Release-Doku im Spiel & Repo (`0.15.0`, `kLinkVersion = 0x000F00`):**
+  - Versionssprung von `0.14.0` auf **`0.15.0`** über `compat.h` (`0x000F00`), `plugin/main.cpp`, `plugin/card.cpp` (`kVersion = L"0.15.0"`), Discord-Rich-Presence-Tooltip (`v0.15`), `manifests/LuzLink.luz.json`, `tools/package.ps1`, `Install-LuzLink.cmd` / `Update-LuzLink.cmd` (`UDP 27314-27340`) und `tools/release.py` (`prerelease` + `.github/release-notes/v0.15.0.md`).
+  - **Release-Hinweise direkt im F4-Menü (`K::ReleaseNotes` unter Tab 1 „Verbindung“):** Zeigt `LuzLink 0.15.0`, `kLinkVersion`, alle Kern-Neuerungen (S14-Fokusmenü + GXT-Hook, S16 Karten-UI + Dual-Wegpunkte, Vorab-Checkliste, 256-Entity-Perf + `OV-24..27`), die geprüften Testzähler sowie mit `Enter` das direkte Kopieren des GitHub-Release-Links in die Zwischenablage.
+  - **Vollabnahme auf finalem Release-Build (`build/`, MSVC Release):**
+    - `coretest.exe`: **`8.221 passed, 0 failed`** (`2.144.768` B).
+    - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.076.544` B), `pass manifest` (`419` `i18n.de`-Schlüssel) — `all passed`**.
+    - `tools/audit-natives.py`: **`464` Unique Hashes über `79` Plugin-Dateien (`1.403` Call-Sites + `407` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+    - **Alle 33 2-Prozess-UDP-Testsuiten (`tools/test-*.py` gegen `build`, `fakepeer.exe` `1.138.688` B):** **`33 / 33 passed, 0 failed`**!
+    - **Verteilpakete (`tools/package.ps1 -Version 0.15.0 -BuildDir build`, inkl. gebündelter `LuzHook.dll` `2.200.064` B):**
+      - `LuzLink-v0.15.0-win64.zip` (`2.572.334` B · SHA-256 `45278cbf4d51d96a03301d79c13e2cf40864664f6b80d77f25860df7b8e019c7`)
+      - `LuzLink-v0.15.0-component-win64.zip` (`1.785.229` B · SHA-256 `a4b0538dd08254a030b22e5d33e00db3abfbdb44665e26ec250db55e8b95619b`)
+      - `LuzLink.asi` (`4.076.544` B · SHA-256 `a99ec51d0269326ee993666436d7cf478cbf48c42763c20031d3e041186a1b2a`)
+
+### Enthaltene Einzeländerungen seit `0.14.0`
+
+### Natives GTA-VI-Interaktionsmenü (GXT-Hook `TALK`/`TAUNT` + `_UI_PROMPT_*`), MapUI-HUD-Fix & Partner-Karten-Blip (`build/s14_hud` + `LuzHook.dll`, 2026-12-13)
+
+- **KRITISCHER FIX · Verschwundenes Koop-HUD & Partner-Kopfschild (`plugin/mapui.cpp`, `plugin/card_mapui.cpp`):**
+  - `MapUiProbe::sample()` hatte `0x9099ABE4` auch bei laufendem Skript-Fiber (`!gamePaused`) als offene Pause-Karte gewertet und `pauseMapHideHud_` im normalen Spiel dauerhaft auf `true` gesetzt (komplettes Koop-HUD & Kopfschild ausgeblendet + falsche Karten-Klicks bei LMB). `mapOpen` ist ab sofort bei aktivem Skript-Fiber zwingend `false` und lernt die Live-Gameplay-Baseline sauber mit.
+- **Echte native GTA-VI-Ersetzung für `TALK` & `TAUNT` + zusätzliche `_UI_PROMPT_*`-Zeilen**
+  ([`..\luzhook\src\text.cpp`](..\luzhook\src\text.cpp), [`..\luzhook\sdk\inc\main.h`](..\luzhook\sdk\inc\main.h),
+  [`plugin/gxt_hook.h`](plugin/gxt_hook.h), [`plugin/gxt_hook.cpp`](plugin/gxt_hook.cpp),
+  [`plugin/interaction.cpp`](plugin/interaction.cpp), [`plugin/card.cpp`](plugin/card.cpp), [`plugin/main.cpp`](plugin/main.cpp)):
+  - Neuer heiß-reload-sicherer **GXT-Text-Hook** (`0x015047C0` `CTextObject::GetString` + `0x0375D280` `LookupGxtText`) als SDK-Export in `LuzHook.dll` (`textOverrideInit/SetHash/SetMatch/SetActive/Clear`, automatisch geleert in `reloadPlugins()`) **plus** automatischer lokaler MinHook-Fallback in `LuzLink.asi` (sauber ausgehängt in `onScriptGone` / `DllMain`), damit er sofort nach `Einfg`-Reload funktioniert.
+  - Automatische Erkennung von `TALK`/`REDEN`/`TAUNT`/`PROVOZIEREN` direkt am Rückgabe-String (ohne manuelles Hash-Ablesen) — **nur solange die Partner-Puppe anvisiert wird**: ersetzt nativ Texte (`CHARAKTER TAUSCHEN`, `GRÜSSEN / SPRUCH`), fängt die Lockon-Eingaben (`INPUT_INTERACT_LOCKON_POS` `0xF63A17F9` & `INPUT_INTERACT_LOCKON_NEG` `0x26A18F47`) ab und unterdrückt Vanilla-Beleidigungen (`DISABLE_CONTROL_ACTION` + `_DEBOUNCE_CONTROL_ACTION` + `STOP_CURRENT_PLAYING_AMBIENT_SPEECH`).
+  - Registriert zusätzlich Slot 3 & 4 (`500 $ GEBEN`, `WEITERE (1/2)` / `BEGLEITER`) als echte native `_UI_PROMPT_*`-Zeilen über die synthetischen GXT-Hashes `0x7A4C0001`/`0x7A4C0002` und blendet im aktiven nativen Modus das Luz-HUD-Overlay zu Fuß komplett aus (im gemeinsamen Auto bleibt die schmale 1-Zeilen-Pille; in F4 jederzeit auf `Native-Anchor (luzui)` umschaltbar).
+- **Partner-Karten-Blip: echter Partnername statt `"Objective"` & Buddy-/Spieler-Stil**
+  ([`plugin/comms.h`](plugin/comms.h), [`plugin/comms.cpp`](plugin/comms.cpp), [`plugin/ghost.cpp`](plugin/ghost.cpp), [`docs/research/blips.md`](docs/research/blips.md)):
+  - Setzt über `_UNNAMED::_SET_BLIP_LABEL_KEY` (`0xDDBB343E2839E45E`) + `GxtTextHook` (`0x7A4C0010` / `0x7A4C0011`) den echten Namen des Partners (z. B. `Jason (fakepeer)` bzw. `Wegpunkt · Jason`) statt `"Objective"`.
+  - Prüft `[base + 0x999AA00]` (`0x013CAC80`) sicher unter SEH auf `blip_style_buddy` (`0x811F9939`) / `blip_style_mp_player` / `blip_style_player` (mit garantiertem Fallback `0x1857A152`) und wendet zusätzlich `MAP::BLIP_ADD_MODIFIER` + `MAP::_BLIP_OVERRIDE_COLOUR` in der Rollenfarbe an.
+
+## S14/HUD-Überarbeitung · Luz-HUD-Interaktionsmenü (streng beim Anvisieren + `TALK`/`TAUNT`-Unterdrückung) & Null-Lag-Partner-Kopfschild (`build/s14_hud`, 2026-12-13)
+
+- **Echte Engine-Prüfung & saubere Unterdrückung von GTA VI `TALK`/`TAUNT` auf der Partner-Puppe**
+  ([Forschungsnachtrag](docs/research/interaktionen.md) · [`plugin/interaction.h`](plugin/interaction.h),
+  [`plugin/interaction.cpp`](plugin/interaction.cpp), [`core/include/luzlink/interaction.h`](core/include/luzlink/interaction.h),
+  [`core/src/interaction.cpp`](core/src/interaction.cpp), [`plugin/main.cpp`](plugin/main.cpp)):
+  - Disassembly-Beweis an `game_scarlett_master.exe` (`1.0.2.1` Build `1794606036`): `HUD::UI_PROMPT_SET_TEXT` akzeptiert ausschließlich vorregistrierte 32-Bit-GXT-Hashes (kein `VAR_STRING`/Literal-Native; Direktaufrufe in den internen Pool `0x8FDCA48` sind nicht `Einfg`-Hot-Reload-sicher), und `_UI_PROMPT_SET_CONTROL_ACTION` kennt nur feste GTA-`INPUT_*`-Actions.
+  - Der frühere falsche RDR2-Hash `0xA65EBAB4` wurde durch die in `1.0.2.1` verifizierten Lockon-Hashes (`0x26A18F47` `INPUT_INTERACT_LOCKON_NEG`, `0xF63A17F9` `INPUT_INTERACT_LOCKON_POS`, `0x9FA5AD07` `INPUT_INTERACT_LOCKON_ROB`) sowie lesendes SEH-Auslesen der aktiven Prompts in `CInteractionManager` (`[image+0xA9B3E18]`, `0x040480` / `0x04F9FED0`) ersetzt: Sobald der Spieler die Partner-Puppe anvisiert, werden Vanilla-`TALK`/`TAUNT` über `PLAYER::_MODIFY_PLAYER_UI_PROMPT_FOR_PED` + zeitlich gekapseltes `PLAYER::_MODIFY_PLAYER_UI_PROMPT` (`0x0F91BE31F8AE2B9E`) ausgeblendet und beim Loslassen / Verlassen / `Einfg`-Reload garantiert wiederhergestellt.
+  - **Strenges Anvisieren (`RMB` / `LT`):** Der ungefragte Nahbereichs-Fallback (`gazeFocus`) wurde entfernt — zu Fuß blendet das Menü nun ausschließlich beim aktiven Anvisieren (`GET_PLAYER_INTERACTION_TARGET_ENTITY == puppet` bzw. gehaltenes `RMB`/`LT`) weich ein.
+  - **Schlanke 1-Zeilen-Auto-Pille (`compactVehicleBar`):** Im gemeinsamen Fahrzeug erscheint statt einer 4-zeiligen Box eine kompakte einzeilige Luz-HUD-Pille (`[T] Fahrersitz (halten) · [G] Türen · [Q] Ping`).
+- **Luz-HUD-Design & weiches Ein-/Ausblenden ([`plugin/card.h`](plugin/card.h), [`plugin/card.cpp`](plugin/card.cpp)):**
+  - Dunkles Indigo-Glas (`0x171427`), Lavendel-Rahmen (`0xF5DFFF`), charakteristische **Luz Pink→Aqua-Verlaufskante**, `J`/`L`-Rollen-Badge, 24-Segment-Haltering und kubisches Ease-Out-Fade + leichtes Slide-In (`170 ms` rein / `140 ms` raus). Sitzt bei unterdrücktem `TALK`/`TAUNT` bündig über dem `JASON`-Anker unten rechts (ohne Überlappung).
+- **Flüssiges Null-Lag-Kopfschild über dem Partner (Live-Render-Thread-Kameraprojektion, 0,00 ms Skript-Fiber-Last)**
+  ([`core/include/luzlink/viewport.h`](core/include/luzlink/viewport.h), [`core/src/viewport.cpp`](core/src/viewport.cpp),
+  [`plugin/viewport_proj.h`](plugin/viewport_proj.h), [`plugin/viewport_proj.cpp`](plugin/viewport_proj.cpp),
+  [`plugin/ghost.h`](plugin/ghost.h), [`plugin/ghost.cpp`](plugin/ghost.cpp),
+  [`plugin/view.h`](plugin/view.h), [`plugin/card_comms.cpp`](plugin/card_comms.cpp)):
+  - Projiziert die aktuelle 3D-Kopfposition des Partners (direkt aus `CEntity+0x70` mit `32,0 m`-Sektor-Entpackung aus `0x04DC3790`, abgesichert gegen alte Zeiger) auf **jedem einzelnen D2D1-Present-Frame** durch GTA VIs Live-GPU-`grcViewport` (`[image+0xA94D9F0] + 0x10`, `0x04F1D350` + `0x99FECF8/FC`, kein `VirtualQuery`, keine Natives) — kein ~50-ms-Nachziehen mehr beim schnellen Umschauen! Dieselbe Live-Projektion glättet auch 3D-Welt-Pings.
+  - Kompaktes Luz-HUD-Kopfschild: Pink→Aqua-Akzentlinie, kleiner `J`/`L`-Rollenpunkt, Name + Live-Distanz, schlanke HP-/Rüstungsleiste, sanfte Entfernungs-Skalierung (`1,0x → 0,78x`) und weiches Rand-Fading.
+- **Verifikation (`build/s14_hud`):** `coretest: 8221 passed, 0 failed` (inkl. neuer Viewport-/Sektor-/Strict-Focus-Tests in [`tests/interaction.inc`](tests/interaction.inc)), `tools/test.ps1 -BuildDir build/s14_hud` (`all passed`), `tools/audit-natives.py` (`459` Hashes · `0 Unresolved`, `0 Blacklist`, `0 ABI warnings`), `test-interaction.py` & `test-companion.py` alle grün.
+
+## High-Density Shared World (`64`/`96` Ambient · `256`/Seite) & Lock-Free Direct-ECS Spike-Elimination (`build/hardening` + `build`, 2026-12-13)
+
+- **Sofortige Beseitigung der `shared`- (`12,99 ms`) & `send`- (`4,09 ms`) Lag-Spitzen ohne Spiel-Neustart (`VirtualQuery`-Bypass):**
+  ([`plugin/appearance.cpp`](plugin/appearance.cpp), [`plugin/shared.cpp`](plugin/shared.cpp)):
+  - Ursache im Live-Spiel: Eine ältere geladene `LuzHook.dll` (vor `OV-26b`) nutzte bei `getPedOutfitKits` (42 Slots), `getVehicleModItems` (32 Slots) und `getNearbyEntities` weiterhin `VirtualQuery`-Einzelprüfungen (`33–43` Kernel-Syscalls pro Aufruf → `4–13 ms` Frame-Spikes).
+  - `LuzLink.asi` umgeht diese Alt-Exporte jetzt direkt mit eigenen **Bulk-SEH-`safeRead`-Lesern** (`fallbackGetPedOutfitKits`, `fallbackGetVehicleModItems`, `fallbackGetNearbyEntities` mit genau 1 strukturiertem SEH-Block-Read statt Dutzender Kernel-Calls), sodass der Fix sofort nach `Einfg`-Hot-Reload greift. Hintergrund-Re-Read der eigenen Ped-Kits auf `15 s` gedrosselt (bei Modellwechsel oder Force-Sync weiterhin sofort).
+- **Lock-Free Direct-ECS-Turbo (`1.0.2.1`, Build `1794606036`) & 16-Slice Swiss-Table World-Scanner:**
+  ([`plugin/safe_ecs.h`](plugin/safe_ecs.h), [`plugin/shared.h`](plugin/shared.h), [`plugin/shared.cpp`](plugin/shared.cpp)):
+  - Alle `CEntity`-Offsets offline im Disassembly von `game_scarlett_master.exe` verifiziert (`+0x20/+0x5C` → `[0x76D5CC0/C98/CA0]+0x60` 64-Bit-ModelHash, `+0x30` EntityType, `+0x40..0x6F` Rotationsmatrix in Radiant passend zu `GET_ENTITY_ROTATION(..., 2)`, `+0x70..0x7F` Sektor-Weltposition mit `32.0f`-Skala, `+0x9C` ECS-ID, `+0xE8` `isMission` & `popType`-LUT `[0x6536C64]`).
+  - `safeEntityPtr()` auf einen O(1) 512-Slot 2-Way-Cache umgestellt (`invalidateEntityPtr()` / `safeEntityPtrFresh()`).
+  - Neuer 16-Slice **`SwissWorldScanner`** auf `[0x7445E40 / 0x7445E48]` (bis zu `160` Fahrzeuge + `160` Peds pro Durchlauf ohne das 32-Entity-Limit von `GET_PED_NEARBY_*` und mit **0** Spinlock-Natives `[0x0AAD44E0]`), plus automatischem Native-Fallback auf anderen Spielversionen.
+  - `SharedWorld::readFrame()`, `exists()`, `position()`, `modelOfFast()` und `isProtected()` lesen lockfrei direkt aus `CEntity*`; bis zu `24` Owned-Entities/Tick lockfrei (`16`/`10` unter Governor-Last), `kMaxSlowFlagsPerTick = 4` für seltene Native-Flags (Sirene/Lichter/Türen).
+- **Massiv erhöhte Synchronisations-Kapazität bei voller Optik & niedrigem UDP-Traffic:**
+  ([`core/include/luzlink/entities.h`](core/include/luzlink/entities.h), [`core/src/entities.cpp`](core/src/entities.cpp),
+  [`core/include/luzlink/population.h`](core/include/luzlink/population.h), [`core/src/population.cpp`](core/src/population.cpp),
+  [`core/include/luzlink/perf.h`](core/include/luzlink/perf.h), [`core/src/perf.cpp`](core/src/perf.cpp),
+  [`plugin/shared.cpp`](plugin/shared.cpp)):
+  - Kapazität erhöht auf **`256` Entities pro Seite** (`EntitySync::kPerSide = 256`), **`64` Standard / `96` Max Ambient** (`kMaxAmbientBudget = 96`, `48` reservierte High-Prio-Slots) und **`150 m` Ambient-Radius** (`165 m` Leave-Hysterese, `145 m` Gast-Cleanup, `165/180 m` Entity-Relevanz).
+  - **100 % volle Fahrzeug-Mods & 42-Slot-Ped-Kits auch für Ambient**, strikt zeitlich auf maximal **1 schweres `readDescription` bzw. `applyDescription` alle `400 ms`** (`PerfGovernor::allowHeavyDescTimed`) entzerrt und niemals auf Scan-Ticks gestapelt.
+  - **Park-/Stillstands-Drosselung & Distanz-Staffelung:** Stehende Ambient-Fahrzeuge (`< 0,08 m` Drift & `< 0,15 m/s`) senden im Core nur noch `0,5 Hz` Keepalive (`2000 ms`) statt `12 Hz`, aktive Ambient-Entities sind nach Distanz gestaffelt (`12 / 6 / 3 Hz`); auf Gast-Seite überspringt `followEntity()` unnötige `SET_ENTITY_*`-Native-Schreibvorgänge bei geparkten Fahrzeugen und staffelt Updates nach Distanz (`<= 50 m` jeder Tick, `50–105 m` /2, `> 105 m` /3) inkl. lockfreier `600 ms`-Remote-Prüfung.
+- **Verifikation (`build/hardening` + `build`, Release):**
+  - `coretest.exe` (inkl. neuem `testHighDensitySharedPerf` in [`tests/coretest.cpp`](tests/coretest.cpp)): **`8.203 passed, 0 failed`** in beiden Builds.
+  - `python -I tools/audit-natives.py --strict-abi`: **`458` Hashes (`75` Dateien) · `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - `tools/test.ps1 -BuildDir build`: **`all passed`**.
+  - Alle **`33 / 33`** Python-UDP-Suiten (`tools/test-*.py`, inkl. `test-entities.py` `crowd=50`, `test-traffic.py`, `test-streaming.py`, `test-vehdetail.py`, `test-vehicles.py`, `test-vehowner.py`, `test-verbinden.py`): **`0 failed`**.
+  - 2-Prozess-Loopback-LAN-Check (`fakepeer.exe`): **`0,2 ms` Ping (`± 0,0 ms` Var, `0 %` Loss)**.
+
+## Vorab-Checkliste beim ersten Verbinden · Speicher-Hinweis, Jason/Lucia-Wechsel-Gate & 2-stufiges Experimentelles Unlock (`build/preflight`, 2026-12-13)
+
+- **Interaktive Vorab-Checkliste beim ersten Verbinden pro Spielsitzung**
+  ([`core/include/luzlink/preflight.h`](core/include/luzlink/preflight.h),
+  [`core/src/preflight.cpp`](core/src/preflight.cpp),
+  [`plugin/preflight.h`](plugin/preflight.h),
+  [`plugin/preflight.cpp`](plugin/preflight.cpp),
+  [`plugin/ghost.h`](plugin/ghost.h), [`plugin/ghost.cpp`](plugin/ghost.cpp),
+  [`plugin/view.h`](plugin/view.h), [`plugin/main.cpp`](plugin/main.cpp),
+  [`plugin/card.h`](plugin/card.h), [`plugin/card.cpp`](plugin/card.cpp),
+  [`tests/preflight.inc`](tests/preflight.inc)):
+  - Beim ersten **Hosten**, **Beitreten** (inkl. *Zuletzt*, *LAN*, *Discord-Join* & *Discord-Einladung*) pro Spielsitzung öffnet die F4-Karte automatisch eine kompakte Vorab-Checkliste mit klarem **Speicher-Hinweis** (Schutz vor Spielstand-Schäden/Abstürzen) und dem Live-Status des **Jason/Lucia-Charakterwechsels** (geprüft über das offline-verifizierte GTA-VI-`1.0.2.1`-Native `PLAYER::_IS_OTHER_PROTAGONIST_AVAILABLE` `0x11826210DD9800F0`). Nach einmaliger Bestätigung wird die ursprüngliche Verbindungsaktion direkt ausgeführt und für die laufende Sitzung gemerkt.
+  - **1-Klick-Sicherung, In-Game-Schnellspeichern & H10-Autosave-Schutz direkt in der Checkliste:**
+    - **Schnellspeichern im Spiel** über die offline-verifizierten Natives `MISC::_QUEUE_SAVEGAME_OPERATION(0)` (`0x25B9A814D864F969`) & `MISC::_GET_STATUS_OF_SAVEGAME_OPERATION(0)` (`0x086AC7EAE4F9A5D4`) mit klarer Rückmeldung, falls GTA VI das Speichern gerade sperrt (z. B. während einer Mission).
+    - **1-Klick-Spielstand-Backup** via `LuzHook::savesBackup` (`GetProcAddress`-gebunden) inkl. Anzeige des Zeitstempels des letzten Backups in `mods\Luz\backups`.
+    - Direkter Zugriff auf den **H10-Autosave-Schreibschutz** (`K::StoryAutosaveLock`).
+  - **2-stufiges Experimentelles Unlock** (wenn der Jason/Lucia-Wechsel im Story-Prolog noch gesperrt ist):
+    - **Stufe 1 — Sicherer Koop-Bypass (Standard):** Legt automatisch ein Backup (`before-luzlink-exp-unlock`) an, schaltet das Verbinden frei und erzwingt für die Partner-Puppe den sicheren eigenen Spawn-Pfad (`T32`), ohne gesperrte Story-`PERSCHAR`-Records anzufassen (`!preflight_.forceSpawnedPuppet()`).
+    - **Stufe 2 — Experten-RAM-Switch-Flag (optional mit Warnung):** Erfordert zwingend ein vorheriges Backup (`before-luzlink-ram-switch`), setzt das in `1.0.2.1` (`Build 1794606036`) verifizierte Switch-Flag `[[image + 0xA94B7A8] + 0x13C]` temporär unter SEH auf `1` und stellt den Originalwert beim Ausschalten oder beim `Einfg`-Hot-Reload (`Ghost::goodbye()`) sauber wieder her.
+  - **Partner-Handshake-Readiness-Check (`Ev::Profile` & F4-Verbindungs-Tab):**
+    - Abwärtskompatibles optionales Schluss-Byte `coopFlags` an `ProfileEvent` (`core/include/luzlink/events.h`, `core/src/events.cpp`) + neuer Kompatibilitäts-Check `Check::Kind::Readiness` (`core/include/luzlink/compat.h`, `core/src/compat.cpp`) im F4-Verbindungs-Tab samt einmaliger Warnmeldung beim Verbinden, falls der Partner noch keinen freigeschalteten Jason/Lucia-Wechsel hat oder im experimentellen Modus spielt.
+  - **Persistente `[session]`-Einstellungen & Manifest (`i18n.de`):**
+    - Neue Einstellungen `session.preflight_warn` (Standard `1`), `session.experimental_unlock` (`0`) und `session.experimental_ram_switch` (`0`) in `settings\LuzLink.ini`, im F4-Einstellungs-Tab und vollständig zweisprachig in [`manifests/LuzLink.luz.json`](manifests/LuzLink.luz.json).
+  - **Verifikation (`build/preflight`):** `coretest: 8203 passed, 0 failed` (inkl. `tests/preflight.inc`), `tools/test.ps1 -BuildDir build/preflight` (`all passed`), `tools/audit-natives.py` (`458` Hashes · `0 Unresolved`, `0 Blacklist`, `0 ABI warnings`), UDP-Regressionen (`test-companion`, `test-story`, `test-storycoop`) alle grün.
+
+## Bereit zur Spielabnahme · S16 (`S16.1–S16.5`) Karten-UI, Unabhängige Dual-Wegpunkte & Interaktive Pause-Karte (`build/s16`, 2026-12-13)
+
+- **S16.1–S16.5 Karten-UI, Dual-Wegpunkte, Beifahrer-Minimap-Übernahme, `g_pauseMap`-SEH-Sonde & `Ev::MapUi = 33`**
+  ([Konzept](docs/karte-ui.md) · [Engine-Befunde](docs/research/karte-ui.md) ·
+  [`core/include/luzlink/mapui.h`](core/include/luzlink/mapui.h), [`core/src/mapui.cpp`](core/src/mapui.cpp),
+  [`core/include/luzlink/events.h`](core/include/luzlink/events.h), [`core/include/luzlink/diag.h`](core/include/luzlink/diag.h),
+  [`core/src/diag.cpp`](core/src/diag.cpp), [`plugin/mapui.h`](plugin/mapui.h), [`plugin/mapui.cpp`](plugin/mapui.cpp),
+  [`plugin/comms.h`](plugin/comms.h), [`plugin/comms.cpp`](plugin/comms.cpp), [`plugin/view.h`](plugin/view.h),
+  [`plugin/ghost.h`](plugin/ghost.h), [`plugin/ghost.cpp`](plugin/ghost.cpp), [`plugin/main.cpp`](plugin/main.cpp),
+  [`plugin/card.h`](plugin/card.h), [`plugin/card.cpp`](plugin/card.cpp), [`plugin/card_mapui.cpp`](plugin/card_mapui.cpp),
+  [`manifests/LuzLink.luz.json`](manifests/LuzLink.luz.json), [`tests/mapui.inc`](tests/mapui.inc),
+  [`tools/fakepeer.cpp`](tools/fakepeer.cpp), [`tools/test-mapui.py`](tools/test-mapui.py),
+  [`docs/richtlinien.md`](docs/richtlinien.md), [`docs/masterplan.md`](docs/masterplan.md)):
+  - **Core (`luzlink-core`, spielheader-frei):**
+    - `DualWaypointSync` (`S16.1`): vollkommen unabhängige eigene & Partner-Wegpunkte ohne gegenseitiges Überschreiben (100 % rückwärtskompatibel zu `Ev::Comms = 22`).
+    - `PassengerNavController` (`S16.2`): übernimmt beim Mitfahren im Partner-Auto dessen GPS-Route ohne Netz-Echo, sichert den eigenen Wegpunkt verlustfrei, respektiert manuelle Beifahrer-Überschreibungen während der Fahrt und stellt das eigene Ziel beim Aussteigen automatisch wieder her.
+    - `FollowPartnerController` & `resolvePauseMapHover()` (`S16.3`): ratenbegrenzte Live-Verfolgung (`>= 1000 ms`, `>= 15 m` Bewegung, automatischer Stopp bei `<= 35 m` Ankunft, manuellem Löschen oder eigenem neuen Wegpunkt) sowie präzise Hover-Erkennung über `+0x4BC` Blip-Handle + `+0x430` Cursor-Weltkoordinaten-Fallback.
+    - Bounds-geprüfter 22-Byte-Wire-Codec (`<= 28 B`) für **`Ev::MapUi = 33`** (`WaypointSyncState`, `FollowNotify`, `RouteAck`) mit NaN-/Inf-/Weltgrenzen-Schutz, `Seq`-Deduplizierung, Sliding-Window-`MapUiRateLimiter` und deterministischem Junk-Fuzzing in `tests/mapui.inc`.
+  - **Plugin, Read-Only-SEH `MapUiProbe` & `luzui` (`0,00 ms` Render-Thread-Last):**
+    - `MapUiProbe` liest GTA VI `1.0.2.1` (`getGameVersion() == 1794606036`) `g_pauseMap` (`0x74FC260`: `+0x490` State-Hash, `+0x486` Flag, `+0x4B8/+0x4BC/+0x4C0` Hovered-Blip, `+0x430` Cursor-Weltcoords) strikt read-only mit kanonischer Zeigerprüfung + `__try/__except`-SEH (**null `VirtualQuery`**, **null Natives im Render-Thread**), `[mapui] diag_probe=1` (`F15`-Kalibrierungslog `<= 4 Hz`) und automatischem `F4`-Fallback.
+    - `S16.1`: `PartnerComms` zeichnet den Partner-Wegpunkt parallel über den verifizierten Stil `0x1857A152u` in Partnerfarbe mit unterscheidbarer Skala (`0,85` vs. `1,15`) und aktivierter Echo-Sperre während S16-Route-Übernahmen.
+    - `S16.2 / S16.3 / S16.4`: `card_mapui.cpp` blendet bei offener Pause-Karte automatisch Namensschilder, Partner-Box, Status-Pille, Randpfeile, 3D-Pings und geschlossenen Chat aus (`S16.4`), zeichnet beim Hovern auf Partner- oder Ziel-Dot die Glas-Infokarte mit direktem 1-Klick (`Linksklick` / `A` ohne Menü -> `FollowPartner` bzw. Route übernehmen) und zeigt im Gameplay oberhalb der Minimap die kompakte Beifahrer-/Live-Follow-Navi-Pille (`S16.2`).
+  - **Diagnose (`S1.9`), Manifest (`i18n.de`), `fakepeer` & Verifikation (`build/s16`):**
+    - `EvKind::MapUi` (`ev_mapui_in,ev_mapui_out` CSV), `MapUi (S16)`-Zeile in `diag-*.txt` und `F4 → Diagnose`, komplette `[mapui]`-Sektion inkl. `409/409` `i18n.de`-Schlüsseln (`0` fehlend) in `manifests/LuzLink.luz.json` und `F4`-Schnellaktionen.
+    - `coretest.exe` (`build/s16`): **`8.203 passed, 0 failed`**, `tools/test.ps1 -BuildDir build/s16`: **`all passed`**, `tools/audit-natives.py`: **`458` Hashes · `0` Unresolved, `0` Blacklist, `0` ABI warnings**, `tools/test-mapui.py build/s16` (LAN + `30 % Loss`) & `tools/test-comms.py build/s16`: **beide `ALL PASSED`**.
+
+## Live-Fixes `OV-27`, `OV-24`, `OV-25` & `OV-26b` (`build/fix_live` + `LuzHook.dll`, 2026-12-13)
+
+- **OV-27 (KRITISCHER SOFTLOCK · `S5.8 / S12.4*`: `WIRD VOM MITSPIELER WIEDERBELEBT...`)**
+  ([`core/include/luzlink/companion.h`](core/include/luzlink/companion.h), [`core/src/companion.cpp`](core/src/companion.cpp),
+  [`core/include/luzlink/downed.h`](core/include/luzlink/downed.h), [`core/src/downed.cpp`](core/src/downed.cpp),
+  [`tests/companion.inc`](tests/companion.inc)):
+  - `CompanionBrain` verwendet jetzt für ausgehende `DownedEvent`s einen eigenen monotonen Sequenzzähler `downSeq_++` statt `peerDownedSeq_` für `ReviveStart` & `ReviveComplete` wiederzuverwenden (beseitigt das stille Verwerfen von `ReviveComplete` durch `DownedSync::seenSeq()`!).
+  - `DownedSync` schützt `DownedPhase::BeingRevived` zusätzlich mit einem Failsafe-Timeout (`reviveHoldMs + 4000 ms` → automatischer Rückfall auf `Downed`) sowie Notfall-Aufgeben (`Backspace`) während `BeingRevived`, sodass kein Spieler mehr im Revive-Zustand hängenbleiben kann.
+  - Neuer End-to-End-Unit-Test (`CompanionBrain ↔ DownedSync`, `StandUpRevived`, `deduped == 0`, Timeout-Recovery & Notfall-GiveUp) in `tests/companion.inc`.
+- **OV-24 (`S4.2 / S12.4*`: Zuverlässiges Auto-Einsteigen der Partner-Puppe)**
+  ([`core/include/luzlink/vehicles.h`](core/include/luzlink/vehicles.h), [`core/src/vehicles.cpp`](core/src/vehicles.cpp),
+  [`plugin/game.cpp`](plugin/game.cpp), [`tests/vehicles.inc`](tests/vehicles.inc)):
+  - `Boarding::kTimeoutMs` und `TASK_ENTER_VEHICLE` von `3500 ms` auf `6000 ms` angehoben, damit die Puppe bei niedrigen Sportwagen die Beifahrertür vollständig öffnen und einsteigen kann.
+  - Nach `BoardingStep::Warp` (`SET_PED_INTO_VEHICLE`) prüft `Puppet::apply()` jetzt zwingend `PED::IS_PED_IN_ANY_VEHICLE && GET_VEHICLE_PED_IS_USING == veh_`, bevor `seated_ = true` gesetzt wird (bei Fehlschlag direkter Retry im Folgetick), und überwacht während `seated_ == true` fortlaufend, dass die Puppe noch wirklich auf dem Ziel-Sitz sitzt.
+- **OV-25 (`S10.1`: Sichtbarer Partner-Blip auf Minimap & Weltkarte)**
+  ([`plugin/comms.h`](plugin/comms.h), [`plugin/comms.cpp`](plugin/comms.cpp), [`docs/research/blips.md`](docs/research/blips.md)):
+  - `kPartnerStyle` vom ungültigen `1u` (fehlschlagender Lookup in `[0x999AA00]`) auf den in `1.0.2.1` verifizierten Stil **`0x1857A152u` (`blip_style_objective`)** umgestellt und über `styleBlip()` konsequent mit `MAP::_BLIP_SET_STYLE` (`0x67B53D6E12269B48`), `HUD::SET_BLIP_SCALE` (`0x84D05DA82C78BBE9`, Standard `1,15`, `[comms] blip_scale=`) und optionalem `HUD::SET_BLIP_SPRITE` (`0xF812ADA38B08B2CD`, `[comms] blip_sprite=0`, nur bei verifiziertem Hash ≠ 0) gestylt.
+- **OV-26b (`S12.10 / S12.5`: `VirtualQuery`-Entfernung in `LuzHook.dll` & `safe_ecs.h` `hits[128]`)**
+  ([`plugin/safe_ecs.h`](plugin/safe_ecs.h), `..\luzhook\src\outfit.cpp`, `..\luzhook\src\cash.cpp`, `..\luzhook\src\flow.cpp`, `..\luzhook\src\spawn.cpp`):
+  - Alle heißen `VirtualQuery`-Seiten-Schleifen in `LuzHook.dll` (`outfit.cpp`, `cash.cpp`, `flow.cpp`, `spawn.cpp`) durch kanonische Bereichsprüfung + `__try`/`__except`-SEH ersetzt und `LuzHook.dll` neu gebaut.
+  - Thread-local `safeEntityPtr`-Cache in `plugin/safe_ecs.h` von `32` auf **`128` Slots** erweitert (eliminiert Swiss-Table-Thrashing bei 30 Shared-Entities + 32 Scan-Kandidaten).
+- **Verifikation (`build/fix_live`):** `coretest: 7809 passed, 0 failed`, `tools/test.ps1 -BuildDir build/fix_live` (`all passed`), `tools/audit-natives.py` (`453` Hashes · `0 Unresolved`, `0 Blacklist`, `0 ABI warnings`), alle 5 UDP-Suites (`test-companion`, `test-downed`, `test-vehicles`, `test-comms`, `test-traffic`) grün, installiert via `tools/install.ps1 -BuildDir build\fix_live` und gepackt in `dist\LuzLink-v0.14.0-win64.zip` (inkl. frischer `LuzHook.dll`).
+
+## Bereit zur Spielabnahme · S14 (`S14.1–S14.5`) Native Ziel-Fokus-Interaktionen im `LT`-Menü (2026-12-13)
+
+- **S14.1–S14.5 Ziel-Fokus-Interaktionen, `luzui` Bottom-Right Native-Anchor, `_UI_PROMPT_*`-Brücke & `Ev::Interaction = 32`**
+  ([Konzept](docs/interaktionen.md) · [Engine-Befunde](docs/research/interaktionen.md) ·
+  [`core/include/luzlink/interaction.h`](core/include/luzlink/interaction.h),
+  [`core/src/interaction.cpp`](core/src/interaction.cpp), [`core/include/luzlink/events.h`](core/include/luzlink/events.h),
+  [`core/include/luzlink/diag.h`](core/include/luzlink/diag.h), [`core/src/diag.cpp`](core/src/diag.cpp),
+  [`core/include/luzlink/companion.h`](core/include/luzlink/companion.h), [`core/src/companion.cpp`](core/src/companion.cpp),
+  [`plugin/interaction.h`](plugin/interaction.h), [`plugin/interaction.cpp`](plugin/interaction.cpp),
+  [`plugin/view.h`](plugin/view.h), [`plugin/ghost.h`](plugin/ghost.h), [`plugin/ghost.cpp`](plugin/ghost.cpp),
+  [`plugin/main.cpp`](plugin/main.cpp), [`plugin/card.h`](plugin/card.h), [`plugin/card.cpp`](plugin/card.cpp),
+  [`manifests/LuzLink.luz.json`](manifests/LuzLink.luz.json), [`tests/interaction.inc`](tests/interaction.inc),
+  [`tools/fakepeer.cpp`](tools/fakepeer.cpp), [`tools/test-interaction.py`](tools/test-interaction.py),
+  [`docs/richtlinien.md`](docs/richtlinien.md)):
+  - **Core (`luzlink-core`, spielunabhängig):**
+    - `InteractionContextResolver` für alle 5 Kontexte (`None`, `PedFoot`, `PedDowned`, `SharedVehicle`, `Companion`), Seitenwechsel (max. `4` Slots/Seite), `dt <= 0,1 s`-gedeckelten Halte-Timer mit Abbruch-Guards (`Pause`, `Chat`, `F4`, `Distanz`, Fokusverlust), Live-`InputKind` (`Keyboard`/`Controller`) und Sliding-Window-`RateLimiter`.
+    - Bounds-checked 15-Byte-Wire-Codec (`<= 24 B`) für **`Ev::Interaction = 32`** (`Greet`, `Ack`, `CompanionHold`, `ActionHint`) mit `Seq`-Deduplizierung, Flag-/Op-Validierung und deterministischem Junk-Fuzzing in `tests/interaction.inc`.
+    - `CompanionBrain::setHold(bool)` pausiert und reaktiviert das autonome `20 m`-Nachlaufen auf Zuruf (`Ev::Interaction::CompanionHold`).
+  - **Plugin, GTA-VI-1.0.2.1-Safety & `luzui` Bottom-Right Native-Anchor:**
+    - Natives Fokus-Polling über `PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY` (`0x3CD0DB1EC11E0857`, `alignas(16)`) + sanfter Nahblick-Fallback (`<= 4 m`, `<= 32°` unbewaffnet), optionale Vanille-`TAUNT`-Unterdrückung per `PLAYER::_MODIFY_PLAYER_UI_PROMPT_FOR_PED` (`0x0658B9CA5C24C812`), geprüfte `_UI_PROMPT_*`-Brücke (`UI_PROMPT_SET_TEXT` strikt nur mit per `DOES_TEXT_LABEL_EXIST` bestätigtem `int` GXT-Hash, niemals `const char*`; `_SET_INTERACTION_ACTION_TEXT` nie verwendet) mit atomarer Handle-Tabelle und garantiertem `_UI_PROMPT_DELETE` (`0xB2EC30A6FF121772`) beim Verlassen, Kontextwechsel und sofort in `onScriptGone` (`Einfg`).
+    - Pixelgleiches `luzui` Bottom-Right *Native-Anchor*-Menü (`Card::paintInteractionAnchor`, `0,00 ms` Skriptlast, runder Haltering, automatische Tastatur-/Xbox-Glyphen, automatischer Offset über `TALK`/`TAUNT` bei aktivem `LT`) — ersetzt bei `keep_pill_fallback=0` die alte schwebende `"T halten · Charakter tauschen"`-Kopf-Pille.
+    - Direkte Anbindung bestehender Subsysteme ohne Duplikate (`S1.5` Rollentausch, `S5.8` Wiederbeleben, `S4.3` Fahrersitz tauschen, `S4.9` Türsperre, `S7.1` `500 $`, `S7.7` Medkit, `S9.3/S9.5` Einladungen, `S2.4/S2.8` Gruß + Stimme, `S12.4*` Begleiter Warten/Folgen) samt 1-Tick-Tastenschutz für `Q`/`G`/`Tab`/`H`/`T`/`E`.
+  - **Diagnose (`S1.9`), Manifest, `fakepeer` & Verifikation (`build/s14`):**
+    - `EvKind::Interaction`, CSV-Spalten `ev_int_in,ev_int_out`, F4-Diagnose-Zeile `Ziel-Fokus & Interaktionen (S14)` und `diag-*.txt`-Block `Interaction (S14)`; INI `[interaction]` & `manifests/LuzLink.luz.json` (`i18n.de: 388/388, 0 missing`).
+    - `fakepeer --scenario interaction` (Port `27338`) + 2-Prozess-UDP-Test `tools/test-interaction.py` (ephemerer Port, Clean LAN & 30 % Verlust): **ALL PASSED** (`greet=1 comp=2 hint=1 ack=3 bad=1 rate=1 csv_int=5/3`).
+    - **`coretest: 7792 passed, 0 failed`**, **`tools/test.ps1 -BuildDir build/s14` `all passed`**, **`tools/audit-natives.py` `0 unresolved, 0 blacklist, 0 ABI warnings`** (`70` Dateien, `450` Hashes).
+
+## Leistungs-Optimierung (`< 1,0 ms`-Budget, S12.5) · `FrameBudgetGovernor`, Priority-Tiered Sampling & Phasen-Telemetrie (2026-12-13)
+
+- **S12.5 Frame-Budget-Optimierung (`~7–12 ms` → `< 1,0 ms` bei 100 % voller Qualität)**
+  ([Doku](docs/diagnose.md) · [`core/include/luzlink/perf.h`](core/include/luzlink/perf.h),
+  [`core/src/perf.cpp`](core/src/perf.cpp), [`core/include/luzlink/diag.h`](core/include/luzlink/diag.h),
+  [`core/src/diag.cpp`](core/src/diag.cpp), [`plugin/shared.h`](plugin/shared.h),
+  [`plugin/shared.cpp`](plugin/shared.cpp), [`plugin/appearance.h`](plugin/appearance.h),
+  [`plugin/appearance.cpp`](plugin/appearance.cpp), [`plugin/game.h`](plugin/game.h),
+  [`plugin/game.cpp`](plugin/game.cpp), [`plugin/gestures.h`](plugin/gestures.h),
+  [`plugin/gestures.cpp`](plugin/gestures.cpp), [`plugin/ghost.h`](plugin/ghost.h),
+  [`plugin/ghost.cpp`](plugin/ghost.cpp), [`plugin/view.h`](plugin/view.h),
+  [`plugin/main.cpp`](plugin/main.cpp), [`plugin/card.cpp`](plugin/card.cpp),
+  [`tests/perf.inc`](tests/perf.inc)):
+  - **Ursachenanalyse aus Live-`LuzHook.log`:** Alle GTA-VI-Natives akquirieren den globalen Engine-Spinlock `[0x0AAD44E0]` (~`14 µs`/Call). Bei ~`19 Hz` VODKA-Skript-Tickrate (`dt ≈ 52 ms`) lief `SharedWorld::tick()` zuvor auf allen 30 eigenen Entities ungebremst (`now - sampled < 30` übersprang nie) mit ~`500–700` Spinlock-Calls/Tick (`shared = 6,0–11,0 ms`), plus `sendLocal`-Spitzen (`1,3–3,0 ms`) durch häufiges 47-Kit-Outfit-Polling, 6 redundante Aim-Getter, 12 Vital-Max-Abfragen und ungedrosseltes Gesten-Polling.
+  - **`SharedWorld`-Prioritäts- & Round-Robin-Sampling (`shared`: ~20× schneller bei 100 % Qualität):**
+    - `PlayerVehicle` (`30 ms`) und `Mission` (`50/120 ms`) behalten volle Tickrate; `Ambient` (`200/350 ms`) und `Interacted` (`85/160 ms`) laufen über einen fairen Round-Robin-Slice (`max. 5 Entities/Tick`), exakt passend zur `EntitySync::publish()`-Sendeperiode.
+    - 2-Native-Fast-Path (`pos + rot` + gecachte Flags/Sitze) zwischen Slow-Flag-Fenstern (`200–500 ms`), gecachtes `maxPassengers`, velocity-abgeleitete Gangart für Ambient-Passanten (spart 14-Native-`movementOf()`), gestaffeltes `exists()`-Validating (`600 ms`), kein gestapeltes `readDescription` auf Scan-Ticks und kein doppeltes `GET_PED_IN_VEHICLE_SEAT(-1)`.
+  - **`sendLocal`-Entschlackung (`send`: ~8× ruhiger):**
+    - `AppearanceSync`: günstiger Hash-Check alle `500 ms`, vollständiges 47-Kit-`readKits` nur bei Hash-Änderung oder `3,5 s`-Fallback, Oberflächenwerte alle `1,0 s`.
+    - `LocalReader`: cached `maxHp`, `unarmedHash`, `staminaMax` & `armourMax[6]` (`5 s`), teilt `hp` zwischen `read()` & `readVitals()`, spart unbewaffnet alle Aim-/Reload-Natives und nutzt bewaffnet nur `IS_AIM_CAM_ACTIVE || _IS_PED_AIMING`.
+    - `GestureReader::read()` gedrosselt auf `150 ms` (~7 Hz) mit sofortigem Reset bei Zustandswechsel/`handsUp`.
+  - **Core `FrameBudgetGovernor` & F4-Phasen-Inspektor:**
+    - Reiner C++-Governor (`core/include/luzlink/perf.h`) hält bei `< 1,5 ms` dauerhaft **Volle Qualität** (100 % S3.3-Kontingent `24/24`, Slice `5/Tick`) und greift erst bei anhaltender Überlast (`> 1,5 ms` / `> 2,5 ms`) sanft dämpfend ein (Erholung `< 0,9 ms` über `3 s`).
+    - `TrafficLog` aggregiert jetzt pro Sekunde sowohl Schnitt (`tickAvgPhasesUs`) als auch Spitze (`tickPeakPhasesUs`) aller Phasen (`shared / send / ctrl / poll / draw / flush`), live sichtbar im F4-Diagnose-Inspektor **„Leistung (Frame)“** und im `diag-*.txt`-Block `Frame Budget (S12.5)`.
+  - **Verifikation (`build/perf`):** `coretest: 7792 passed, 0 failed` (inkl. `tests/perf.inc`), `tools/test.ps1 -BuildDir build/perf` (`all passed`), `tools/audit-natives.py` (`0 Unresolved, 0 Blacklist, 0 ABI warnings`), UDP-Tests (`test-companion.py`, `test-resync.py`, `test-traffic.py`, `test-entities.py`) grün, Rauchtest-Installation via `tools/install.ps1 -BuildDir build\perf` und aktualisiertes Paket `dist\LuzLink-v0.14.0-win64.zip`.
+
+## Release-Kandidat `0.14.0` · Low-Ping-Architektur, S12.4* Begleiter, S12.6* Desync-Selbstheilung, S12.8/S12.9 & `OV-21..OV-23` (2026-12-13)
+
+- **Low-Ping & Jitter-Eliminierung + Live-Log-Tick-Glättung (`kProtocol = 5` 100 % kompatibel)**
+  ([`core/include/luzlink/link.h`](core/include/luzlink/link.h), [`core/src/link.cpp`](core/src/link.cpp),
+  [`core/include/luzlink/udp.h`](core/include/luzlink/udp.h), [`core/src/udp.cpp`](core/src/udp.cpp),
+  [`core/include/luzlink/pacer.h`](core/include/luzlink/pacer.h), [`core/src/pacer.cpp`](core/src/pacer.cpp),
+  [`core/include/luzlink/interp.h`](core/include/luzlink/interp.h), [`plugin/ghost.h`](plugin/ghost.h),
+  [`plugin/ghost.cpp`](plugin/ghost.cpp), [`plugin/main.cpp`](plugin/main.cpp),
+  [`plugin/appearance.h`](plugin/appearance.h), [`plugin/appearance.cpp`](plugin/appearance.cpp),
+  [`plugin/shared.h`](plugin/shared.h), [`plugin/shared.cpp`](plugin/shared.cpp),
+  [`tools/fakepeer.cpp`](tools/fakepeer.cpp), [`tests/coretest.cpp`](tests/coretest.cpp)):
+  - **Ursache behoben (`112 ms ± 52 ms` auf LAN `127.0.0.1`):** UDP wurde bisher nur im `~18 Hz`-VODKA-Skript-Fiber (`~55 ms`/Tick) gepumpt, `onAck` speiste verzögerte Piggyback-Data-ACKs direkt in `srtt_`/`rttvar_`, und `flushNet(now)` nutzte den alten Tick-Start-Zeitstempel (+5–16 ms).
+  - **Dedizierter event-gesteuerter UDP-I/O-Thread (`netIoThread`, `THREAD_PRIORITY_ABOVE_NORMAL`):** Wartet über `WSAEventSelect(FD_READ)` + `WSAWaitForMultipleEvents` (`256 KB` Socket-Puffer, `OV-15`-hot-reload-fest über `g_beatStopEvent` + `FreeLibraryAndExitThread`), entkoppelt `kPing`/`kPong` und zuverlässige `kEvent`-ACKs komplett vom `18 Hz`-Skript-Tick und vereint den S1.7-Pause-Heartbeat.
+  - **Mikrosekunden-RTT & Median-of-5-/MAD-Filter:** Aktive `4 Hz`-`kPing`/`kPong`-Sonden (5 Byte, opaker 4-Byte-Token im 16er-Ring, `kProtocol = 5`-kompatibel), Piggyback-ACK-Isolation (`onAck` vergiftet aktive `kPong`-RTT nicht mehr), wrap-sichere `int32_t`-Zeitdifferenzen gegen Phantom-Timeouts, `Pacer`-LAN-Schutz (`kMinRttCeiling = 180 ms`), exakte Socket-Empfangszeiten (`Delivery::recvMs`) + glattes adaptives `Playout::adaptTarget` (`75..160 ms` statt starrer `120 ms`, solange `[net] delay=` nicht manuell gesetzt ist).
+  - **Live-Log-Tick-Spitzen (`sendLocal = 2,0–3,8 ms`, `shared = 4,6–13,6 ms`) entschärft:** `AppearanceSync` liest die 42 Outfit-Kits nur bei Hash-Änderung/Force oder alle `2 s` (`pollLocal` auf `400 ms`); `SharedWorld` verzichtet auf periodische `readDescription`-Re-Polls auf `Ambient`-Entities, prüft `O(1)` `idOf(e)` vor `isProtected(e)`, überspringt Passagiersitz-Schleifen bei geparkten leeren Fahrzeugen und deckelt Scan-Inspektionen per Round-Robin auf `12` Entities/Tick.
+  - **Verifikation (`build/hardening` & `build` Release):** `coretest: 7792 passed, 0 failed`, `tools/test.ps1`: `all passed`, `audit-natives.py --strict-abi`: `70` Dateien / `450` Hashes / `0` Fehler, **`32/32`** `tools/test-*.py`-Suiten grün, 2-Prozess-`fakepeer`-LAN-Benchmark: **`0,4 ms ± 0,1 ms`** (Gast) / **`0,6 ms ± 0,4 ms`** (Host) statt `112 ms ± 52 ms`.
 
 - **S12.4* Autonomer Begleiter-`fakepeer` (neuer Standardmodus) + `OV-21`**
   ([Doku](docs/begleiter.md) · [`core/include/luzlink/companion.h`](core/include/luzlink/companion.h),

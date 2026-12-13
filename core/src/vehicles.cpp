@@ -9,7 +9,7 @@ namespace luzlink {
 
 BoardingStep Boarding::step(NetId target, int passenger, float speed, bool seated, uint32_t now) {
     if (seated || !target || passenger < 0 || passenger > kSeatMaxPassenger || !(speed < 3.f) ||
-        (target == car && passenger == seat && now - started >= 3500)) {
+        (target == car && passenger == seat && now - started >= kTimeoutMs)) {
         *this = {};
         return seated ? BoardingStep::Arrived : BoardingStep::Warp;
     }

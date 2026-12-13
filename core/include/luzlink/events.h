@@ -43,6 +43,8 @@ enum class Ev : uint8_t {
     Dialogue = 29,            // S8.6: mission/story dialogues, subtitles, phone calls & speech replay (dialogue.h)
     Cutscene = 30,            // S8.5 handoff / S8.7 scenes
     WorldState = 31,          // S3.9: host-to-guest runtime world state: IPLs, interior entity sets & story digest (worldstate.h)
+    Interaction = 32,         // S14: target-focus interactions (Greet, Ack, CompanionHold, ActionHint; interaction.h)
+    MapUi = 33,               // S16: dual waypoints, passenger nav, follow notify & pause-map UI (mapui.h)
 };
 
 struct ProfileEvent {
@@ -51,6 +53,7 @@ struct ProfileEvent {
     uint32_t version = 0;  // LuzLink's, major << 16 | minor << 8 | patch
     bool haveMods = false;  // false: an older LuzLink, which sends no list
     std::vector<ModInfo> mods;  // every switched-on mod, name and version (compat.h compares them)
+    uint8_t coopFlags = 0;  // optional trailing readiness byte (kCoopFlag*, 0 = older peer / unknown)
 };
 
 // The channel test: COUNT probes of one run, each with an index; the last carries a large blob.

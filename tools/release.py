@@ -54,7 +54,7 @@ def head():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('version', nargs='?', default='0.12.0-rc.1')
+    p.add_argument('version', nargs='?', default='0.15.0')
     p.add_argument('--publish', action='store_true', help='Publish instead of draft')
     p.add_argument('--prerelease', action='store_true', help='Mark release as pre-release')
     args = p.parse_args()
@@ -63,7 +63,8 @@ def main():
     tag = 'v' + version
     is_pre = args.prerelease or ('-' in version)
     zip_name = f'LuzLink-v{version}-win64.zip'
-    files = [dist / n for n in (zip_name, 'LuzLink.asi', 'SHA256SUMS.txt')]
+    comp_name = f'LuzLink-v{version}-component-win64.zip'
+    files = [dist / n for n in (zip_name, comp_name, 'LuzLink.asi', 'SHA256SUMS.txt')]
     missing = [f.name for f in files if not f.exists()]
     if missing:
         raise SystemExit(f'Missing in dist: {missing}. Run tools\\package.ps1 -Version {version} first.')
@@ -72,7 +73,13 @@ def main():
         raise SystemExit('git credentials are not acuteflower\'s')
 
     sha_zip = hashlib.sha256((dist / zip_name).read_bytes()).hexdigest()
-    notes = f'''**Windows x64 · GTA VI offline story mode (VODKA) · Requires LuzHook >= 1.0.0-rc.1**
+    sha_comp = hashlib.sha256((dist / comp_name).read_bytes()).hexdigest()
+    notes_file = repo / '.github' / 'release-notes' / f'{tag}.md'
+    if notes_file.exists():
+        notes = notes_file.read_text(encoding='utf-8').strip()
+        notes = notes.replace('{{SHA_ZIP}}', sha_zip).replace('{{SHA_COMP}}', sha_comp)
+    else:
+        notes = f'''**Windows x64 · GTA VI offline story mode (VODKA) · Requires LuzHook >= 1.0.0-rc.2**
 
 Two-player co-op for GTA VI story mode: Jason and Lucia over an encrypted, reliable UDP channel (Protocol 5).
 
@@ -80,16 +87,13 @@ Two-player co-op for GTA VI story mode: Jason and Lucia over an encrypted, relia
 
 | File | Description |
 |---|---|
-| **`{zip_name}`** | LuzLink plugin (`mods\\Luz\\LuzLink.asi`) + manifest (`LuzLink.luz.json`) + docs. |
+| **`{zip_name}`** | Full 1-click bundle (`Install-LuzLink.cmd`, `LuzHook.dll`, `LuzLink.asi`, manifest, docs). |
+| `{comp_name}` | Component archive (`mods\\Luz\\...`) for automated updaters. |
 | `LuzLink.asi` | Standalone plugin binary for manual updates in `mods\\Luz`. |
 | `SHA256SUMS.txt` | SHA-256 checksums. |
 
-## Install
-
-- **Recommended:** Install and update via **[Luz Installer](https://github.com/acuteflower/luz/releases)** (automatically ensures `LuzHook` is installed and up to date, supports live in-game hot-reload).
-- **Manual:** Extract `{zip_name}` into your VODKA `mods` folder (`LuzHook.dll` must be installed first). Press **F4** in game.
-
-SHA-256 (`{zip_name}`): `{sha_zip}`
+SHA-256 (`{zip_name}`): `{sha_zip}`  
+SHA-256 (`{comp_name}`): `{sha_comp}`
 
 [Changelog](https://github.com/acuteflower/luzlink/blob/main/CHANGELOG.md) · [Luz Family](https://github.com/acuteflower/luz)'''
 

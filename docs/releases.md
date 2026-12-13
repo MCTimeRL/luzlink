@@ -6,6 +6,20 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.15.0 · Focus menu, map upgrades, safety pre-flight and high-density performance
+
+**Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)
+
+![Screenshot placeholder: the shared ride](media/luzlink-ride.png)
+
+- 🎯 **Target-focus action menu (`S14` + `S14/HUD`)**: aim at your partner (`RMB`/`LT`) for contextual quick actions (swap, greet, `$500` cash, medkit, revive, driver swap, companion orders), slim 1-line in-car bar, vanilla `TALK`/`TAUNT` suppression, native GXT text-hook (`textOverride*`), and zero-lag GPU `grcViewport` overhead nameplates
+- 🗺️ **Map UI & independent dual waypoints (`S16`)**: separate host/guest waypoints, lossless passenger minimap adoption with HUD pill, clean pause-map HUD auto-hide, and clickable partner/waypoint dots with live follow
+- 🛡️ **Pre-flight safety checklist (`Preflight`)**: first-connect save notice, in-game quicksave, 1-click save backup, protagonist-switch availability check, and optional safe 2-stage co-op unlock
+- ⚡ **High-density world & live fixes (`OV-24`–`OV-27`)**: `256` entities/side, `96` ambient budget (`150 m`), 16-slice lock-free `SwissWorldScanner`, `VirtualQuery` elimination (`0` slow-tick logs in 10-min local run), `6000 ms` boarding + seat verification, `0x1857A152` map blip, and revive timeout softlock fix
+- 📜 **In-menu release notes**: browse highlights directly in **F4 → Connection → Release notes (`0.15.0`)**
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.14.0 · Story co-op, wider and easier to join
 
 **Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)

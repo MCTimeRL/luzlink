@@ -37,11 +37,11 @@ The player pages are in English and German. The subsystem documents are written 
 
 ## Interface
 
-[Map, pings and chat](comms.md) · [Presentation](praesentation.md)
+[Map, pings and chat](comms.md) · [Map UI and dual waypoints (S16)](karte-ui.md) · [Target-focus menu (S14)](interaktionen.md) · [Presentation](praesentation.md) · [Phone trading bridge (S15 planned)](handy-bruecke.md)
 
 ## Project
 
-[Concept](konzept.md) · [Roadmap](masterplan.md) · [Engineering rules](richtlinien.md) · [Detailed test procedures](live-tests.md) · [Packaging](verteilung.md) · [Simulated partner](begleiter.md) · [Comparison with Menyoo](vergleich-menyoo.md)
+[Concept](konzept.md) · [Roadmap](masterplan.md) · [Engineering rules](richtlinien.md) · [Detailed test procedures](live-tests.md) · [Packaging](verteilung.md) · [Simulated partner](begleiter.md) · [Comparison with Menyoo](vergleich-menyoo.md) · [Overseer log](overseer.md)
 
 ## Engine research
 

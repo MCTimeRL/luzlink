@@ -138,9 +138,11 @@ static void testPopulation() {
         CHECK(pop.effectiveBudget(0.5f, false, 0) == 12);
         CHECK(pop.effectiveBudget(0.5f, true, 0) == 9);   // 24 * 0.5 * 0.75 = 9
         CHECK(pop.effectiveBudget(0.25f, true, 0) == 4);  // 24 * 0.25 * 0.75 = 4
-        // Headroom guard: when 90 non-ambient entities exist, only (128 - 32 - 90) = 6 slots left for ambient.
-        CHECK(pop.effectiveBudget(1.0f, false, 90) == 6);
-        CHECK(pop.effectiveBudget(1.0f, false, 100) == 0);
+        // Headroom guard: leave kMinReservedHighPrioSlots (48) reserved inside EntitySync::kPerSide (256).
+        const uint16_t nearFull = static_cast<uint16_t>(EntitySync::kPerSide - kMinReservedHighPrioSlots - 6u);
+        const uint16_t overFull = static_cast<uint16_t>(EntitySync::kPerSide - kMinReservedHighPrioSlots + 4u);
+        CHECK(pop.effectiveBudget(1.0f, false, nearFull) == 6);
+        CHECK(pop.effectiveBudget(1.0f, false, overFull) == 0);
 
         // Candidate scoring: moving road car near midpoint beats parked far car; respects vehicle+occupant cost.
         std::vector<AmbientCandidate> cands = {

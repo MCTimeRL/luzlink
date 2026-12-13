@@ -22,10 +22,13 @@
 #include "gunplay.h"
 #include "game.h"
 #include "gestures.h"
+#include "interaction.h"
+#include "mapui.h"
 #include "meeting.h"
 #include "mission.h"
 #include "storycoop.h"
 #include "presence.h"
+#include "preflight.h"
 #include "presentation.h"
 #include "robbery.h"
 #include "shops.h"
@@ -48,6 +51,7 @@
 #include "luzlink/recording.h"
 #include "luzlink/roles.h"
 #include "luzlink/pacer.h"
+#include "luzlink/perf.h"
 #include "luzlink/simnet.h"
 #include "luzlink/speech.h"
 #include "luzlink/udp.h"
@@ -97,8 +101,11 @@ public:
     void swapToggle();
     // S2.1: manually trigger safe restore back to the game's own story lead.
     void restoreBody();
-    // S1.7: called from LuzLink's own thread while the game runs no scripts (pause menu, loading): keeps the link
-    // alive and tells the partner "paused". Only the socket and the link, no natives.
+    // S1.7 + Low-Ping I/O: called continuously from LuzLink's dedicated high-priority UDP I/O thread.
+    // Wakes immediately on WSAEventSelect(FD_READ) to drain incoming packets, reply kPong/ACKs in < 1 ms,
+    // emit 4-Hz RTT probes, and keep the link alive while the game runs no scripts (pause/loading).
+    void setNetWakeEvent(void* ev) { netWakeEvent_ = ev; }
+    void netIoStep(void* stopEvent, void* wakeEvent, bool gamePaused);
     void pauseBeat();
     // S1.7: after a restart, back into the session the game was in (host again, or join again with the flight),
     // when it is younger than 15 min and [net] resume is on. Once, with the player in the world.
@@ -254,11 +261,56 @@ public:
     void setTransitions(bool on);
     void previewSkyCam();
     void previewTransition();
+    // Pre-connect save reminder, Jason/Lucia story-switch readiness check & two-tier experimental unlock.
+    void requestHost();
+    void requestJoin(const std::string& target);
+    bool requestDiscordPrepareInvite();
+    bool confirmPreflightAndProceed(bool& outDiscordPrepareInvite);
+    void cancelPreflight();
+    void setPreflightWarn(bool on);
+    void setExperimentalUnlock(bool on);
+    void setExperimentalRamSwitch(bool on);
+    void runPreflightBackup();
+    void runPreflightQuickSave();
     // S2.5 Look & Head, S2.8 Ambient Speech, S8.1* Save Activation & S8.5* Switch Guard.
     void setLookEnabled(bool on);
     void setSpeechEnabled(bool on);
     void sendTestSpeechLine();
     void activateStagedHostSave();
+    // S14: Native target-focus interactions (LT menu, Native-Anchor HUD, Ev::Interaction = 32).
+    void interactionKeys(const InteractionKeyState& keys, bool cardOpen, bool chatOpen) {
+        intKeys_ = keys;
+        intCardOpen_ = cardOpen;
+        intChatOpen_ = chatOpen;
+    }
+    void setInteractionEnabled(bool on);
+    void setInteractionStyle(InteractionStyle st);
+    void setInteractionHideTaunt(bool on);
+    void setInteractionKeepPill(bool on);
+    void setInteractionMaxRange(float m);
+    void setInteractionVehicleContext(bool on);
+    void setInteractionCompanionOrders(bool on);
+    void sendInteractionGreet();
+    void toggleCompanionHold();
+    // S16: Interactive Map UI, independent dual waypoints, passenger minimap adoption & FollowPartner (Ev::MapUi = 33).
+    void setMapUiProbeTelemetry(const PauseMapProbeSnapshot& snap, MapHoverTarget hover) {
+        hasMapProbe_ = true;
+        mapProbe_ = snap;
+        mapHover_ = hover;
+    }
+    void setMapUiEnabled(bool on);
+    void setMapUiIndependentWaypoints(bool on);
+    void setMapUiPassengerAdopt(bool on);
+    void setMapUiClickableDots(bool on);
+    void setMapUiFollowPartnerWp(bool on);
+    void setMapUiHideHudOnMap(bool on);
+    void setMapUiMinimapPill(bool on);
+    void setMapUiHoverCard(bool on);
+    void setMapUiPauseMapRe(bool on);
+    void setMapUiDiagProbe(bool on);
+    void triggerMapUiFollowPartner(bool fromMapDot);
+    void triggerMapUiAdoptPeerWp(bool fromMapDot);
+    void stopMapUiFollow(bool clearWaypoint = false);
     bool resumeOn() const { return resumeOn_; }
     const std::string& name() const { return name_; }
     void setPort(uint16_t port);
@@ -283,6 +335,8 @@ public:
         const char* puppetName;
         bool puppetAlive;
         Vec3 puppetPos;
+        uintptr_t puppetEntityPtr = 0;  // Live CEntity* for zero-lag render-thread overhead tag projection
+        float puppetHeadDz = 1.12f;     // Vertical head offset above entity root (adapts to crouch/vehicle/downed)
         // The link (Source::Net).
         bool guest;
         Link::State link;
@@ -326,6 +380,7 @@ public:
         bool diagHaveSec = false;
         SyncReport sync;
         ResyncStats resyncStats{};
+        PerfGovernorStats perfStats{};
         bool netLogOn = false;
         std::string netLogFile;
         int simLine = 0;
@@ -381,6 +436,17 @@ public:
         game::PresenceController::Info presence;
         // S11.2/S11.3 SkyCam switch filter/audio & smooth alpha/fade transitions.
         game::PresentationController::Info presentation;
+        // S14: Native target-focus interactions (LT menu, Native-Anchor HUD, Ev::Interaction = 32).
+        InteractionConfig interactionCfg;
+        InteractionFrame interactionFrame;
+        InteractionStats interactionStats;
+        // S16: Interactive Map UI, dual waypoints, passenger adoption & Pause-Map HUD guard (Ev::MapUi = 33).
+        MapUiConfig mapUiCfg;
+        MapUiHudState mapUiHud;
+        MapUiStats mapUiStats;
+        // Pre-connect save reminder, Jason/Lucia switch readiness & two-tier experimental unlock.
+        PreflightSnapshot preflight{};
+        uint8_t peerCoopFlags = 0;
         // S2.5 Look & Head, S2.8 Ambient Speech & S8.5* Switch Guard telemetry.
         bool lookEnabled = true;
         LookStats lookStats{};
@@ -402,14 +468,14 @@ private:
     void say(const std::string& text, bool popup = false, int tone = 0);
     PeerInfo whoAmI();
     void takeEvent(const std::vector<uint8_t>& msg, uint32_t now);
-    void flushNet(uint32_t now);
+    void flushNet(uint32_t now, uint64_t nowUs);
     void probeTick(uint32_t now);
     void sendLocal(uint32_t now);
     void feedFile(uint32_t now);
     void receive(uint32_t now);
     void take(const std::vector<uint8_t>& pkt, uint32_t now);  // one state message into the buffers
     void pollNet(uint32_t now, bool& justConnected);
-    void pumpUdp(uint32_t now);
+    void pumpUdp(uint32_t now, uint64_t nowUs);
     void sendUdp(Addr to, const std::vector<uint8_t>& data, uint32_t now);
     void reset();  // a new peer, a lost one: the puppet starts afresh
     bool peerPosition(Vec3& out, bool* inVehicle) const;  // newest ped state, or the far presence
@@ -462,7 +528,10 @@ private:
     bool guest_ = false;           // role=join
     std::string netHost_;          // host=, whom a guest calls
     uint16_t netPort_ = kDefaultPort;
-    uint32_t netDelayMs_ = 120;    // delay= playout over a real line
+    uint32_t netDelayMs_ = 90;     // delay= playout over a real line (adaptive 75..160 ms unless set in INI)
+    bool delayCustom_ = false;
+    float peerIntervalMs_ = 55.f;  // EWMA of peer ped state interval (adapts to 18 Hz VODKA vs 30 Hz)
+    uint32_t lastPeerStateTimeMs_ = 0;
     Udp udp_;
     Link link_;
     Meeting meet_;                       // S1.10
@@ -483,8 +552,10 @@ private:
     Link::State linkWas_ = Link::State::Off;
     std::string name_;            // [net] name
     std::vector<ModInfo> mods_, peerMods_;
-    std::mutex netLock_;            // the link and the socket: pollNet/flushNet, LuzLink's pause beat thread
-    std::atomic<bool> inControllers_{false};  // true only during brief lockless controller/send phase, never draw/WAIT
+    std::recursive_mutex netLock_;            // protects link_, udp_, meet_, netSimIn/Out between script fiber and netIoThread
+    std::atomic<bool> netActive_{false};      // true while Source::Net socket is open
+    std::atomic<bool> netConnected_{false};   // true while Link::State::Connected
+    void* netWakeEvent_ = nullptr;            // auto-reset Win32 event waking netIoThread on session start
     bool checksDirty_ = true;
     uint64_t checksMeModel_ = 0;
     uint32_t checksRefreshedAt_ = 0;
@@ -493,6 +564,7 @@ private:
     uint32_t droppedAt_ = 0;         // the connection went (S1.7: the body waits for a reconnect)
     bool resumeOn_ = true;        // [net] resume
     Pacer pacer_;                 // S1.8: rates and congestion control
+    FrameBudgetGovernor perf_;    // S12.5: priority-tiered sampling & soft frame-budget governor
     uint32_t uploadKb_ = 0;       // [net] upload, kB/s, 0: none
     float selfHz_ = 30.f;
     uint64_t sentPedModel_ = 0, sentVehModel_ = 0;  // the model sent last, and when (once a second at least)
@@ -518,6 +590,7 @@ private:
     uint32_t holdSince_ = 0;     // the swap key held since (0: not)
     bool holdDone_ = false;
     bool peerHaveMods_ = false;
+    uint8_t peerCoopFlags_ = 0;
     uint32_t turnedSeen_ = 0;
     uint32_t lastWeather_ = 0;    // host: the weather last sent as an event
     // The channel test.
@@ -593,6 +666,18 @@ private:
     game::PresenceController presence_;
     // S11.2/S11.3 SkyCam switch filter/audio & smooth alpha/fade transitions controller.
     game::PresentationController presentation_;
+    // Pre-connect save reminder, Jason/Lucia story-switch readiness & two-tier experimental unlock.
+    game::PreflightManager preflight_;
+    // S14: Native target-focus interaction bridge & resolver (Ev::Interaction = 32).
+    InteractionPlugin interaction_;
+    InteractionKeyState intKeys_{};
+    bool intCardOpen_ = false;
+    bool intChatOpen_ = false;
+    // S16: Interactive Map UI, independent dual waypoints, passenger minimap adoption & FollowPartner (Ev::MapUi = 33).
+    game::MapUiController mapUi_;
+    bool hasMapProbe_ = false;
+    PauseMapProbeSnapshot mapProbe_{};
+    MapHoverTarget mapHover_ = MapHoverTarget::None;
 };
 
 }  // namespace luzlink

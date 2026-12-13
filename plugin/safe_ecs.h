@@ -6,8 +6,10 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "main.h"
 #include "natives.h"
@@ -95,21 +97,74 @@ inline uint64_t hash128To64(uint64_t lo, uint64_t hi) {
 // Lock-free Entity -> CEntity* resolver via [image + 0x7445E40 / 0x7445E48] (matches 0x55AA800 / 0x437406).
 inline uint64_t safeEntityPtrUncached(Entity e);
 
-// Entity -> engine pointer, remembered for 250 ms per thread: the table walk cost up to 50 ms per call on the player
-// (2026-12-13, 10 fps). Reads through the pointer stay under __try, so a stale one only fails.
+// Entity -> engine pointer, remembered for 250 ms per thread in an O(1) 512-slot 2-way cache:
+// covers 256+ shared entities + scan candidates with zero linear scan and zero thrashing.
+// Reads through the pointer always stay under __try, so a stale one only fails safely.
+namespace detail {
+struct PtrCacheEntry {
+    uint64_t a = 0, b = 0, ptr = 0;
+    uint32_t at = 0;
+};
+constexpr uint32_t kPtrCacheSets = 256u;  // 256 sets x 2 ways = 512 entries
+
+inline uint32_t ptrCacheSet(const Entity& e) {
+    uint64_t h = e.a ^ (e.b * 0x9E3779B97F4A7C15ull);
+    h ^= h >> 30;
+    h *= 0xBF58476D1CE4E5B9ull;
+    return static_cast<uint32_t>(h) & (kPtrCacheSets - 1u);
+}
+
+inline PtrCacheEntry (&ptrCache())[kPtrCacheSets][2] {
+    thread_local PtrCacheEntry table[kPtrCacheSets][2]{};
+    return table;
+}
+
+inline void cachePutPtr(const Entity& e, uint64_t ptr, uint32_t now) {
+    auto& set = ptrCache()[ptrCacheSet(e)];
+    if (set[0].a == e.a && set[0].b == e.b) {
+        set[0].ptr = ptr;
+        set[0].at = now;
+        return;
+    }
+    if (set[1].a == e.a && set[1].b == e.b) {
+        set[1].ptr = ptr;
+        set[1].at = now;
+        return;
+    }
+    const int victim = (static_cast<int32_t>(set[0].at - set[1].at) <= 0) ? 0 : 1;
+    set[victim] = PtrCacheEntry{e.a, e.b, ptr, now};
+}
+}  // namespace detail
+
+inline void invalidateEntityPtr(Entity e) {
+    if (!e.valid()) return;
+    auto& set = detail::ptrCache()[detail::ptrCacheSet(e)];
+    for (int w = 0; w < 2; ++w) {
+        if (set[w].a == e.a && set[w].b == e.b) {
+            set[w].a = set[w].b = set[w].ptr = 0;
+            set[w].at = 0;
+        }
+    }
+}
+
 inline uint64_t safeEntityPtr(Entity e) {
     if (!e.valid() || !buildSupported()) return 0;
-    struct Hit {
-        uint64_t a = 0, b = 0, ptr = 0;
-        uint32_t at = 0;
-    };
-    thread_local Hit hits[32];
-    thread_local uint32_t next = 0;
     const uint32_t now = GetTickCount();
-    for (const auto& h : hits)
-        if (h.a == e.a && h.b == e.b && now - h.at < 250u) return h.ptr;
+    auto& set = detail::ptrCache()[detail::ptrCacheSet(e)];
+    for (int w = 0; w < 2; ++w) {
+        if (set[w].a == e.a && set[w].b == e.b && (now - set[w].at) < 250u) return set[w].ptr;
+    }
     const uint64_t ptr = safeEntityPtrUncached(e);
-    hits[next++ % 32] = Hit{e.a, e.b, ptr, now};
+    detail::cachePutPtr(e, ptr, now);
+    return ptr;
+}
+
+// Fresh uncached Swiss-table liveness probe (updates cache on hit, invalidates on miss).
+inline uint64_t safeEntityPtrFresh(Entity e) {
+    if (!e.valid() || !buildSupported()) return 0;
+    const uint64_t ptr = safeEntityPtrUncached(e);
+    if (ptr) detail::cachePutPtr(e, ptr, GetTickCount());
+    else invalidateEntityPtr(e);
     return ptr;
 }
 
@@ -438,5 +493,253 @@ inline bool canDamageObjectFrag(Entity obj) {
     uint64_t boneArr = 0;
     return safeReadVal(frag + 0x28ull, boneArr) && boneArr != 0;
 }
+
+// ---- Lock-free Direct CEntity* Snapshot & Time-Sliced Swiss-Table World Scanner (1.0.2.1 verified) -----------------
+// Eliminates global script spinlock [0x0AAD44E0] contention for high-density entity reading & world discovery.
+
+constexpr uint8_t kEntityTypeVehicle = 2u;  // verified IS_ENTITY_A_VEHICLE (0x02084370: [ent+0x30] == 2)
+constexpr uint8_t kEntityTypePed = 3u;      // verified IS_ENTITY_A_PED     (0x020843B0: [ent+0x30] == 3)
+constexpr uint8_t kEntityTypeObject = 4u;
+
+// Exact GTA VI 1.0.2.1 sector-relative Vec3V world position decode (matches 0x04DC3790, [0x6159C90] = {32, 32, 0, 0}).
+inline bool decodeWorldPos16(const uint8_t raw16[16], float& x, float& y, float& z) {
+    float lx = 0.f, ly = 0.f, lz = 0.f;
+    int16_t sx = 0, sy = 0;
+    std::memcpy(&lx, raw16 + 0, 4);
+    std::memcpy(&ly, raw16 + 4, 4);
+    std::memcpy(&lz, raw16 + 8, 4);
+    std::memcpy(&sx, raw16 + 12, 2);
+    std::memcpy(&sy, raw16 + 14, 2);
+    x = lx + static_cast<float>(sx) * 32.0f;
+    y = ly + static_cast<float>(sy) * 32.0f;
+    z = lz;
+    return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::fabs(x) < 30000.f &&
+           std::fabs(y) < 30000.f && std::fabs(z) < 10000.f;
+}
+
+// Exact GTA VI 1.0.2.1 rotation order=2 Euler extraction in radians (matches 0x01B4F1D0).
+inline void matrixToEulerOrder2(const float m0[3], const float m1[3], const float m2[3], float& rx, float& ry,
+                                float& rz) {
+    const float m12 = std::clamp(m1[2], -1.0f, 1.0f);
+    if (std::fabs(m12) < 0.99999f) {
+        const float cosX = std::sqrt(std::max(0.0f, 1.0f - m12 * m12));
+        rx = std::atan2(m12, cosX);
+        ry = std::atan2(-m0[2], m2[2]);
+        rz = std::atan2(-m1[0], m1[1]);
+    } else {
+        rx = (m12 >= 0.0f) ? 1.57079637f : -1.57079637f;
+        ry = std::atan2(m0[1] / m12, -m2[1] / m12);
+        rz = 0.0f;
+    }
+}
+
+// Exact GTA VI 1.0.2.1 population type decode from [CEntity + 0xE8] (matches 0x03C2FD10 + LUT [0x6536C64]).
+inline uint32_t decodePopType(uint32_t flagsE8) {
+    static constexpr uint32_t kPopLut[8] = {1u, 3u, 4u, 5u, 6u, 7u, 8u, 9u};
+    const uint32_t raw = (flagsE8 >> 18u) & 0xFu;
+    return (raw >= 1u && raw <= 8u) ? kPopLut[raw - 1u] : 0u;
+}
+
+// Exact GTA VI 1.0.2.1 mission entity check from [CEntity + 0xE8] (matches 0x020843F0).
+inline bool decodeIsMission(uint32_t flagsE8) { return (flagsE8 & 0x380000u) == 0x180000u; }
+
+// Exact GTA VI 1.0.2.1 64-bit model hash from CEntity* (matches GET_ENTITY_MODEL 0x00C51630 -> 0x04E929D0 -> +0x60).
+inline uint64_t readModelHashFromPtr(uint64_t entPtr) {
+    if (!entPtr || !buildSupported()) return 0;
+    uint64_t archetypePtr = 0;
+    uint32_t modelIdx = 0x3FFFFFu;
+    if (!safeReadVal(entPtr + 0x20ull, archetypePtr) || !archetypePtr ||
+        !safeReadVal(archetypePtr + 0x5Cull, modelIdx))
+        return 0;
+    modelIdx &= 0x3FFFFFu;
+    if (modelIdx == 0x3FFFFFu) return 0;
+    const uint64_t base = gameBaseAddr();
+    uint64_t bitsPtr = 0, arrPtr = 0;
+    uint32_t stride = 0;
+    if (!safeReadVal(base + 0x76D5CC0ull, bitsPtr) || !safeReadVal(base + 0x76D5C98ull, arrPtr) ||
+        !safeReadVal(base + 0x76D5CA0ull, stride) || !bitsPtr || !arrPtr || stride == 0)
+        return 0;
+    uint8_t bitByte = 0;
+    if (!safeReadVal(bitsPtr + (modelIdx >> 3), bitByte)) return 0;
+    if ((bitByte & (1u << (modelIdx & 7u))) == 0) return 0;
+    uint64_t miPtr = 0;
+    if (!safeReadVal(arrPtr + static_cast<uint64_t>(modelIdx) * stride, miPtr) || !miPtr) return 0;
+    uint64_t modelHash = 0;
+    return safeReadVal(miPtr + 0x60ull, modelHash) ? modelHash : 0;
+}
+
+struct EntitySnapshot {
+    uint64_t entPtr = 0;
+    uint8_t entityType = 0;
+    uint32_t ecsId = 0;
+    uint32_t popType = 0;
+    bool isMission = false;
+    float posX = 0.f, posY = 0.f, posZ = 0.f;
+    float rotX = 0.f, rotY = 0.f, rotZ = 0.f;
+    uint64_t modelHash = 0;
+};
+
+inline bool readEntitySnapshotFromPtr(uint64_t entPtr, EntitySnapshot& out, bool needRot = true,
+                                      bool needModel = false) {
+    if (!entPtr) return false;
+    uint8_t raw[0xF0]{};
+    if (!safeRead(entPtr, raw, sizeof(raw))) return false;
+    const uint8_t etype = raw[0x30];
+    if (etype != kEntityTypeVehicle && etype != kEntityTypePed && etype != kEntityTypeObject) return false;
+    uint32_t ecsId = 0, flagsE8 = 0;
+    std::memcpy(&ecsId, raw + 0x9C, 4);
+    std::memcpy(&flagsE8, raw + 0xE8, 4);
+    if (etype == kEntityTypeVehicle && (ecsId & 0x3E0000u) != 0x40000u) return false;
+    if (etype == kEntityTypePed && (ecsId & 0x3E0000u) != 0x60000u) return false;
+
+    float px = 0.f, py = 0.f, pz = 0.f;
+    if (!decodeWorldPos16(raw + 0x70, px, py, pz)) return false;
+
+    out.entPtr = entPtr;
+    out.entityType = etype;
+    out.ecsId = ecsId;
+    out.popType = decodePopType(flagsE8);
+    out.isMission = decodeIsMission(flagsE8);
+    out.posX = px;
+    out.posY = py;
+    out.posZ = pz;
+    if (needRot) {
+        float m0[3]{}, m1[3]{}, m2[3]{};
+        std::memcpy(m0, raw + 0x40, 12);
+        std::memcpy(m1, raw + 0x50, 12);
+        std::memcpy(m2, raw + 0x60, 12);
+        if (!std::isfinite(m0[0]) || !std::isfinite(m1[0]) || !std::isfinite(m2[0])) return false;
+        matrixToEulerOrder2(m0, m1, m2, out.rotX, out.rotY, out.rotZ);
+    }
+    if (needModel) out.modelHash = readModelHashFromPtr(entPtr);
+    return true;
+}
+
+inline bool readEntitySnapshotSafe(Entity e, EntitySnapshot& out, bool needRot = true, bool needModel = false,
+                                   bool forceFresh = false) {
+    const uint64_t entPtr = forceFresh ? safeEntityPtrFresh(e) : safeEntityPtr(e);
+    if (!entPtr) return false;
+    return readEntitySnapshotFromPtr(entPtr, out, needRot, needModel);
+}
+
+struct SwissEntityHit {
+    Entity entity{};
+    uint8_t entityType = 0;  // kEntityTypeVehicle or kEntityTypePed
+    uint32_t popType = 0;
+    bool isMission = false;
+    float posX = 0.f, posY = 0.f, posZ = 0.f;
+};
+
+// Lock-free time-sliced scanner over the RAGE VI Entity Swiss-Table [0x7445E40 / 0x7445E48].
+// Sweeps the entire table in 16 tiny slices (~0.04 ms/tick, 0 spinlock natives, no 32-entity cap).
+class SwissWorldScanner {
+public:
+    static constexpr uint32_t kSlices = 16u;
+    static constexpr size_t kMaxHitsPerKind = 160u;
+
+    void reset() {
+        cursor_ = 0;
+        buildingVehs_.clear();
+        buildingPeds_.clear();
+        readyVehs_.clear();
+        readyPeds_.clear();
+        completedSweeps_ = 0;
+        lastSweepMs_ = 0;
+    }
+
+    // Advances one slice (~1/16 of the entity Swiss table). Returns true when a full sweep finishes.
+    bool stepSlice(float cx, float cy, float cz, float radiusM, uint32_t nowMs) {
+        if (!buildSupported()) return false;
+        const uint64_t base = gameBaseAddr();
+        uint32_t numGroups = 0;
+        uint64_t groupsPtr = 0;
+        if (!safeReadVal(base + 0x7445E40ull, numGroups) || !safeReadVal(base + 0x7445E48ull, groupsPtr)) return false;
+        if (numGroups == 0 || numGroups > 65536u || (numGroups & (numGroups - 1u)) != 0u || !groupsPtr) return false;
+
+        if (cursor_ == 0 || cursor_ >= numGroups) {
+            cursor_ = 0;
+            buildingVehs_.clear();
+            buildingPeds_.clear();
+            buildingVehs_.reserve(96);
+            buildingPeds_.reserve(96);
+        }
+
+        const uint32_t perSlice = std::max<uint32_t>(16u, (numGroups + kSlices - 1u) / kSlices);
+        const uint32_t end = std::min<uint32_t>(numGroups, cursor_ + perSlice);
+        const float r2 = radiusM * radiusM;
+        const uint32_t tickNow = GetTickCount();
+
+        struct Group {
+            uint8_t ctrl[16];
+            struct Slot {
+                uint64_t a;
+                uint64_t b;
+                uint64_t node;
+            } slots[16];
+        };
+        static_assert(sizeof(Group) == 0x190, "SwissWorldScanner Group size mismatch");
+
+        for (uint32_t g = cursor_; g < end; ++g) {
+            Group grp{};
+            if (!safeReadVal(groupsPtr + static_cast<uint64_t>(g) * sizeof(Group), grp)) break;
+            for (int i = 0; i < 16; ++i) {
+                if ((grp.ctrl[i] & 0x80u) != 0u) continue;  // empty (0x80) or deleted (0xFE)
+                const auto& sl = grp.slots[i];
+                if (sl.a == 0 || !sl.node) continue;
+                uint64_t entPtr = 0;
+                if (!safeReadVal(sl.node + 0x18ull, entPtr) || !entPtr) continue;
+                // Quick 1-byte type reject skips 98% of static world objects/props immediately.
+                uint8_t etype = 0;
+                if (!safeReadVal(entPtr + 0x30ull, etype)) continue;
+                if (etype != kEntityTypeVehicle && etype != kEntityTypePed) continue;
+                if (etype == kEntityTypeVehicle && buildingVehs_.size() >= kMaxHitsPerKind) continue;
+                if (etype == kEntityTypePed && buildingPeds_.size() >= kMaxHitsPerKind) continue;
+
+                uint32_t ecsId = 0;
+                if (!safeReadVal(entPtr + 0x9Cull, ecsId)) continue;
+                if (etype == kEntityTypeVehicle && (ecsId & 0x3E0000u) != 0x40000u) continue;
+                if (etype == kEntityTypePed && (ecsId & 0x3E0000u) != 0x60000u) continue;
+
+                uint8_t posRaw[16]{};
+                if (!safeRead(entPtr + 0x70ull, posRaw, sizeof(posRaw))) continue;
+                float px = 0.f, py = 0.f, pz = 0.f;
+                if (!decodeWorldPos16(posRaw, px, py, pz)) continue;
+                const float dx = px - cx, dy = py - cy, dz = pz - cz;
+                if (dx * dx + dy * dy + dz * dz > r2) continue;
+
+                uint32_t flagsE8 = 0;
+                (void)safeReadVal(entPtr + 0xE8ull, flagsE8);
+                const Entity e{sl.a, sl.b};
+                detail::cachePutPtr(e, entPtr, tickNow);
+                SwissEntityHit hit{e, etype, decodePopType(flagsE8), decodeIsMission(flagsE8), px, py, pz};
+                if (etype == kEntityTypeVehicle) buildingVehs_.push_back(hit);
+                else buildingPeds_.push_back(hit);
+            }
+        }
+
+        cursor_ = end;
+        if (cursor_ >= numGroups) {
+            cursor_ = 0;
+            readyVehs_.swap(buildingVehs_);
+            readyPeds_.swap(buildingPeds_);
+            ++completedSweeps_;
+            lastSweepMs_ = nowMs;
+            return true;
+        }
+        return false;
+    }
+
+    const std::vector<SwissEntityHit>& vehicles() const { return readyVehs_; }
+    const std::vector<SwissEntityHit>& peds() const { return readyPeds_; }
+    uint32_t completedSweeps() const { return completedSweeps_; }
+    bool ready() const { return completedSweeps_ > 0; }
+
+private:
+    uint32_t cursor_ = 0;
+    uint32_t completedSweeps_ = 0;
+    uint32_t lastSweepMs_ = 0;
+    std::vector<SwissEntityHit> buildingVehs_, buildingPeds_;
+    std::vector<SwissEntityHit> readyVehs_, readyPeds_;
+};
 
 }  // namespace luzlink::game::ecs

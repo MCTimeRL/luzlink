@@ -78,6 +78,8 @@ private:
     AppearanceState lastLocal_{};
     bool haveLocal_ = false;
     uint32_t lastReadMs_ = 0;
+    uint32_t lastKitsReadMs_ = 0;
+    uint32_t lastSurfaceReadMs_ = 0;
     bool forceRead_ = true;
     bool lastModelMismatch_ = false;
     std::string lastMethod_;

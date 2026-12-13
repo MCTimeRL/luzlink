@@ -145,12 +145,25 @@ void closeAllSockets() {
     openSockets().clear();
 }
 
+Udp::~Udp() {
+    close();
+    if (sockEvent_) {
+        WSACloseEvent(static_cast<WSAEVENT>(sockEvent_));
+        sockEvent_ = nullptr;
+    }
+}
+
+void Udp::ensureEvent() {
+    if (!sockEvent_ && startup()) sockEvent_ = WSACreateEvent();
+}
+
 bool Udp::open(uint16_t port, unsigned flags) {
     close();
     if (!startup()) {
         error_ = "Winsock did not start";
         return false;
     }
+    ensureEvent();
     SOCKET s = INVALID_SOCKET;
     bool v6 = false;
     if (flags & DualStack) {
@@ -173,6 +186,10 @@ bool Udp::open(uint16_t port, unsigned flags) {
     BOOL on = TRUE;
     if (flags & Shared) setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&on), sizeof(on));
     if (flags & Broadcast) setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&on), sizeof(on));
+    // Larger kernel socket buffers absorb burst traffic / short OS pauses without silent drops.
+    int bufBytes = 256 * 1024;
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&bufBytes), sizeof(bufBytes));
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&bufBytes), sizeof(bufBytes));
     int bound = 0;
     if (v6) {
         sockaddr_in6 a{};
@@ -193,6 +210,10 @@ bool Udp::open(uint16_t port, unsigned flags) {
     }
     u_long nb = 1;
     ioctlsocket(s, FIONBIO, &nb);
+    if (sockEvent_) {
+        WSAResetEvent(static_cast<WSAEVENT>(sockEvent_));
+        WSAEventSelect(s, static_cast<WSAEVENT>(sockEvent_), FD_READ);
+    }
     // Windows reports an ICMP "port unreachable" as WSAECONNRESET on the next receive: harmless here (the other
     // player is not up yet), so it is switched off.
     BOOL off = FALSE;
@@ -215,12 +236,60 @@ bool Udp::open(uint16_t port, unsigned flags) {
 
 void Udp::close() {
     if (isOpen()) {
+        const SOCKET s = static_cast<SOCKET>(sock_);
+        WSAEventSelect(s, nullptr, 0);
         std::lock_guard<std::mutex> l(g_openMutex);
-        if (openSockets().erase(sock_)) closesocket(static_cast<SOCKET>(sock_));
+        if (openSockets().erase(sock_)) closesocket(s);
     }
     sock_ = ~uintptr_t{0};
     port_ = 0;
     v6_ = false;
+    if (sockEvent_) WSASetEvent(static_cast<WSAEVENT>(sockEvent_));
+}
+
+Udp::WaitResult Udp::waitEvents(void* stopEvent, void* wakeEvent, uint32_t timeoutMs) {
+    HANDLE handles[2]{};
+    DWORD count = 0;
+    const DWORD stopIdx = stopEvent ? count++ : ~DWORD{0};
+    if (stopEvent) handles[stopIdx] = static_cast<HANDLE>(stopEvent);
+    const DWORD wakeIdx = wakeEvent ? count++ : ~DWORD{0};
+    if (wakeEvent) handles[wakeIdx] = static_cast<HANDLE>(wakeEvent);
+    if (count == 0) {
+        if (timeoutMs) Sleep(timeoutMs);
+        return WaitResult::Timeout;
+    }
+    const DWORD r = WaitForMultipleObjects(count, handles, FALSE, timeoutMs);
+    if (r == WAIT_TIMEOUT) return WaitResult::Timeout;
+    if (r >= WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + count) {
+        const DWORD idx = r - WAIT_OBJECT_0;
+        if (idx == stopIdx) return WaitResult::Stopped;
+        if (idx == wakeIdx) return WaitResult::Woken;
+    }
+    return WaitResult::Timeout;
+}
+
+Udp::WaitResult Udp::waitReadable(void* stopEvent, void* wakeEvent, uint32_t timeoutMs) {
+    if (!sockEvent_) return waitEvents(stopEvent, wakeEvent, timeoutMs);
+    WSAEVENT handles[3]{};
+    DWORD count = 0;
+    const DWORD stopIdx = stopEvent ? count++ : ~DWORD{0};
+    if (stopEvent) handles[stopIdx] = static_cast<WSAEVENT>(stopEvent);
+    const DWORD wakeIdx = wakeEvent ? count++ : ~DWORD{0};
+    if (wakeEvent) handles[wakeIdx] = static_cast<WSAEVENT>(wakeEvent);
+    const DWORD sockIdx = count++;
+    handles[sockIdx] = static_cast<WSAEVENT>(sockEvent_);
+    const DWORD r = WSAWaitForMultipleEvents(count, handles, FALSE, timeoutMs, FALSE);
+    if (r == WSA_WAIT_TIMEOUT) return WaitResult::Timeout;
+    if (r >= WSA_WAIT_EVENT_0 && r < WSA_WAIT_EVENT_0 + count) {
+        const DWORD idx = r - WSA_WAIT_EVENT_0;
+        if (idx == stopIdx) return WaitResult::Stopped;
+        if (idx == wakeIdx) return WaitResult::Woken;
+        if (idx == sockIdx) {
+            WSAResetEvent(static_cast<WSAEVENT>(sockEvent_));
+            return isOpen() ? WaitResult::Readable : WaitResult::Closed;
+        }
+    }
+    return WaitResult::Timeout;
 }
 
 bool Udp::send(Addr to, const std::vector<uint8_t>& data) {

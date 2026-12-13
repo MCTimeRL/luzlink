@@ -15,6 +15,9 @@ struct GestureReader {
     int lastPhoneSig = -1, phoneProbeLogs = 0;
     uint64_t lastItemSig = 0;
     int itemProbeLogs = 0;
+    uint32_t lastReadMs = 0;
+    Animation cachedAnim{};
+    Entity cachedLocalObject{};
 
     void load(const std::wstring& ini);
     bool handsActive(uint32_t now) const;

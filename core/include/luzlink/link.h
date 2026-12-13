@@ -71,6 +71,7 @@ public:
     struct Delivery {
         bool event;  // false: a state
         std::vector<uint8_t> data;
+        uint32_t recvMs = 0;  // local receive timestamp (ms) captured on socket arrival
     };
     struct Stats {
         float rttMs = 0, rttVarMs = 0;  // smoothed round trip and its spread (0 before the first sample)
@@ -91,6 +92,7 @@ public:
     // is the network or a crash: 12 s ride out a short outage, and events sent meanwhile still arrive.
     static constexpr uint32_t kTimeoutMs = 12000;
     static constexpr uint32_t kIdlePingMs = 100;
+    static constexpr uint32_t kPingEveryMs = 250;  // active 4-Hz RTT probe even during steady traffic
     static constexpr size_t kMaxPacket = 1200;
     static constexpr size_t kPiece = 1000;          // events are cut into pieces of this size
     static constexpr size_t kMaxEvent = 256 * 1024;
@@ -127,8 +129,9 @@ public:
 
     // Every frame: calls, timeouts.
     void tick(uint32_t now);
-    // A packet from FROM. What it carried goes to the inbox.
-    void onPacket(Addr from, const uint8_t* data, size_t size, uint32_t now);
+    // A packet from FROM. What it carried goes to the inbox. NOWUS (optional, 0: falls back to now*1000) gives
+    // sub-millisecond RTT timing when driven from a real clock.
+    void onPacket(Addr from, const uint8_t* data, size_t size, uint32_t now, uint64_t nowUs = 0);
     // A state (wire.h) for this frame's packet; dropped unless connected. PRIORITY (pacer.h: lower first) orders
     // them when the budget runs out; KEY (not 0): a newer state with the same key this frame replaces the older.
     void send(const std::vector<uint8_t>& message, uint8_t priority = 0, uint32_t key = 0);
@@ -141,7 +144,16 @@ public:
     // An event: arrives exactly once, in order. False when not connected or larger than kMaxEvent.
     bool post(const std::vector<uint8_t>& message);
     // At the end of the frame: packs the frame's states, due events, acks and pings into packets in the outbox.
-    void flush(uint32_t now);
+    // NOWUS (optional, 0: falls back to now*1000) stamps outgoing active kPing probes with microsecond accuracy.
+    void flush(uint32_t now, uint64_t nowUs = 0);
+    // True when a kPong or reliable ACK is queued and should leave the socket immediately (I/O thread fast path).
+    bool needsImmediateFlush() const { return !pongs_.empty() || immediateFlushDue_; }
+    // True when an active 4-Hz RTT probe should be emitted.
+    bool pingDue(uint32_t now) const {
+        if (state_ != State::Connected || !keyed_ || !peer_) return false;
+        const int32_t interval = static_cast<int32_t>(havePongRtt_ ? kPingEveryMs : kIdlePingMs);
+        return static_cast<int32_t>(now - lastPingSent_) >= interval;
+    }
 
     std::vector<Out>& outbox() { return out_; }
     std::vector<Delivery>& inbox() { return in_; }
@@ -163,7 +175,11 @@ public:
     const std::string& why() const { return why_; }  // the last change, for the status panel
     uint32_t received() const { return stats_.packetsIn; }
     uint32_t sent() const { return stats_.packetsOut; }
-    uint32_t silentMs(uint32_t now) const { return state_ == State::Connected ? now - heard_ : 0; }
+    uint32_t silentMs(uint32_t now) const {
+        if (state_ != State::Connected) return 0;
+        const int32_t d = static_cast<int32_t>(now - heard_);
+        return d > 0 ? static_cast<uint32_t>(d) : 0u;
+    }
     const Stats& stats() const { return stats_; }
     // Six digits both sides show (the same only without anyone in between), e.g. "482 913". Empty before the keys.
     const std::string& safetyCode() const { return code_; }
@@ -195,7 +211,7 @@ private:
     void onHello(Addr from, const uint8_t* data, size_t size, uint32_t now);
     void onWelcome(Addr from, const uint8_t* data, size_t size, uint32_t now);
     void onRefuse(Addr from, const uint8_t* data, size_t size);
-    void onData(Addr from, const uint8_t* data, size_t size, uint32_t now);
+    void onData(Addr from, const uint8_t* data, size_t size, uint32_t now, uint64_t nowUs);
     bool deriveKeys(const uint8_t* peerPublic, const uint8_t* guestNonce, const uint8_t* hostNonce);
     void confirmed(uint32_t now);
     void onAck(uint64_t ack, uint64_t lo, uint64_t hi, uint32_t now);
@@ -253,7 +269,20 @@ private:
     bool seen(uint64_t back) const;
     void mark(uint64_t back);
     bool ackDue_ = false;
+    bool immediateFlushDue_ = false;
     uint32_t lastSent_ = 0;
+    uint32_t lastPingSent_ = 0;
+    uint32_t lastPongAt_ = 0;
+    bool havePongRtt_ = false;
+    uint32_t pingSeq_ = 0;
+    struct PendingPing {
+        uint32_t token = 0;
+        uint64_t sentUs = 0;
+        uint32_t sentMs = 0;
+        bool valid = false;
+    };
+    static constexpr size_t kPendingPings = 16;
+    std::array<PendingPing, kPendingPings> pendingPings_{};
     std::vector<uint32_t> pongs_;
     static constexpr size_t kRing = 1024;
     std::vector<SentPacket> ring_;
@@ -266,6 +295,8 @@ private:
     std::vector<uint8_t> joining_;
     float srtt_ = 0, rttvar_ = 0;
     bool haveRtt_ = false;
+    std::array<float, 5> rttWin_{};
+    size_t rttWinPos_ = 0, rttWinCount_ = 0;
 
     // Numbers.
     Stats stats_;

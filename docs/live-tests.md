@@ -8,15 +8,15 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.14.0`** (Protokoll 5: **alle Säulen `S1–S13` komplett gebaut** · **`7.568` Offline-Checks `0 failed`** · **31 Automatik-Suiten (`tools/test-*.py`) grün** · `audit-natives.py`: **`442` Hashes, `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.14.0-win64.zip` fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.15.0`** (Protokoll 5: **alle Säulen `S1–S14` *(inkl. `S14/HUD` Null-Lag-Kopfschild & GXT-Hook)*, `S16` Karten-UI & `Preflight`-Checkliste komplett gebaut** · **`8.221` Offline-Checks `0 failed`** · **alle 33 Automatik-Suiten (`tools/test-*.py`) grün (`33/33`)** · `audit-natives.py`: **`464` Hashes (`79` Dateien), `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.15.0-win64.zip` (`2.572.334` B) fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Abnahme-Zähler (S12.9 Backlog-Übersicht, Stand 2026-12-13)
 
 | Kategorie | Anzahl | Hinweis |
 |---|---|---|
-| **Offline-Checks (`coretest.exe`)** | **`7.568` bestanden (`0` Fehler)** | inkl. `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc` |
-| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`31` Suiten grün** | echtes verschlüsseltes UDP + Discord-Named-Pipe inkl. Loss/Jitter |
-| **Native-Audit (`tools/audit-natives.py`)** | **`442` Hashes (`0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` Source-ABI-Warnungen |
+| **Offline-Checks (`coretest.exe`)** | **`8.221` bestanden (`0` Fehler)** | inkl. `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
+| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`33 / 33` Suiten grün** | echtes verschlüsseltes UDP + Discord-Named-Pipe + `S14`/`S16` inkl. 15–30 % Loss/Jitter |
+| **Native-Audit (`tools/audit-natives.py`)** | **`464` Hashes über `79` Dateien (`0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` Source-ABI-Warnungen |
 | **Im Spiel bestätigt (Archiv + Phase 0)** | **`93+` (`T01–T85`, `H01–H03`, `S12.10 ✓`)** | `> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload ohne Crash/Slow-Tick |
 | **Offene Live-Test-Zeilen in dieser Liste** | **`~238` Detailzeilen** *(gebündelt im 4-Stufen-Plan §0)* | über den **4-Stufen-Master-Testplan (§0)** in einem Fluss abnehmbar |
 
@@ -36,26 +36,26 @@ du sagst mir nur, was du siehst.
 
 ---
 
-## 0. Der perfekte 4-Stufen-Master-Testplan (`0.14.0`)
+## 0. Der perfekte 4-Stufen-Master-Testplan (`0.15.0`)
 
-Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S13` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
+Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S14` + `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
 
-### Stufe 1 · Automatisches Offline- & 2-Prozess-UDP-Gate (~2–3 Min, ohne Spiel)
+### Stufe 1 · Automatisches Offline- & 2-Prozess-UDP-Gate (~3–8 Min, ohne Spiel)
 
 ```powershell
-& .\build\s124\Release\coretest.exe
+& .\build\Release\coretest.exe
 python -I tools\audit-natives.py
 Get-ChildItem tools\test-*.py | Sort-Object Name | ForEach-Object {
     Write-Host ">>> $($_.Name)" -ForegroundColor Cyan
-    python -I $_.FullName build\s124
+    python -I $_.FullName build
     if ($LASTEXITCODE -ne 0) { throw "FAILED: $($_.Name)" }
 }
 ```
-- **Bestanden, wenn:** `coretest: 7568 passed, 0 failed`, `audit-natives.py` `0` Warnungen über `442` Hashes und alle **31** `tools/test-*.py`-Suiten grün durchlaufen.
+- **Bestanden, wenn:** `coretest: 8221 passed, 0 failed`, `audit-natives.py` `0` Warnungen über `464` Hashes (`79` Dateien) und alle **33** `tools/test-*.py`-Suiten grün durchlaufen (`0.15.0` ✓).
 
 ### Stufe 2 · Der natürliche 1-PC-Alltagstest mit dem NEUEN autonomen Begleiter-`fakepeer` (~15–20 Min)
 
-Starte ein einziges Fenster **ohne `--scenario`** (`.\build\s124\Release\fakepeer.exe --listen --port 27320 --verbose`, optional `--assist-combat`) und tritt im Spiel über `F4 → Beitreten → 127.0.0.1 27320` bei:
+Starte ein einziges Fenster **ohne `--scenario`** (`.\build\Release\fakepeer.exe --listen --port 27320 --verbose`, optional `--assist-combat`) und tritt im Spiel über `F4 → Beitreten → 127.0.0.1 27320` bei:
 
 | Block | Dauer | Was du im Spiel ganz natürlich machst | Bestanden, wenn … | Deckt ab |
 |---|---|---|---|---|
@@ -80,7 +80,7 @@ Starte ein einziges Fenster **ohne `--scenario`** (`.\build\s124\Release\fakepee
 
 ### Stufe 4 · Der echte 2-PC-Abend & erste gemeinsame Story-Mission (`T42` + Phase C/D, ~30–45 Min)
 
-1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.14.0-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27339`, registriert Discord-URI).
+1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.15.0-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340`, registriert Discord-URI).
 2. **1-Klick-Beitritt über Discord (`DC04–DC07` / `S1.10`):** Host startet `F4 → Hosten` → schickt in Discord über `+ → Zum Spielen einladen` die grüne Karte → Mitspieler klickt in Discord auf **„Beitreten“** → Sicherheitscode vergleichen.
 3. **20 Min Freeroam + 20 Min echte Story-Mission zu zweit:** Gemeinsam fahren/tauschen (`S4`), Laden überfallen + 50/50-Beute + Polizeiflucht (`S6` + `S3.4`), Laden/Innenraum (`S7` + `S9.2`), `B`-Pings & `Y`-Chat (`S10`), Wiederbeleben (`S5.8`), dann eine komplette Story-Mission vom Host-Start über Cutscene & Ziele bis zum `SaveCheckpoint` (`S8`) durchspielen und auf **beiden** PCs `Diagnose-Bericht speichern`!
 
@@ -342,7 +342,7 @@ demselben Build laden. Auf einer freien Fläche starten. Zuerst fakepeer als Hos
 
 | # | Was tun | Worauf achten | Stand |
 |---|---|---|---|
-| VH01 | `fakepeer --listen --port 27327 --scenario passenger --verbose`, im Spiel beitreten (`127.0.0.1 27327`), zum geteilten Sultan laufen und normal **Einsteigen (`F`/`Y`)** drücken | Kein Herausziehen des Fahrers! Deine Figur steigt mit normaler Animation auf den freien **Beifahrersitz (`0`)** ein; in `fakepeer` erscheint `SeatClaim` → `SeatGrant seat=0`; in **F4 → Diagnose → Fahrzeuge & Mitfahren (S4.2/S4.3)** steht `Sitz 0/-1 · Um 1` | offen |
+| VH01 | `fakepeer --listen --port 27327 --scenario passenger --verbose` (und gegen `companion` auf flachem Sportwagen z. B. Corvette), im Spiel beitreten, zum Auto laufen und normal **Einsteigen (`F`/`Y`)** drücken | Kein Herausziehen des Fahrers! Partner öffnet Beifahrertür und **setzt sich zuverlässig auf Sitz `0`** (auch wenn die Türöffnung `> 3,5 s` dauert, `OV-24`-Fix geprüft via `IS_PED_IN_ANY_VEHICLE`); in **F4 → Diagnose → Fahrzeuge & Mitfahren (S4.2/S4.3)** steht `Sitz 0/-1 · Um 1` | offen (`OV-24` Fix offen) |
 | VH02 | Während VH01 (als Beifahrer im fahrenden Sultan): mit Pistole/MP aus dem Fenster zielen und schießen, und danach den Partner aus dem Beifahrersitz schießen sehen (nach VH03) | Ruhige Mitfahrt ohne harte Teleportsprünge (`14 m`-Snap-Schwelle); Schüsse der Partner-Puppe kommen sauber aus deren Sitz-/Fensterposition und treffen **nicht** Scheibe oder Dach des eigenen Wagens (`SHOOT_SINGLE_BULLET_BETWEEN_COORDS_IGNORE_ENTITY`); `DB`-Zähler in F4 steigt | offen |
 | VH03 | Während VH01 (beide im Sultan): **F4 → Sitzung → Fahrersitz tauschen** auswählen | Sofortiger kooperativer Tausch (`DriverSwapAsk` → `DriverSwapAccept` → S3.1 `Ask/Give/Confirm`): du sitzt auf Fahrersitz `-1`, die Partner-Puppe rückt sauber auf Beifahrersitz `0`, der Motor läuft weiter und du übernimmst direkt das Steuer; F4 zeigt `Tausch 1` | offen |
 | VH04 | **Leerer Fahrersitz (2 PCs oder `fakepeer`):** Fahrer steigt aus (oder wechselt auf Beifahrersitz), Partner steigt auf Sitz `-1` ein oder rückt auf Sitz `-1` nach | Sofortige nahtlose S3.1-Besitzübergabe ohne Motor-Abwürgen oder Rücksprung; Fahrzeug lässt sich sofort fahren | offen |
@@ -545,7 +545,7 @@ was du siehst (Bild) und die Zeilen `comms (S10)` aus `LuzHook.log`.
 
 | # | Was tun | Worauf achten, was mir schicken | Ergebnis |
 |---|---|---|---|
-| CH01 | Beitreten und Minimap und Karte ansehen | Ein Punkt beim Mitspieler, der ihm folgt. Orange (Lucia) bzw. blau (Jason)? Steht `no entity blip` im Log? | offen |
+| CH01 | Beitreten und Minimap **und** große Weltkarte (`M`/`P`) ansehen | Ein deutlich sichtbarer, sich bewegender Partner-Blip folgt Jason/Lucia auf **Minimap und Weltkarte** (`OV-25`, gültiger Blip-Style statt `1u`). Farbe passend oder klar abgesetzt? `comms (S10)`-Zeilen aus `LuzHook.log` sichern! | offen (`OV-25` Fix offen) |
 | CH02 | Die ersten 10 s zusehen | Gruß, Zeile mit Umlauten und Emoji, `burst`-Zeilen unten links über der Minimap; sie verblassen nach 12 s. Ein Zusatz-Blip für sein Ziel erscheint, verschwindet und erscheint woanders | offen |
 | CH03 | `Y` drücken, `Hallo äöü @€` tippen, `Enter`; zu Fuß und beim Fahren | Die Figur reagiert beim Tippen nicht (auch nicht auf `Y`, `T`, `F`, `Enter`); `fakepeer` zeigt die Zeile richtig, `re: …` kommt zurück | offen |
 | CH04 | `Y`, dann `Esc`; `F4 → Sitzung → Nachricht schreiben` | `Esc` bricht ab, ohne dass das Pausemenü aufgeht; die Zeile öffnet sich auch aus der Karte | offen |
@@ -614,8 +614,65 @@ Automatisierte Prüfungen: `python -I tools\test-companion.py build/s124`, `pyth
 | CP04 | **S12.4* S5.8 Auto-Revive & `--scenario echo`:** Im Koop niedergeschlagen werden (`S5.8`); danach Gegenprobe mit `fakepeer --listen --port 27315 --scenario echo` | Begleiter läuft zum Niedergeschlagenen und belebt in `2 s` wieder; `--scenario echo` stellt den klassischen 4-m-Spiegelmodus weiterhin exakt bereit | offen |
 | RS01 | **S12.6* Automatische Desync-Selbstheilung:** `fakepeer --listen --port 27315 --scenario desync --desync weather`, 12 s warten und `F4 → Diagnose` beobachten | Nach `2× 5-s-DESYNC` sendet LuzLink automatisch `Ev::Resync (26)`, meldet Abgleich im Feed und zählt in `F4 → Diagnose → Welt neu abgleichen` hoch — ohne Trennung/Teleport | offen |
 | RS02 | **S12.6* Manueller Abgleich & CSV:** In `F4 → Diagnose → Werkzeuge` **„Welt neu abgleichen (S12.6)“** drücken und `diag-*.txt` speichern | `diag-*.txt` enthält Block `Resync (S12.6)` und CSV führt `ev_resync_in,ev_resync_out` | offen |
-| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build\s124` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi`, Manifest & `LuzHook.dll` (`2.196.480` B) mit SHA-256 installiert + Backup angelegt | offen |
-| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.14.0-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27339)` eingetragen, Update bewahrt `LuzLink.ini` | offen |
+| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi` (`4.076.544` B), Manifest & `LuzHook.dll` (`2.200.064` B) mit SHA-256 installiert + Backup angelegt | offen |
+| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.15.0-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` eingetragen, Update bewahrt `LuzLink.ini` | offen |
+
+### Live-Fix-Prüfungen (`OV-24`, `OV-25`, `OV-26` & `OV-27` — Pflicht vor Phase-A-Abnahme)
+
+| # | Was tun | Worauf achten | Stand |
+|---|---|---|---|
+| **FIX24** | Mit autonomem `fakepeer` (`27315`) 5× nacheinander in verschiedene Autos (u. a. niedrigen Sportwagen wie Corvette C8) ein- und wieder aussteigen (`OV-24`) | Puppe läuft zur Beifahrertür, öffnet sie und **bleibt nie davor stehen**; falls Animation > `6 s` dauert, greift verifizierter Seat-Warp erst dann und prüft `IS_PED_IN_ANY_VEHICLE`, bis sie sicher auf Sitz `0` sitzt | gebaut (`build/fix_live`), Live-Test offen |
+| **FIX25** | Verbunden mit `fakepeer` auf `10 m`, `80 m`, `200 m` und `> 350 m` Abstand prüfen: Minimap + Pause-Weltkarte (`OV-25`) | Blip ist auf **Minimap und Weltkarte** dauerhaft sichtbar und bewegt sich mit dem Partner (kein stiller Fehlschlag mehr durch `kPartnerStyle = 1u` / fehlgeschlagenen Style-Lookup); verschwindet spurlos nach `Verlassen` & `Einfg` | gebaut (`build/fix_live`), Live-Test offen |
+| **FIX26** | **Nach 1× Spielneustart & `install.ps1` (`mods\LuzHook.dll` `2.195.968` B!):** Verbunden im belebten Stadtverkehr (F4 → Diagnose → `Geteilte Welt 28/30 akt · Verkehr 24/24`) 2 Minuten fahren und `LuzHook.log` prüfen (`OV-26`) | `Leistung (Frame)` im F4-Diagnose-Tab sinkt von `8,55–19 ms` auf **`< 1,0 ms` Ø (`max < 2,5 ms`)**, keine `PROF slow tick`-Meldungen in `LuzHook.log` (kein `VirtualQuery` mehr in `LuzHook.dll`, gestückelte Ambient-Abtastung) | gebaut (`LuzHook.dll` + `fix_live`), Neustart & Live-Test offen |
+| **FIX27** | **Mit frischem `fakepeer.exe` (`build/fix_live`, `27315`):** In den Niederschlag gehen (F6 / Schaden bis LP ≤ 30) und `fakepeer` wiederbeleben lassen; danach Gegenprobe mit abbrechendem 2.-PC-Revive (`OV-27`) | `WIRD VOM MITSPIELER WIEDERBELEBT...` schließt sauber nach `2,0 s` mit **Aufstehen + 50 % LP + Kontrolle zurück** (`ReviveComplete` eigene `seq`!); bricht/hängt ein Retter > `reviveHoldMs + 4 s`, fällt Opfer aus `BeingRevived` automatisch frei | gebaut (`build/fix_live`), Neustart & Live-Test offen |
+
+### S14 Native Ziel-Fokus-Interaktionen im `LT`-Menü (Port `27338`, [Konzept](interaktionen.md))
+
+[Konzept](interaktionen.md) · [Engine-Befunde](research/interaktionen.md). Offline-Prüfung: `python -I tools\test-interaction.py build/s14`.
+Für Live-Tests mit `fakepeer --listen --port 27338 --scenario interaction --verbose` (bzw. 2 PCs):
+
+| # | Was tun | Worauf achten | Stand |
+|---|---|---|---|
+| **IN14-01** | **Strenger `RMB`/`LT`-Fokus & `TALK`/`TAUNT`-Unterdrückung (`< 3,5 m`):** Neben `fakepeer` stehen, einmal **ohne** und einmal **mit** aktivem Anvisieren (`RMB` / `LT` halten); vorher `[interaction] style=auto` prüfen | Ohne Anvisieren erscheint **kein** ungefragtes Eck-Menü; beim Anvisieren verschwinden Vanilla `TALK`/`TAUNT` (`CInteractionManager` + `INPUT_INTERACT_LOCKON*`), Luz-HUD-Menü (**Charakter tauschen**, **Grüßen/Spruch**, **500 $ geben**, **Weitere**) sitzt bündig über `JASON (LT)` / `LUCIA (LT)`, und **Null-Lag-Kopfschild** (`grcViewport`) klebt auch bei schnellem Kameraschwenk direkt über dem Partner | gebaut (`build/s14_hud` + `mods\`), Live-Test offen |
+| **IN14-02** | **Charakter tauschen & Grüßen per Fokus-Menü:** Bei Fokus `T`/`Y` halten, dann nach Seite 1 `Q`/`A` (Grüßen/Spruch) und `G`/`X` (`500 $` geben) auslösen | Runder Haltebalken füllt sich sauber in `0,7 s` und startet `Ev::Role`; Gruß triggert `Ev::Interaction::Greet` + Partner-Geste/Stimme (`S2.4`/`S2.8`), Überweisung schickt `$500` über `S7.1` ohne Versehensschlag/-schuss | offen |
+| **IN14-03** | **Seite 2, Abbruch & Partner am Boden (`S5.8`):** `Tab`/`RB` drücken → *Medkit geben* / *Einladen* ansehen; danach während eines begonnenen Haltevorgangs schnell weglaufen (`> 4 m`) oder `F4`/Pause öffnen; anschließend Partner im `Downed`-Zustand (`< 3 m`) ansteuern | Halten bricht sofort sauber ab; bei `Downed` rückt **Wiederbeleben (`E`/`X` halten `2,0 s`)** automatisch an Stelle 1 im Eck-Menü | offen |
+| **IN14-04** | **1-Zeilen-Auto-Pille & Begleiter-Kommando (`S4.3` / `S12.4*`):** Zu zweit ins selbe Auto einsteigen → **Fahrersitz tauschen** direkt über die kompakte 1-Zeilen-Pille auslösen; außerdem im Companion-Betrieb **„Hier warten / Mir folgen“** umschalten | Im gemeinsamen Fahrzeug erscheint die schlanke einzeilige Pille (`[T] Fahrersitz (halten) · [G] Türen · [Q] Ping`); Fahrersitzwechsel & Companion-Befehl greifen ohne `F4`-Umweg | gebaut (`build/s14_hud` + `mods\`), Live-Test offen |
+| **IN14-05** | **Tastatur ↔ Controller-Umschaltung:** Erst Maus/Tastatur bewegen, dann Gamepad (`LT`/`A`/`X`/`Y`) nutzen | Glyphen wechseln live zwischen `(T)(E)(G)(Q)` und `(Y)(X)(A)(RB)`, verbrauchte Tasten werden exakt für 1 Tick sauber abgefangen | offen |
+| **IN14-06** | **`Einfg`-Hot-Reload, Diagnose & `i18n.de`:** Mitten im aktiven `LT`-Fokus `Einfg` drücken; anschließend `F4 → Diagnose` & `Diagnose-Bericht speichern` prüfen | Alle registrierten `_UI_PROMPT_*`-Handles werden rückstandsfrei gelöscht (`0` verwaiste Prompts/Crashes), `netlog-*.csv` zählt `ev_int_in,ev_int_out`, `diag-*.txt` listet `Interaction (S14)`, `LuzLink.luz.json` 100 % auf Deutsch | offen |
+
+### S16 Karten-UI, Unabhängige Wegpunkte & Interaktiver Partner-Dot (Port `27339`, [Konzept](karte-ui.md))
+
+[Konzept](karte-ui.md) · [Engine-Befunde](research/karte-ui.md). Offline-Prüfung: `python -I tools\test-mapui.py build/s16`.
+Für Live-Tests mit `fakepeer --listen --port 27339 --scenario mapui --verbose` (bzw. 2 PCs):
+
+| # | Was tun | Worauf achten | Stand |
+|---|---|---|---|
+| **UI16-01** | **Unabhängige Dual-Wegpunkte (`S16.1`):** Eigenen Wegpunkt A setzen; danach setzt `fakepeer`/Mitspieler Ziel B; anschließend eigenen Wegpunkt löschen und neu setzen | Beide Wegpunkte (**deiner** mit GPS-Route, **Partner-Ziel** klar unterscheidbar als eigener Blip in Partnerfarbe) sind **gleichzeitig** auf Weltkarte & Minimap sichtbar; Löschen/Setzen auf einer Seite überschreibt nie das Ziel der anderen | gebaut (`build/s16` + `Release`), Live-Test offen |
+| **UI16-02** | **Verlustfreie Beifahrer-Minimap-Übernahme (`S16.2`):** Eigenen Wegpunkt A setzen → beim Partner als Beifahrer einsteigen, während er Ziel B aktiv hat → 200 m mitfahren → aussteigen | Minimap zeigt sofort die **GPS-Route zum Fahrer-Ziel B** samt dezenter **`luzui` Beifahrer-Navi-Pille** (*„Route von … · Dein Ziel pausiert“*); **0 Echo** zurück an Fahrer; beim Aussteigen kehrt **dein ursprüngliches Ziel A** automatisch auf der Minimap zurück | gebaut (`build/s16` + `Release`), Live-Test offen |
+| **UI16-03** | **Manueller Beifahrer-Vorrang (`S16.2`):** Während du beim Fahrer mit Ziel B mitfährst, auf GTA-Karte bewusst eigenen neuen Wegpunkt C setzen | Dein manuell gesetztes Ziel C bleibt während der restlichen Fahrt aktiv und wird vom Fahrer-Ziel B nicht wieder überschrieben | gebaut (`build/s16` + `Release`), Live-Test offen |
+| **UI16-04** | **Pause-Map-HUD-Schutz (`S16.4` + `F15`):** Im laufenden Spiel mit aktivem Partner-HUD, Namensschild & Chat `Esc → Karte` öffnen und wieder schließen | Sobald die native GTA-VI-Pause-Karte offen ist (`g_pauseMap + 0x490`), blenden Partner-Box oben links, Namensschilder, Randpfeile & geschlossener Chat sauber aus; nach dem Schließen sind alle sofort wieder da | gebaut (`build/s16` + `Release`), Live-Test offen |
+| **UI16-05** | **Klickbarer Partner-Dot & Live-Verfolgung (`S16.3`):** Auf geöffneter GTA-Pause-Karte Maus/Fadenkreuz auf den **Partner-Dot** bewegen (`+0x4BC` / `+0x430`) → **1× Linksklick (`A`)** → Karte schließen; Partner bewegt sich > 40 m weiter; danach auf `< 30 m` an Partner herankommen | Beim Hovern erscheint sofort die **`luzui` Infokarte** (Name, Figur, Status, Entfernung, *„Klick: Wegpunkt auf Partner (folgt live)“*); 1× Klick setzt sofort Wegpunkt (kein Popup, kein versehentlicher Zweitpunkt); Wegpunkt zieht live nach (`>= 1 s` / `>= 15 m`) und beendet sich sauber bei `< 35 m` Ankunft | gebaut (`build/s16` + `Release`), Live-Test offen |
+| **UI16-06** | **Klick auf Partner-Wegpunkt-Dot (`S16.3`):** Auf geöffneter GTA-Pause-Karte über **Partner-Wegpunkt-Dot** hovern → **1× Linksklick (`A`)** | Hover-Info zeigt *„Ziel von … · Entfernung“*; 1× Klick übernimmt sofort das Ziel des Partners als eigenen Wegpunkt (und stoppt ggf. aktive Partner-Verfolgung) | gebaut (`build/s16` + `Release`), Live-Test offen |
+| **UI16-07** | **Build-/SEH-Fallback, `Einfg`-Reload, Diagnose & `i18n.de` (`S16.5`):** In `LuzLink.ini` `pause_map_re=0` testen (F4-Schnellknöpfe), danach `Einfg`, CSV & `diag-*.txt` prüfen | Null Abstürze auch ohne Pause-Map-RE (F4-Aktionen greifen nahtlos), `Einfg` räumt alle Zusatz-Blips sauber ab, `netlog-*.csv` zählt `ev_mapui_in,ev_mapui_out`, `diag-*.txt` enthält `MapUi (S16)`, `LuzLink.luz.json` 100 % `i18n.de` | gebaut (`build/s16` + `Release`), Live-Test offen |
+
+### S15 Handy-, `BuckMe`- & Cross-Save-Handelsbrücke (Port `27340`, [Konzept](handy-bruecke.md))
+
+> **Ablauf:** Phase 1 liefert zunächst die Sonde/Machbarkeit (`F16` Zwischenstand → `/grill-me`), danach folgen in `/goal` die fertigen Tests unter `python -I tools\test-phonetrade.py build/s15` und `fakepeer --listen --port 27340 --scenario phonetrade --verbose`.
+
+| # | Was tun | Worauf achten | Stand |
+|---|---|---|---|
+| **PT15-01** | **Phase-1-Handy-Sonde (`F16`):** GTA VI starten, Handy öffnen, Apps / **`BuckMe`** aufrufen & `[phonetrade] diag_probe=1` prüfen | Ermittelter Injektionspfad (Scaleform GFx / `DATABINDING` / `RPF9` / `luzui`-Hybrid) zeigt App-Eintrag bzw. Partner-Auswahl im Handy sauber ohne GPU-/UI-Glitch oder Freeze | Phase 1 geplant |
+| **PT15-02** | **`BuckMe`-Überweisung zwischen getrennten Spielständen (`S15.3`):** Über Handy (`BuckMe` / Koop-App) `$1.500` an Partner (`fakepeer` / 2. PC) senden & bestätigen | Sender-`bank` (`0x33D93B8C`) sinkt **exakt** um `$1.500`, Empfänger-`bank` steigt **exakt** um `$1.500`, beide HUD-Konten aktuell & `trade-ledger.json` quittiert | Phase 2 (`/goal`) |
+| **PT15-03** | **Waffen-, Aufsatz- & Munitionstransfer (`S15.4`):** Waffe mit Schalldämpfer/Taschenlampe & 60 Schuss im Handy auswählen und an Partner übergeben | Waffe verschwindet atomar beim Sender, erscheint beim Empfänger inkl. exakter Aufsätze + Munition (`0` Native-Faults, `0` Verdopplung) | Phase 2 (`/goal`) |
+| **PT15-04** | **Abbruch-, Ablehnungs- & Verbindungsabbruch-Rollback (`S15.1`):** Während laufendem Escrow (`Offer`/`Lock`) ablehnen oder `fakepeer` trennen | Kein Geld und keine Waffe geht verloren oder wird verdoppelt (`Sender + Empfänger == konstant`, saubere Rückbuchung) | Phase 2 (`/goal`) |
+| **PT15-05** | **Item-Übergabe & optionales Handy-Menü-Portal (`S15.5–S15.6`):** Verbrauchsgut/Munition/Weste per Handy senden; falls freigegeben, `LuzLink`/`LuzMenu` über Handy öffnen | Eingabe sperrt zuverlässig Figuren-Steuerung (`blockGameInput`), Übergänge sauber & Frame-Budget bleibt `< 1,0 ms` Ø | Phase 2 (`/goal`) |
+| **PT15-06** | **Hot-Reload (`Einfg`), Diagnose & `i18n.de` (`S15.6`):** Mitten bei offenem Handy-App-Menü `Einfg` drücken; `diag-*.txt`, CSV & `LuzLink.luz.json` prüfen | Kein verwaistes Handy-/Input-Lock, `ev_phonetrade_in/out` in CSV, `diag-*.txt` mit S15-Zählern, `LuzLink.luz.json` 100 % auf Deutsch | Phase 2 (`/goal`) |
+
+### Vorab-Checkliste beim ersten Verbinden (`Preflight`, Port `27320`)
+
+| # | Was tun | Worauf achten | Stand |
+|---|---|---|---|
+| **PF01** | **Speicher-Hinweis, Switch-Status & Experimentelles Unlock (`Preflight`):** Nach Neustart erstmals in F4 auf *Hosten* / *Beitreten* drücken (einmal im Prolog vor Switch-Freischaltung & einmal danach); Schnellspeichern / Backup + optionales 2-stufiges Unlock testen | Checkliste zeigt beim ersten Verbinden pro Sitzung Speicher-Warnung, Backup-Datum & live `_IS_OTHER_PROTAGONIST_AVAILABLE`-Status; Schnellspeichern speichert im Freeroam (bzw. meldet Sperre in Mission); `Einfg` stellt optionales RAM-Flag sauber zurück | gebaut (`Release`), Live-Test offen |
 
 ## 2. Der Weg bis zum fertigen Koop
 

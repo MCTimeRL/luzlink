@@ -17,9 +17,9 @@ namespace luzlink {
 // Link::send state key reserved for S3.3/S3.4 (docs/richtlinien.md §2.3).
 constexpr uint32_t kStateKeyPopulation = 10u;
 
-// Hard cap on ambient slots inside EntitySync::kPerSide (128) so Interacted/Mission/PlayerVehicle are never crowded.
-constexpr uint8_t kMaxAmbientBudget = 32;
-constexpr uint16_t kMinReservedHighPrioSlots = 32;
+// Hard cap on ambient slots inside EntitySync::kPerSide (256) so Interacted/Mission/PlayerVehicle are never crowded.
+constexpr uint8_t kMaxAmbientBudget = 96;
+constexpr uint16_t kMinReservedHighPrioSlots = 48;
 
 enum class PopulationMode : uint8_t {
     Off = 0,         // Disabled, disconnected, or budget == 0 (interaction-only sharing S3.3a)
@@ -59,15 +59,15 @@ bool decode(Reader& r, PopulationState& out);
 
 struct PopulationConfig {
     bool enabled = true;              // [world] traffic
-    uint8_t maxAmbient = 24;          // [world] traffic_budget (0..32; 0 = interaction-only)
-    float enterDist = 115.f;          // [world] traffic_radius (60..130 m)
-    float leaveDist = 130.f;          // enterDist + 15 m hysteresis (<= 145 m, inside S3.1 150 m)
+    uint8_t maxAmbient = 64;          // [world] traffic_budget (0..96; 0 = interaction-only)
+    float enterDist = 150.f;          // [world] traffic_radius (60..160 m)
+    float leaveDist = 165.f;          // enterDist + 15 m hysteresis (<= 175 m)
     uint32_t holdEnterMs = 1000;      // sustained proximity before entering NearShared
     uint32_t holdLeaveMs = 1500;      // sustained separation before returning to SplitLocal
     uint32_t staleTimeoutMs = 4000;   // guest falls back to local traffic if host goes silent
     bool suppressGuest = true;        // [world] traffic_suppress
-    float guestCleanupRadius = 110.f; // radius for unobtrusive local ambient cleanup on guest
-    uint8_t maxCleanupsPerScan = 3;   // max entities cleaned per 500 ms scan
+    float guestCleanupRadius = 145.f; // radius for unobtrusive local ambient cleanup on guest
+    uint8_t maxCleanupsPerScan = 6;   // max entities cleaned per scan
     bool probe = false;               // [world] traffic_probe
 };
 

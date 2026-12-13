@@ -95,6 +95,9 @@ public:
     void onVehicleAction(const VehicleActionEvent& va, uint32_t now, CompanionOutput& out);
     void onDownedEvent(const DownedEvent& ev, uint32_t now);
     void onPresenceEvent(const PresenceEvent& ev, uint32_t now);
+    // S14: pause/resume autonomous 20 m following on Ev::Interaction::CompanionHold.
+    void setHold(bool hold);
+    bool isHolding() const { return holdPosition_; }
 
     // Advances the companion simulation and populates outgoing Ped/Combat/Events.
     void tick(uint32_t now, CompanionOutput& out);
@@ -156,11 +159,13 @@ private:
     NetId ridingVehId_ = 0;
     int8_t ridingSeat_ = kSeatNone;
     bool driverSwapHeld_ = false;
+    bool holdPosition_ = false;
     uint32_t lastClaimSentMs_ = 0;
     uint32_t claimBlockedUntilMs_ = 0;
     uint32_t peerExitedVehAtMs_ = 0;
 
     // S5.8 auto-revive state.
+    uint32_t downSeq_ = 0;  // OV-27: strictly monotonic outgoing DownedEvent seq (never reuse peerDownedSeq_!)
     bool peerDowned_ = false;
     uint32_t peerDownedSeq_ = 0;
     Vec3 peerDownedPos_{};

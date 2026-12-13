@@ -14,6 +14,7 @@
 #include "card.h"
 #include "discord_rpc.h"
 #include "ghost.h"
+#include "gxt_hook.h"
 #include "modlist.h"
 #include "natives.h"
 #include "notify.h"
@@ -34,12 +35,25 @@ std::atomic<uint32_t> g_actions{0};
 std::atomic<bool> g_swapHeld{false};
 std::atomic<bool> g_reviveHeld{false};
 std::atomic<bool> g_giveUpHeld{false};
+// S14: live keyboard/controller detection & edge-pressed interaction slots (zero extra natives).
+std::atomic<uint8_t> g_inputKind{0};  // 0 Keyboard, 1 Controller
+std::atomic<bool> g_intLtHeld{false};
+std::atomic<bool> g_intPadSwapHeld{false};
+std::atomic<uint32_t> g_intPresses{0};
+enum IntPressBit : uint32_t {
+    kIntPressGreet = 1u << 0,
+    kIntPressGive = 1u << 1,
+    kIntPressPage = 1u << 2,
+    kIntPressCompanion = 1u << 3,
+    kIntPressAlt = 1u << 4,
+};
 // S1.7: the script fiber's last frame, and LuzLink's own thread that keeps the link alive while there is none.
 std::atomic<uint64_t> g_tickAt{0};
 std::atomic<bool> g_beatStop{false};
 std::atomic<bool> g_unloading{false};
 std::atomic<bool> g_unregDone{false}, g_goodbyeDone{false}, g_socketsClosed{false};
 HANDLE g_beatStopEvent = nullptr;
+HANDLE g_netWakeEvent = nullptr;
 luzlink::Bridge g_bridge;
 luzlink::DiscordRpc g_discord;
 std::unique_ptr<luzlink::Card> g_card;
@@ -73,6 +87,7 @@ void shutdownPlugin(bool isProcessExit) {
     g_unloading.store(true, std::memory_order_release);
     g_beatStop.store(true, std::memory_order_release);
     if (HANDLE ev = g_beatStopEvent) SetEvent(ev);
+    if (HANDLE ev = g_netWakeEvent) SetEvent(ev);
     g_discord.stop();
     luzlink::Meeting::stopWorkers();
     if (!g_unregDone.exchange(true, std::memory_order_acq_rel)) keyboardHandlerUnregister(onKey);
@@ -85,6 +100,11 @@ void shutdownPlugin(bool isProcessExit) {
 
 void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUpNow) {
     if (g_unloading.load(std::memory_order_acquire)) return;
+    // S14.3: auto-detect Keyboard vs Controller (VK_GAMEPAD_* = 0xC3..0xDA) with zero game natives.
+    if (key >= 0xC3 && key <= 0xDA) g_inputKind.store(1, std::memory_order_relaxed);
+    else if (key >= 0x08 && key <= 0xBE) g_inputKind.store(0, std::memory_order_relaxed);
+    if (key == VK_GAMEPAD_LEFT_TRIGGER) g_intLtHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
+    if (key == VK_GAMEPAD_Y) g_intPadSwapHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
     if (key == 'T' || key == VK_GAMEPAD_DPAD_LEFT) g_swapHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
     if (key == 'E' || key == VK_GAMEPAD_X) g_reviveHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
     if (key == VK_BACK || key == VK_GAMEPAD_B) g_giveUpHeld = !isUpNow && !g_bridge.open && !g_bridge.chatOpen;
@@ -120,6 +140,19 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
         g_actions.fetch_or(kPing3D);
         return;
     }
+    // S16.3: Gamepad A pulse while Pause-Map hover is active on a co-op dot.
+    if (key == VK_GAMEPAD_A && g_bridge.mapUiHoverActive.load(std::memory_order_acquire)) {
+        g_bridge.mapUiGamepadAPulse.store(true, std::memory_order_release);
+    }
+    // S14.3: capture interaction tap keys ONLY while the target-focus menu is active!
+    if (g_bridge.interactionActive.load(std::memory_order_acquire) && !shift &&
+        !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+        if (key == 'Q' || key == VK_GAMEPAD_A) g_intPresses.fetch_or(kIntPressGreet, std::memory_order_acq_rel);
+        else if (key == 'G' || key == VK_GAMEPAD_X) g_intPresses.fetch_or(kIntPressGive, std::memory_order_acq_rel);
+        else if (key == VK_TAB || key == VK_GAMEPAD_RIGHT_SHOULDER) g_intPresses.fetch_or(kIntPressPage, std::memory_order_acq_rel);
+        else if (key == 'H') g_intPresses.fetch_or(kIntPressCompanion, std::memory_order_acq_rel);
+        else if (key == 'T' || key == VK_GAMEPAD_Y) g_intPresses.fetch_or(kIntPressAlt, std::memory_order_acq_rel);
+    }
     uint32_t a = 0;
     if (key == VK_F9) a = shift ? kToggleRecord : kToggleLive;
     else if (key == VK_F10) a = shift ? kTogglePlayback : kCycleMode;
@@ -131,23 +164,29 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
 // to end the render thread and tear down input & sockets immediately before any reload copy starts.
 void WINAPI onScriptGone(void* value) {
     if (value) {
+        luzlink::InteractionPlugin::deleteAllPromptsSafe();
+        luzlink::GxtTextHook::shutdown();
         luzlink::game::PresentationController::stopAudio();
         shutdownPlugin(false);
     }
 }
 
-// While the game runs no scripts (its pause menu, a loading screen), the fiber does not tick: this thread answers
-// for it, ten times a second, so the partner sees "paused" instead of a lost connection. It holds a reference on
-// this module and lets go of it as it ends (as luzui's render thread), so unloading waits for it.
-DWORD WINAPI pauseBeat(void*) {
+// Dedicated event-driven UDP I/O & pause-heartbeat thread: wakes immediately on WSAEventSelect(FD_READ) to answer
+// kPing/ACKs in < 1 ms (decoupled from the ~18 Hz VODKA script fiber), emits 4-Hz RTT probes, and keeps the link
+// alive with "paused" heartbeats while the game runs no scripts. Holds a module reference released via
+// FreeLibraryAndExitThread so hot-reload waits cleanly for it (OV-15).
+DWORD WINAPI netIoThread(void*) {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     while (!g_beatStop.load(std::memory_order_acquire) && !g_unloading.load(std::memory_order_acquire)) {
-        if (HANDLE ev = g_beatStopEvent) WaitForSingleObject(ev, 100);
-        else Sleep(100);
-        if (g_beatStop.load(std::memory_order_acquire) || g_unloading.load(std::memory_order_acquire)) break;
-        const uint64_t at = g_tickAt.load(std::memory_order_acquire);
-        if (luzlink::Ghost* g = g_ghost.load(std::memory_order_acquire)) {
-            if (at && GetTickCount64() - at > 1500) g->pauseBeat();  // a hitch (a spawn) is no pause
+        luzlink::Ghost* const g = g_ghost.load(std::memory_order_acquire);
+        if (!g) {
+            if (HANDLE ev = g_beatStopEvent) WaitForSingleObject(ev, 50);
+            else Sleep(50);
+            continue;
         }
+        const uint64_t at = g_tickAt.load(std::memory_order_acquire);
+        const bool paused = at != 0 && (GetTickCount64() - at > 1500);
+        g->netIoStep(g_beatStopEvent, g_netWakeEvent, paused);
     }
     FreeLibraryAndExitThread(g_module, 0);
 }
@@ -183,6 +222,7 @@ void scriptBody() {
     const std::wstring ini = home + L"\\settings\\LuzLink.ini";
     // On the heap, not the fiber's stack: LuzHook deletes the fiber before DllMain, which still says goodbye with it.
     auto* const ghostPtr = new Ghost();
+    ghostPtr->setNetWakeEvent(g_netWakeEvent);
     ghostPtr->load(home);
     g_ghost.store(ghostPtr, std::memory_order_release);
     Ghost& ghost = *ghostPtr;
@@ -191,8 +231,8 @@ void scriptBody() {
     g_discord.start(&g_bridge);
     {
         HMODULE self = nullptr;
-        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&pauseBeat), &self)) {
-            if (HANDLE th = CreateThread(nullptr, 0, pauseBeat, nullptr, 0, nullptr)) CloseHandle(th);
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&netIoThread), &self)) {
+            if (HANDLE th = CreateThread(nullptr, 0, netIoThread, nullptr, 0, nullptr)) CloseHandle(th);
             else FreeLibrary(self);
         }
     }
@@ -209,8 +249,8 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.14.0, protocol 5: S1-S13 co-op + S12.6 resync; F4 co-op card, F9 ghost, F10 mode, F11 "
-            "line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
+    logLine("LuzLink: loaded (0.15.0, protocol 5: S1-S14, S16, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
+            "F11 line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
         if (a & kToggleLive) ghost.toggleLive();
@@ -222,8 +262,12 @@ void scriptBody() {
         if (a & kTogglePlayback) ghost.togglePlayback();
         for (const Command& c : g_bridge.take()) {
             switch (c.cmd) {
-            case Cmd::Host: ghost.host(); break;
-            case Cmd::Join: ghost.join(c.text); break;
+            case Cmd::Host: ghost.requestHost(); break;
+            case Cmd::Join: {
+                ghost.requestJoin(c.text);
+                if (ghost.status().preflight.gateOpen && !g_bridge.open && g_card) g_card->toggle();
+                break;
+            }
             case Cmd::Leave: ghost.leave(); break;
             case Cmd::Fly: ghost.flyToPartner(); break;
             case Cmd::Probe: ghost.probe(); break;
@@ -388,13 +432,33 @@ void scriptBody() {
             case Cmd::DiscordAcceptReq: g_discord.respondJoinRequest(c.text, true); break;
             case Cmd::DiscordDeclineReq: g_discord.respondJoinRequest(c.text, false); break;
             case Cmd::DiscordPrepareInvite:
-                g_discord.setEnabled(true);
-                g_discord.setAllowJoin(true);
-                if (!ghost.inSession()) ghost.host();
-                notify(uiGerman ? "Discord-Einladung bereit: Nutze + -> Zum Spielen einladen in Discord."
-                                : "Discord invite ready: use + -> Invite to Play in Discord.",
-                       1, true);
+                if (ghost.requestDiscordPrepareInvite()) {
+                    g_discord.setEnabled(true);
+                    g_discord.setAllowJoin(true);
+                    if (!ghost.inSession()) ghost.host();
+                    notify(uiGerman ? "Discord-Einladung bereit: Nutze + -> Zum Spielen einladen in Discord."
+                                    : "Discord invite ready: use + -> Invite to Play in Discord.",
+                           1, true);
+                }
                 break;
+            case Cmd::PreflightConfirm: {
+                bool runDiscordInvite = false;
+                if (ghost.confirmPreflightAndProceed(runDiscordInvite) && runDiscordInvite) {
+                    g_discord.setEnabled(true);
+                    g_discord.setAllowJoin(true);
+                    if (!ghost.inSession()) ghost.host();
+                    notify(uiGerman ? "Discord-Einladung bereit: Nutze + -> Zum Spielen einladen in Discord."
+                                    : "Discord invite ready: use + -> Invite to Play in Discord.",
+                           1, true);
+                }
+                break;
+            }
+            case Cmd::PreflightCancel: ghost.cancelPreflight(); break;
+            case Cmd::PreflightBackup: ghost.runPreflightBackup(); break;
+            case Cmd::PreflightQuickSave: ghost.runPreflightQuickSave(); break;
+            case Cmd::PreflightWarn: ghost.setPreflightWarn(c.value != 0); break;
+            case Cmd::PreflightExpUnlock: ghost.setExperimentalUnlock(c.value != 0); break;
+            case Cmd::PreflightExpRamSwitch: ghost.setExperimentalRamSwitch(c.value != 0); break;
             case Cmd::DiscordRegisterUri: {
                 std::string uriMsg;
                 const bool ok = c.value != 0 ? g_discord.registerUriHandler(uriMsg)
@@ -402,6 +466,30 @@ void scriptBody() {
                 notify(uriMsg, ok ? 1 : 3, true);
                 break;
             }
+            case Cmd::IntEnabled: ghost.setInteractionEnabled(c.value != 0); break;
+            case Cmd::IntStyle:
+                ghost.setInteractionStyle(static_cast<InteractionStyle>(std::clamp(c.value, 0, 2)));
+                break;
+            case Cmd::IntHideTaunt: ghost.setInteractionHideTaunt(c.value != 0); break;
+            case Cmd::IntKeepPill: ghost.setInteractionKeepPill(c.value != 0); break;
+            case Cmd::IntMaxRange: ghost.setInteractionMaxRange(static_cast<float>(std::clamp(c.value, 2, 8))); break;
+            case Cmd::IntVehicleCtx: ghost.setInteractionVehicleContext(c.value != 0); break;
+            case Cmd::IntCompanionOrders: ghost.setInteractionCompanionOrders(c.value != 0); break;
+            case Cmd::IntGreetTest: ghost.sendInteractionGreet(); break;
+            case Cmd::IntCompanionToggle: ghost.toggleCompanionHold(); break;
+            case Cmd::MapUiEnabled: ghost.setMapUiEnabled(c.value != 0); break;
+            case Cmd::MapUiIndepWp: ghost.setMapUiIndependentWaypoints(c.value != 0); break;
+            case Cmd::MapUiPassengerAdopt: ghost.setMapUiPassengerAdopt(c.value != 0); break;
+            case Cmd::MapUiClickableDots: ghost.setMapUiClickableDots(c.value != 0); break;
+            case Cmd::MapUiFollowWp: ghost.setMapUiFollowPartnerWp(c.value != 0); break;
+            case Cmd::MapUiHideHud: ghost.setMapUiHideHudOnMap(c.value != 0); break;
+            case Cmd::MapUiMinimapPill: ghost.setMapUiMinimapPill(c.value != 0); break;
+            case Cmd::MapUiHoverCard: ghost.setMapUiHoverCard(c.value != 0); break;
+            case Cmd::MapUiPauseMapRe: ghost.setMapUiPauseMapRe(c.value != 0); break;
+            case Cmd::MapUiDiagProbe: ghost.setMapUiDiagProbe(c.value != 0); break;
+            case Cmd::MapUiFollowPartner: ghost.triggerMapUiFollowPartner(c.value != 0); break;
+            case Cmd::MapUiAdoptPeerWp: ghost.triggerMapUiAdoptPeerWp(c.value != 0); break;
+            case Cmd::MapUiStopFollow: ghost.stopMapUiFollow(c.value != 0); break;
             case Cmd::Name: ghost.setName(c.text); break;
             case Cmd::Port: ghost.setPort(static_cast<uint16_t>(c.value)); break;
             case Cmd::Panel:
@@ -416,12 +504,35 @@ void scriptBody() {
             }
         }
         g_tickAt = GetTickCount64();
+        g_bridge.lastFiberTickMs.store(g_tickAt.load(std::memory_order_relaxed), std::memory_order_release);
+        {
+            PauseMapProbeSnapshot ps{};
+            MapHoverTarget ht = MapHoverTarget::None;
+            if (g_bridge.readMapProbe(ps, ht)) ghost.setMapUiProbeTelemetry(ps, ht);
+        }
         ghost.swapKey(g_swapHeld);
         ghost.downedKeys(g_reviveHeld, g_giveUpHeld);
+        {
+            const uint32_t ip = g_intPresses.exchange(0, std::memory_order_acq_rel);
+            InteractionKeyState ik;
+            ik.inputKind = g_inputKind.load(std::memory_order_relaxed) ? InputKind::Controller : InputKind::Keyboard;
+            ik.swapHeld = g_swapHeld || g_intPadSwapHeld;
+            ik.reviveHeld = g_reviveHeld;
+            ik.greetPressed = (ip & kIntPressGreet) != 0;
+            ik.givePressed = (ip & kIntPressGive) != 0;
+            ik.pagePressed = (ip & kIntPressPage) != 0;
+            ik.companionPressed = (ip & kIntPressCompanion) != 0;
+            ik.altPressed = (ip & kIntPressAlt) != 0;
+            const bool rmbHeld = !g_bridge.open && !g_bridge.chatOpen && ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
+            ik.ltHeld = g_intLtHeld || rmbHeld;
+            ghost.interactionKeys(ik, g_bridge.open, g_bridge.chatOpen);
+        }
         if (ghost.status().swapNear) blockGameKey('T');  // beside the partner T is the swap's
         if (ghost.status().downed.peerNearRevivable) blockGameKey('E');  // S5.8: beside downed partner E revives
         ghost.tick();
+        g_bridge.interactionActive.store(ghost.status().interactionFrame.visible, std::memory_order_release);
         g_tickAt = GetTickCount64();
+        g_bridge.lastFiberTickMs.store(g_tickAt.load(std::memory_order_relaxed), std::memory_order_release);
         // S13.5 / S1.7: cold-start Discord pending-discord-join.txt takes priority over last-session resume once in world.
         if (!resumeTried) {
             if (!game::localFrame().meValid) inWorldSince = 0;
@@ -434,7 +545,8 @@ void scriptBody() {
                     notify(uiGerman ? "Discord-Kaltstart: Verbinde automatisch mit Koop-Einladung..."
                                     : "Discord cold-start: auto-joining co-op invite...",
                            1, true);
-                    ghost.join(pendingDiscordCode);
+                    ghost.requestJoin(pendingDiscordCode);
+                    if (ghost.status().preflight.gateOpen && !g_bridge.open && g_card) g_card->toggle();
                 } else {
                     ghost.resume();
                 }
@@ -568,6 +680,7 @@ void scriptBody() {
     v.diagSec = s.diagSec;
     v.diagHaveSec = s.diagHaveSec;
     v.sync = s.sync;
+    v.perfStats = s.perfStats;
     v.netLogOn = s.netLogOn;
     v.netLogFile = s.netLogFile;
     v.simLine = s.simLine;
@@ -749,6 +862,7 @@ void scriptBody() {
             out.onScreen = toScreen(src.worldPos, sx, sy);
             out.screenX = sx;
             out.screenY = sy;
+            out.worldPos = src.worldPos;
             out.edge = computeEdgeArrow(out.onScreen, sx, sy, src.bearing);
             return out;
         };
@@ -808,12 +922,20 @@ void scriptBody() {
     v.storyCoopActivatedSlot = s.storyCoop.activatedSlotName;
     v.switchSoloBlocked = s.switchSoloBlocked;
     v.resyncStats = s.resyncStats;
+    v.preflight = s.preflight;
+    v.peerCoopFlags = s.peerCoopFlags;
     {
         const auto dState = g_discord.state();
         v.discordCfg = dState.cfg;
         v.discordStats = dState.stats;
         v.discordJoinRequests = dState.pendingRequests;
     }
+    v.intCfg = s.interactionCfg;
+    v.intFrame = s.interactionFrame;
+    v.intStats = s.interactionStats;
+    v.mapUiCfg = s.mapUiCfg;
+    v.mapUiHud = s.mapUiHud;
+    v.mapUiStats = s.mapUiStats;
     v.myHandsUp = s.myHandsUp;
     v.resume = ghost.resumeOn();
     v.panel = panel;
@@ -822,14 +944,19 @@ void scriptBody() {
         else if (s.source == Ghost::Source::File) v.ghost = "playing a recording";
         if (s.puppetAlive && s.source == Ghost::Source::Net && !s.flying &&
             s.streaming.stats.zone == StreamZone::Near) {
+            const auto& lf = game::localFrame();
+            const Vec3 mine = lf.meValid ? lf.myPos : s.puppetPos;
+            v.tagLiveActive = true;
+            v.tagEntityPtr = s.puppetEntityPtr;
+            v.tagWorldRoot = s.puppetPos;
+            v.tagHeadDz = s.puppetHeadDz;
+            v.localWorldPos = mine;
+            v.tagMetres = length(s.puppetPos - mine);
             float x, y;
-            if (toScreen(s.puppetPos + Vec3{0, 0, 1.15f}, x, y)) {
-                const auto& lf = game::localFrame();
-                const Vec3 mine = lf.meValid ? lf.myPos : s.puppetPos;
+            if (toScreen(s.puppetPos + Vec3{0, 0, s.puppetHeadDz}, x, y)) {
                 v.tagShown = true;
                 v.tagX = x;
                 v.tagY = y;
-                v.tagMetres = length(s.puppetPos - mine);
             }
         }
         // S10.8*: compute off-screen partner edge compass arrow from existing tagShown + partnerBearing (zero extra natives!).
@@ -882,11 +1009,13 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         g_module = module;
         DisableThreadLibraryCalls(module);
         g_beatStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        g_netWakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         g_card = std::make_unique<luzlink::Card>(homePath(), &g_bridge);
         g_fls = FlsAlloc(onScriptGone);
         scriptRegister(module, scriptMain);
         keyboardHandlerRegister(onKey);
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (!reserved) luzlink::GxtTextHook::shutdown();
         shutdownPlugin(reserved != nullptr);
         scriptUnregister(module);
         if (g_fls != FLS_OUT_OF_INDEXES) FlsFree(g_fls);
@@ -894,6 +1023,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
             if (g_beatStopEvent) {
                 CloseHandle(g_beatStopEvent);
                 g_beatStopEvent = nullptr;
+            }
+            if (g_netWakeEvent) {
+                CloseHandle(g_netWakeEvent);
+                g_netWakeEvent = nullptr;
             }
             g_card.reset();
         } else {

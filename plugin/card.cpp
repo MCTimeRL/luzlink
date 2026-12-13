@@ -8,8 +8,10 @@
 
 #include "luzlink/invite.h"
 #include "luzlink/simnet.h"
+#include "luzlink/viewport.h"
 #include "ui/feed.h"
 #include "ui/style.h"
+#include "viewport_proj.h"
 
 namespace luzlink {
 
@@ -17,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.14.0";
+constexpr wchar_t kVersion[] = L"0.15.0";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -188,7 +190,64 @@ std::vector<Card::Row> Card::rows() const {
                        L"Öffnet deine Host-Lobby mit aktivem allow_join, sodass Discord im Chat „+ -> Zum Spielen einladen“ mit 1-Klick-Beitritt freischaltet."));
             }
         }
-        if (!view_->session) {
+        if (!view_->session && view_->preflight.gateOpen) {
+            const auto& pf = view_->preflight;
+            add(K::Header, tr(L"Before your first connection", L"Vor dem ersten Verbinden"), L"");
+            add(K::PreflightSaveNotice, tr(L"Save game first (recommended)", L"Spielstand vorher speichern (empfohlen)"),
+                tr(L"Please save your game manually before connecting to co-op so crashes or unexpected story-state "
+                   L"changes can never cost your progress. You can also create a 1-click LuzHook backup below.",
+                   L"Bitte speichere dein Spiel vor dem Koop-Start manuell, damit Abstürze oder unerwartete "
+                   L"Veränderungen am Spielstand niemals deinen Fortschritt kosten. Unten kannst du zusätzlich "
+                   L"ein 1-Klick-Backup anlegen."));
+            add(K::PreflightQuickSave, tr(L"Save in-game now", L"Jetzt im Spiel speichern"),
+                tr(L"Attempts an immediate in-game quicksave via _QUEUE_SAVEGAME_OPERATION(0). If the game currently "
+                   L"forbids saving (e.g. during a mission), save manually via pause menu or use 1-click backup.",
+                   L"Versucht ein sofortiges Schnellspeichern im Spiel (_QUEUE_SAVEGAME_OPERATION(0)). Falls das "
+                   L"Spiel gerade nicht speichern darf (z. B. Mission), bitte manuell im Pausenmenü speichern oder "
+                   L"1-Klick-Backup nutzen."));
+            add(K::PreflightBackup, tr(L"1-click save backup (LuzHook)", L"1-Klick-Spielstand-Backup (LuzHook)"),
+                tr(L"Copies your entire GTA VI save folder into mods\\Luz\\backups right now (zero impact on running "
+                   L"gameplay).",
+                   L"Sichert deinen gesamten GTA-VI-Spielstand-Ordner sofort unter mods\\Luz\\backups (ohne das "
+                   L"laufende Spiel zu unterbrechen)."));
+            add(K::StoryAutosaveLock, tr(L"Autosave write-protect (H10)", L"Autosave-Schreibschutz (H10)"),
+                tr(L"Optional extra protection: locks your local save files read-only while connected so GTA VI "
+                   L"cannot silently overwrite your solo save.",
+                   L"Optionaler Extraschutz: schützt deine lokalen Spielstände während der Sitzung vor ungewolltem "
+                   L"Autosave-Überschreiben."));
+            add(K::PreflightSwitchStatus, tr(L"Jason/Lucia switch (story)", L"Jason/Lucia-Wechsel (Story)"),
+                tr(L"Co-op is officially ready once both players have unlocked switching between Jason and Lucia in "
+                   L"story mode. Before that, you can opt into the experimental unlock below (automatic backup + "
+                   L"safe spawned partner ped).",
+                   L"Koop ist regulär erst verfügbar, sobald beide Spieler das Wechseln zwischen Jason und Lucia im "
+                   L"Storymodus freigeschaltet haben. Davor kannst du unten den experimentellen Unlock aktivieren "
+                   L"(Pflicht-Backup + sicherer eigener Puppen-Spawn)."));
+            if (!pf.switchNaturallyUnlocked) {
+                add(K::PreflightExpUnlock, tr(L"Experimental co-op unlock (safe bypass)", L"Experimenteller Koop-Unlock (Sicherer Bypass)"),
+                    tr(L"Allows connecting before Jason/Lucia switching is unlocked in story mode: creates a save "
+                       L"backup first and uses LuzLink's safe own-spawned partner ped (T32) without altering story "
+                       L"PERSCHAR records.",
+                       L"Erlaubt das Verbinden schon vor Freischaltung des Jason/Lucia-Wechsels im Storymodus: legt "
+                       L"zuerst ein Backup an und nutzt LuzLinks eigenen sicheren Puppen-Spawn (T32) ohne Eingriff "
+                       L"in Story-PERSCHAR-Daten."));
+                add(K::PreflightExpRamSwitch, tr(L"Expert: RAM protagonist-switch flag", L"Experte: RAM-Wechsel-Flag setzen (temporär)"),
+                    tr(L"WARNING (experimental): temporarily sets the engine's protagonist-switch availability byte "
+                       L"([0xA94B7A8]+0x13C = 1) in RAM until game restart/reload. Requires a successful save backup "
+                       L"first and is restored on unload.",
+                       L"WARNUNG (experimentell): setzt das Engine-Flag für den Figurenwechsel ([0xA94B7A8]+0x13C = 1) "
+                       L"temporär im RAM bis Neustart/Reload. Erfordert zuerst ein erfolgreiches Backup und wird beim "
+                       L"Entladen zurückgesetzt."));
+            }
+            add(K::PreflightConfirm,
+                pf.pendingKind == PendingConnectKind::Join
+                    ? tr(L"Confirm & join session", L"Bestätigen & Sitzung beitreten")
+                    : tr(L"Confirm & host session", L"Bestätigen & Sitzung hosten"),
+                tr(L"Remembers your confirmation for this game session and immediately continues connecting.",
+                   L"Merkt sich deine Bestätigung für diese Spiel-Session und startet sofort das Verbinden."));
+            add(K::PreflightCancel, tr(L"Cancel", L"Abbrechen"),
+                tr(L"Returns to the Session tab without connecting.",
+                   L"Kehrt ohne Verbindung zum Sitzungs-Tab zurück."));
+        } else if (!view_->session) {
             add(K::Host, tr(L"Host a session", L"Sitzung hosten"),
                 tr(L"Opens your game to one other player and shows an invite code: copy it, send it (Discord), your "
                    L"partner pastes it into Join. No IP and no VPN needed.",
@@ -413,6 +472,33 @@ std::vector<Card::Row> Card::rows() const {
                        L"with Shift+F11 on keyboard. Phone, sitting and world interactions sync automatically.",
                        L"Hebt zu Fuß für 3 Sekunden die Hände (oder nimmt sie früher wieder herunter). Geht hier auch "
                        L"mit Controller oder per Umschalt+F11. Telefon, Sitzen und Weltinteraktionen laufen automatisch."));
+                if (view_->intCfg.enabled) {
+                    add(K::IntGreetTest, tr(L"Greet partner (S14)", L"Partner grüßen (S14)"),
+                        tr(L"Sends Ev::Interaction::Greet (32) with wave gesture & optional voice quip (same as Q / A in LT focus).",
+                           L"Sendet Ev::Interaction::Greet (32) mit Wink-Geste & optionalem Spruch (wie Q / A im LT-Fokus)."));
+                    if (view_->intCfg.companionOrders) {
+                        add(K::IntCompanionToggle,
+                            view_->intStats.companionHolding
+                                ? tr(L"Companion: Follow me (S14)", L"Begleiter: Mir folgen (S14)")
+                                : tr(L"Companion: Wait here (S14)", L"Begleiter: Hier warten (S14)"),
+                            tr(L"Sends Ev::Interaction::CompanionHold (32) to pause or resume autonomous 20 m companion following (fakepeer).",
+                               L"Sendet Ev::Interaction::CompanionHold (32), um das 20-m-Nachlaufen im Begleiter-fakepeer zu pausieren oder fortzusetzen."));
+                    }
+                }
+                if (view_->mapUiCfg.enabled) {
+                    add(K::MapUiFollowPartner,
+                        view_->mapUiHud.followActive
+                            ? tr(L"Stop live partner waypoint (S16)", L"Partner-Verfolgung beenden (S16)")
+                            : tr(L"Waypoint on partner (live follow) (S16)", L"Wegpunkt auf Partner (live folgen) (S16)"),
+                        tr(L"Sets your GPS waypoint onto your partner and refreshes it automatically as they move (stops on arrival). Also available via 1-click on the partner dot on the pause map.",
+                           L"Setzt deinen GPS-Wegpunkt direkt auf deinen Partner und zieht ihn live nach (stoppt bei Ankunft). Auch per 1-Klick auf den Partner-Punkt in der Pause-Karte."));
+                    if (view_->mapUiHud.peerWpActive || view_->commsPeerWaypoint) {
+                        add(K::MapUiAdoptPeerWp,
+                            tr(L"Adopt partner waypoint (S16)", L"Partner-Wegpunkt übernehmen (S16)"),
+                            tr(L"Copies your partner's independent waypoint onto your GPS route without overwriting theirs. Also available via 1-click on their waypoint dot on the pause map.",
+                               L"Übernimmt das unabhängige Ziel deines Partners als deine GPS-Route, ohne seines zu überschreiben. Auch per 1-Klick auf seinen Ziel-Punkt in der Pause-Karte."));
+                    }
+                }
                 if (view_->vehSameVehicle || view_->vehSwapPhase != SwapPhase::Idle) {
                     add(K::DriverSwap,
                         view_->vehSwapPhase == SwapPhase::IncomingAsk
@@ -615,15 +701,16 @@ std::vector<Card::Row> Card::rows() const {
                                                       {L"LuzHook", L"LuzHook"},
                                                       {L"Leads", L"Figuren"},
                                                       {L"Mods", L"Mods"},
-                                                      {L"Story progress", L"Story-Fortschritt"}};
+                                                      {L"Story progress", L"Story-Fortschritt"},
+                                                      {L"Co-op readiness", L"Koop-Freigabe (Jason/Lucia)"}};
             static const wchar_t* const helps[][2] = {
                 {L"Both games must be the same build (the same VODKA update): the game's code and addresses differ "
                  L"between builds. A different one is refused.",
                  L"Beide Spiele brauchen denselben Build (dasselbe VODKA-Update): Code und Adressen des Spiels "
                  L"unterscheiden sich zwischen Builds. Ein anderer wird abgewiesen."},
-                {L"Major and minor version must match (0.7.x with 0.7.x): they decide what LuzLink sends and does. A "
+                {L"Major and minor version must match (0.15.x with 0.15.x): they decide what LuzLink sends and does. A "
                  L"different patch only shows here.",
-                 L"Haupt- und Nebenversion müssen gleich sein (0.7.x mit 0.7.x): Sie bestimmen, was LuzLink sendet und "
+                 L"Haupt- und Nebenversion müssen gleich sein (0.15.x mit 0.15.x): Sie bestimmen, was LuzLink sendet und "
                  L"tut. Ein anderer Patch steht nur hier."},
                 {L"The hook under LuzLink. Different versions still connect; if something acts up, update both.",
                  L"Der Hook unter LuzLink. Andere Versionen verbinden sich trotzdem; zickt etwas, beide aktualisieren."},
@@ -634,10 +721,12 @@ std::vector<Card::Row> Card::rows() const {
                  L"Jeder eingeschaltete Mod und seine Version, aus seinem Luz-Manifest. Mods, die die Welt ändern "
                  L"(World Smith), sollten gleich sein, sonst seht ihr verschiedene Welten."},
                 {L"Story flow digest (S1.3* / S8.1): warns if host and guest are at different story states so the host can offer a protected story copy.",
-                 L"Story-Flow-Digest (S1.3* / S8.1): warnt bei abweichendem Story-Stand, damit der Host eine geschützte Story-Kopie anbieten kann."}};
-            for (size_t i = 0; i < view_->checks.size() && i < 6; i++) {
+                 L"Story-Flow-Digest (S1.3* / S8.1): warnt bei abweichendem Story-Stand, damit der Host eine geschützte Story-Kopie anbieten kann."},
+                {L"Checks whether both players have unlocked Jason/Lucia switching in story mode or are using the experimental unlock.",
+                 L"Prüft, ob beide Spieler das Wechseln zwischen Jason und Lucia im Storymodus freigeschaltet haben oder den experimentellen Unlock nutzen."}};
+            for (size_t i = 0; i < view_->checks.size() && i < 7; i++) {
                 const size_t k = static_cast<size_t>(view_->checks[i].kind);
-                if (k >= 6) continue;
+                if (k >= 7) continue;
                 Row row{K::Compat, tr(labels[k][0], labels[k][1]), tr(helps[k][0], helps[k][1]), std::to_string(i), ""};
                 r.push_back(row);
             }
@@ -662,6 +751,10 @@ std::vector<Card::Row> Card::rows() const {
                L"order and intact, and how long it took.",
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
+        add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
+        add(K::ReleaseNotes, tr(L"Release notes (0.15.0)", L"Versionshinweise (0.15.0)"),
+            tr(L"Highlights of LuzLink 0.15.0 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.15.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
     } else if (tab_ == 2) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
@@ -824,6 +917,12 @@ std::vector<Card::Row> Card::rows() const {
         add(K::DiagDiscord, tr(L"Discord RPC & invites (S13)", L"Discord RPC & Einladungen (S13)"),
             tr(L"Native Win32 named-pipe IPC (\\\\.\\pipe\\discord-ipc-0..9), live GTA VI co-op activity, Ask-to-Join & 1-click LZ-... Direct-Join.",
                L"Native Win32-Named-Pipe-IPC (\\\\.\\pipe\\discord-ipc-0..9), Live-GTA-VI-Aktivität, Beitrittsanfragen & 1-Klick-LZ-…-Direktbeitritt."));
+        add(K::DiagInteraction, tr(L"Target focus & interactions (S14)", L"Ziel-Fokus & Interaktionen (S14)"),
+            tr(L"Native LT target-focus detection, Native-Anchor corner menu, optional _UI_PROMPT_* bridge and Ev::Interaction (32) counters.",
+               L"Native LT-Fokus-Erkennung, Native-Anchor-Eckmenü, optionale _UI_PROMPT_*-Brücke und Ev::Interaction (32)-Zähler."));
+        add(K::DiagMapUi, tr(L"Map UI & dual waypoints (S16)", L"Karten-UI & Wegpunkte (S16)"),
+            tr(L"Independent dual waypoints, lossless passenger minimap adoption, passive SEH g_pauseMap probe (+0x490/+0x4BC/+0x430) and Ev::MapUi (33).",
+               L"Unabhängige Dual-Wegpunkte, verlustfreie Beifahrer-Minimap-Übernahme, passive SEH-g_pauseMap-Sonde (+0x490/+0x4BC/+0x430) und Ev::MapUi (33)."));
         add(K::Header, tr(L"Tools", L"Werkzeuge"), L"");
         add(K::DiagNetLog, tr(L"Net log (CSV)", L"Netz-Log (CSV)"),
             tr(L"Writes one CSV line per second with all packet types and sync stats to mods\\Luz\\LuzLink\\"
@@ -942,6 +1041,21 @@ std::vector<Card::Row> Card::rows() const {
                L"Spiel neu gestartet (oder abgestürzt) innerhalb von 15 Minuten nach einer Sitzung: LuzLink hostet "
                L"wieder bzw. tritt demselben Host mit dem Flug wieder bei, sobald du in der Welt bist. Absichtlich "
                L"verlassen beendet das."));
+        add(K::PreflightWarnSetting, tr(L"Pre-connect save & unlock notice", L"Vorab-Speicher- & Freischalthinweis"),
+            tr(L"Shows a 1x per-session save reminder, 1-click backup/quicksave and Jason/Lucia story-switch check "
+               L"before your first connection.",
+               L"Zeigt 1× pro Spielstart den Speicherhinweis, 1-Klick-Backup/Schnellspeichern und den "
+               L"Jason/Lucia-Freischaltcheck vor dem ersten Verbinden."));
+        add(K::PreflightExpUnlock, tr(L"Experimental co-op unlock (safe bypass)", L"Experimenteller Koop-Unlock (Sicherer Bypass)"),
+            tr(L"Allows hosting/joining even before Jason/Lucia switching is unlocked in story mode (automatic save "
+               L"backup + safe T32 spawned partner ped without modifying story PERSCHAR records).",
+               L"Erlaubt Hosten/Beitreten schon vor Freischaltung des Jason/Lucia-Wechsels im Storymodus "
+               L"(automatisches Backup + sicherer eigener T32-Puppen-Spawn ohne Story-PERSCHAR-Eingriff)."));
+        add(K::PreflightExpRamSwitch, tr(L"Expert: RAM protagonist-switch flag", L"Experte: RAM-Wechsel-Flag (temporär)"),
+            tr(L"Temporarily sets the protagonist-switch availability flag ([0xA94B7A8]+0x13C = 1) in RAM until "
+               L"restart/reload. Requires a save backup first and restores the original byte on unload.",
+               L"Setzt das Figurenwechsel-Flag ([0xA94B7A8]+0x13C = 1) temporär im RAM bis Neustart/Reload. "
+               L"Erfordert zuerst ein Backup und stellt beim Entladen den Originalwert wieder her."));
         add(K::Header, tr(L"World & Police (S3.4)", L"Welt & Polizei (S3.4)"), L"");
         add(K::WantedMode, tr(L"Wanted sync", L"Fahndungs-Sync"),
             tr(L"Proximity (realistic): share wanted stars only when committing crimes together or in the same "
@@ -1182,6 +1296,59 @@ std::vector<Card::Row> Card::rows() const {
         add(K::DiscordRegisterUri, tr(L"Cold-start URI handler (S13.5)", L"Kaltstart-URI registrieren (S13.5)"),
             tr(L"Registers or removes HKCU\\Software\\Classes\\discord-<appid> (no admin rights) for 1-click joins while GTA VI is closed.",
                L"Registriert oder entfernt HKCU\\Software\\Classes\\discord-<appid> (ohne Admin-Rechte) für 1-Klick-Beitritte bei geschlossenem GTA VI."));
+        add(K::Header, tr(L"Interactions (S14)", L"Interaktionen (S14)"), L"");
+        add(K::IntEnabled, tr(L"Target-focus LT menu (S14)", L"Ziel-Fokus-LT-Menü (S14)"),
+            tr(L"Shows context-sensitive co-op actions bottom-right when focusing your partner, reviving or sharing a vehicle.",
+               L"Zeigt kontextabhängige Koop-Aktionen unten rechts beim Anvisieren des Partners, Wiederbeleben oder im selben Auto."));
+        add(K::IntStyle, tr(L"Prompt display style (S14.1)", L"Darstellungs-Stil (S14.1)"),
+            tr(L"Auto: native focus + luzui Native-Anchor (recommended). Native: also registers verified _UI_PROMPT_* handles. Anchor: luzui only.",
+               L"Automatisch: nativer Fokus + luzui-Native-Anchor (empfohlen). Nativ: zusätzlich geprüfte _UI_PROMPT_*-Handles. Anchor: rein luzui."));
+        add(K::IntHideTaunt, tr(L"Hide vanilla TAUNT on partner (S14.1)", L"Vanille-TAUNT am Partner ausblenden (S14.1)"),
+            tr(L"Suppresses GTA VI's default TAUNT prompt on your partner via _MODIFY_PLAYER_UI_PROMPT_FOR_PED.",
+               L"Blendet GTA VIs Standard-TAUNT-Prompt am Partner über _MODIFY_PLAYER_UI_PROMPT_FOR_PED aus."));
+        add(K::IntKeepPill, tr(L"Keep legacy head swap pill (S14.1)", L"Alte Kopf-Tausch-Pille behalten (S14.1)"),
+            tr(L"Off (recommended): S14 replaces the floating 'Hold T · swap leads' pill above your partner. On: keeps both.",
+               L"Aus (empfohlen): S14 ersetzt die schwebende „T halten · Charakter tauschen“-Pille über dem Partner. An: zeigt beides."));
+        add(K::IntMaxRange, tr(L"On-foot focus range (S14.1)", L"Fokus-Reichweite zu Fuß (S14.1)"),
+            tr(L"Maximum distance in metres (2–8 m) for on-foot target-focus interactions.",
+               L"Maximale Entfernung in Metern (2–8 m) für Ziel-Fokus-Interaktionen zu Fuß."));
+        add(K::IntVehicleCtx, tr(L"Shared vehicle actions (S14.2)", L"Gemeinsames-Auto-Kontext (S14.2)"),
+            tr(L"Shows driver swap, personal vehicle door lock and co-op ping whenever both ride in the same shared vehicle.",
+               L"Zeigt Fahrersitz-Tausch, Privatfahrzeug-Türsperre und Beifahrer-Ping, sobald beide im selben Auto sitzen."));
+        add(K::IntCompanionOrders, tr(L"Companion Wait/Follow orders (S14.2)", L"Begleiter-Befehle Warten/Folgen (S14.2)"),
+            tr(L"Allows pausing and resuming fakepeer's autonomous 20 m companion follow directly from the S14 corner menu (H).",
+               L"Erlaubt das Pausieren und Fortsetzen des 20-m-Nachlaufens im Begleiter-fakepeer direkt aus dem S14-Menü (H)."));
+        add(K::Header, tr(L"Map UI & waypoints (S16)", L"Karten-UI & Wegpunkte (S16)"), L"");
+        add(K::MapUiEnabled, tr(L"Map UI & dual waypoints (S16)", L"Karten-UI & Dual-Wegpunkte (S16)"),
+            tr(L"Master switch for independent dual waypoints, lossless passenger adoption, interactive pause map and HUD map protection.",
+               L"Hauptschalter für unabhängige Dual-Wegpunkte, verlustfreie Beifahrer-Übernahme, interaktive Pause-Karte und HUD-Kartenschutz."));
+        add(K::MapUiIndepWp, tr(L"Independent dual waypoints (S16.1)", L"Unabhängige Dual-Wegpunkte (S16.1)"),
+            tr(L"Both players keep their own GPS route while seeing the partner's waypoint as a coloured blip on map & minimap.",
+               L"Beide behalten ihr eigenes GPS-Ziel und sehen das Ziel des Partners als farbigen Punkt auf Karte & Minimap."));
+        add(K::MapUiPassengerAdopt, tr(L"Passenger minimap adoption (S16.2)", L"Beifahrer-Minimap-Übernahme (S16.2)"),
+            tr(L"When riding as passenger with your partner, adopts their GPS route seamlessly and restores your own waypoint on exit.",
+               L"Übernimmt beim Mitfahren beim Partner dessen GPS-Route nahtlos und stellt dein eigenes Ziel beim Aussteigen wieder her."));
+        add(K::MapUiClickableDots, tr(L"1-click pause-map dots (S16.3)", L"1-Klick auf Pause-Karten-Punkte (S16.3)"),
+            tr(L"Left-click / A on the partner dot sets a live-tracking waypoint; on their waypoint dot adopts their route.",
+               L"Linksklick / A auf den Partner-Punkt setzt einen Live-Wegpunkt; auf seinen Ziel-Punkt übernimmt seine Route."));
+        add(K::MapUiFollowWp, tr(L"Live-tracking partner waypoint (S16.3)", L"Partner-Wegpunkt live nachziehen (S16.3)"),
+            tr(L"Automatically updates the waypoint as your partner moves and clears it cleanly upon arrival.",
+               L"Zieht den Wegpunkt automatisch nach, wenn sich dein Partner bewegt, und stoppt sauber bei Ankunft."));
+        add(K::MapUiHideHud, tr(L"Hide co-op HUD on pause map (S16.4)", L"Koop-HUD auf Pause-Karte ausblenden (S16.4)"),
+            tr(L"Automatically hides nametags, partner box, edge arrows and closed chat while GTA VI's pause map is open.",
+               L"Blendet Namensschilder, Partner-Box, Randpfeile und geschlossenen Chat bei offener GTA-Pause-Karte automatisch aus."));
+        add(K::MapUiMinimapPill, tr(L"Minimap navigation pill (S16.2)", L"Minimap-Navi-Pille (S16.2)"),
+            tr(L"Shows a compact pill above the minimap when riding with your partner's route or tracking them live.",
+               L"Zeigt eine kompakte Pille über der Minimap bei übernommener Fahrer-Route oder aktiver Live-Verfolgung."));
+        add(K::MapUiHoverCard, tr(L"Pause-map hover infocard (S16.3)", L"Pause-Karten-Infokarte bei Hover (S16.3)"),
+            tr(L"Displays partner status, distance and 1-click hint when hovering over the partner or their waypoint dot.",
+               L"Zeigt Partner-Status, Distanz und 1-Klick-Hinweis beim Überfahren des Partner- oder Ziel-Punkts."));
+        add(K::MapUiPauseMapRe, tr(L"Passive g_pauseMap probe (S16.3/16.4)", L"Passive g_pauseMap-Sonde (S16.3/16.4)"),
+            tr(L"Read-only SEH state reader for build 1794606036. Turn off to force F4 fallback actions only.",
+               L"Nur-Lese-SEH-Zustandssonde für Build 1794606036. Aus = nur F4-Fallback-Aktionen."));
+        add(K::MapUiDiagProbe, tr(L"Pause-map F15 probe log (S16)", L"Pause-Karten-F15-Diagnoselog (S16)"),
+            tr(L"Logs g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration.",
+               L"Protokolliert g_pauseMap-Zustandswechsel (+0x490/+0x4BC/+0x430) mit <= 4 Hz in LuzHook.log zur Kalibrierung."));
     }
     return r;
 }
@@ -1334,6 +1501,10 @@ std::wstring Card::rowValue(const Row& r) const {
         case Check::Kind::Story:
             return c->fit == Fit::Same ? tr(L"same  ·  ", L"gleich  ·  ") + wide(c->mine)
                                        : tr(L"differs  ·  ", L"abweichend  ·  ") + wide(c->mine) + L"/" + wide(c->theirs);
+        case Check::Kind::Readiness:
+            return c->fit == Fit::Same ? tr(L"both unlocked", L"beide frei")
+                                       : wide(formatCoopFlagsShort(view_->preflight.localCoopFlags, de_)) + L" / " +
+                                             wide(formatCoopFlagsShort(view_->peerCoopFlags, de_));
         default:
             if (c->fit == Fit::Same) return tr(L"same  ·  ", L"gleich  ·  ") + wide(c->mine);
             return tr(L"you ", L"du ") + wide(c->mine) + tr(L"  ·  partner ", L"  ·  Partner ") + wide(c->theirs);
@@ -1791,6 +1962,33 @@ std::wstring Card::rowValue(const Row& r) const {
         return s;
     }
     case K::DiagSave: return tr(L"save", L"speichern");
+    case K::PreflightSaveNotice:
+        return view_->preflight.backupDoneThisSession
+                   ? tr(L"backup ", L"Backup ") + wide(view_->preflight.lastBackupStamp)
+                   : tr(L"no backup yet", L"noch kein Backup");
+    case K::PreflightQuickSave:
+        switch (view_->preflight.saveOpState) {
+        case SaveOpState::Queued: return tr(L"saving…", L"speichert…");
+        case SaveOpState::Done: return tr(L"saved", L"gespeichert");
+        case SaveOpState::Unavailable: return tr(L"save manually", L"manuell nötig");
+        default: return tr(L"save now", L"jetzt speichern");
+        }
+    case K::PreflightBackup:
+        return view_->preflight.backupDoneThisSession
+                   ? tr(L"OK · ", L"OK · ") + wide(view_->preflight.lastBackupStamp)
+                   : tr(L"create backup", L"Backup anlegen");
+    case K::PreflightSwitchStatus:
+        return wide(switchUnlockStateName(view_->preflight.switchState, de_));
+    case K::PreflightWarnSetting:
+        return view_->preflight.config.warnBeforeFirstConnect ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PreflightExpUnlock:
+        return view_->preflight.config.experimentalUnlock ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PreflightExpRamSwitch:
+        return view_->preflight.config.experimentalRamSwitch ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PreflightConfirm:
+        return view_->preflight.canProceed ? tr(L"continue", L"weiter") : tr(L"locked", L"gesperrt");
+    case K::PreflightCancel: return tr(L"back", L"zurück");
+    case K::ReleaseNotes: return L"v" + std::wstring(kVersion) + tr(L"  ·  highlights", L"  ·  Neuigkeiten");
     case K::DiagResync: {
         const auto& rs = view_->resyncStats;
         if (!connected) return tr(L"offline", L"offline");
@@ -1839,6 +2037,53 @@ std::wstring Card::rowValue(const Row& r) const {
         }
         return s;
     }
+    case K::IntEnabled: return view_->intCfg.enabled ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::IntStyle: return wide(interactionStyleName(view_->intCfg.style, de_));
+    case K::IntHideTaunt: return view_->intCfg.hideVanillaTaunt ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::IntKeepPill: return view_->intCfg.keepPillFallback ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::IntMaxRange: return std::to_wstring(static_cast<int>(view_->intCfg.maxRangeM + 0.5f)) + L" m";
+    case K::IntVehicleCtx: return view_->intCfg.vehicleContext ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::IntCompanionOrders: return view_->intCfg.companionOrders ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::IntGreetTest: return tr(L"greet", L"grüßen");
+    case K::IntCompanionToggle:
+        return view_->intStats.companionHolding ? tr(L"waiting -> follow", L"wartet -> folgen")
+                                                : tr(L"following -> wait", L"folgt -> warten");
+    case K::DiagInteraction: {
+        const auto& is = view_->intStats;
+        std::wstring s = wide(interactionContextName(is.activeContext, de_));
+        s += L" · " + wide(inputKindName(is.inputKind, de_));
+        if (is.gxtHookActive) s += L" · GXT";
+        s += tr(L" · hits ", L" · Fokus ") + std::to_wstring(is.focusHits);
+        s += tr(L" · act ", L" · Akt. ") + std::to_wstring(is.actionsTriggered);
+        if (is.greetsSent + is.greetsRecv > 0) {
+            s += tr(L" · gr ", L" · Gr. ") + std::to_wstring(is.greetsSent) + L"/" + std::to_wstring(is.greetsRecv);
+        }
+        return s;
+    }
+    case K::MapUiFollowPartner:
+        return view_->mapUiHud.followActive ? tr(L"active -> stop", L"aktiv -> stoppen") : tr(L"start", L"starten");
+    case K::MapUiAdoptPeerWp:
+        return view_->commsWaypointM >= 0.f ? wide(distanceText(view_->commsWaypointM, de_)) : tr(L"adopt", L"übernehmen");
+    case K::MapUiEnabled: return view_->mapUiCfg.enabled ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiIndepWp: return view_->mapUiCfg.independentWaypoints ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiPassengerAdopt: return view_->mapUiCfg.passengerAdopt ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiClickableDots: return view_->mapUiCfg.clickableDots ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiFollowWp: return view_->mapUiCfg.followPartnerWp ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiHideHud: return view_->mapUiCfg.hideHudOnMap ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiMinimapPill: return view_->mapUiCfg.minimapPill ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiHoverCard: return view_->mapUiCfg.hoverCard ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiPauseMapRe: return view_->mapUiCfg.pauseMapRe ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::MapUiDiagProbe: return view_->mapUiCfg.diagProbe ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::DiagMapUi: {
+        const auto& ms = view_->mapUiStats;
+        std::wstring s = ms.pauseMapReOk ? (ms.pauseMapOpen ? tr(L"map open", L"Karte offen") : tr(L"RE ok", L"RE ok"))
+                                         : tr(L"F4 fallback", L"F4-Fallback");
+        if (ms.passengerAdopted) s += tr(L" · pass-nav", L" · Beif.-Navi");
+        if (ms.followActive) s += tr(L" · follow", L" · folgt");
+        s += tr(L" · ev ", L" · Ev ") + std::to_wstring(ms.eventsSent) + L"/" + std::to_wstring(ms.eventsRecv);
+        if (ms.badPackets > 0) s += tr(L" · bad ", L" · def ") + std::to_wstring(ms.badPackets);
+        return s;
+    }
     case K::DiagSimLine: {
         static const wchar_t* const enNames[] = {L"off", L"LAN", L"DSL", L"far", L"poor"};
         static const wchar_t* const deNames[] = {L"aus", L"LAN", L"DSL", L"Fern", L"Schlecht"};
@@ -1873,12 +2118,28 @@ void Card::say(const std::wstring& text, Tone tone, double t) {
 
 void Card::activate(const Row& r, double t) {
     switch (r.k) {
-    case K::Host: bridge_->push({Cmd::Host, "", 0}); break;
-    case K::Join:
-        if (join_.empty()) return say(tr(L"Paste the invite code or an address first", L"Erst Einladungscode oder Adresse eingeben"), Tone::Warning, t);
-        bridge_->push({Cmd::Join, join_, 0});
+    case K::Host: {
+        const bool willGate = !view_->preflight.canProceed ||
+                              (view_->preflight.config.warnBeforeFirstConnect && !view_->preflight.sessionConfirmed);
+        bridge_->push({Cmd::Host, "", 0});
+        if (willGate) return;
         break;
-    case K::LanHost: bridge_->push({Cmd::Join, r.data, 0}); break;
+    }
+    case K::Join: {
+        if (join_.empty()) return say(tr(L"Paste the invite code or an address first", L"Erst Einladungscode oder Adresse eingeben"), Tone::Warning, t);
+        const bool willGate = !view_->preflight.canProceed ||
+                              (view_->preflight.config.warnBeforeFirstConnect && !view_->preflight.sessionConfirmed);
+        bridge_->push({Cmd::Join, join_, 0});
+        if (willGate) return;
+        break;
+    }
+    case K::LanHost: {
+        const bool willGate = !view_->preflight.canProceed ||
+                              (view_->preflight.config.warnBeforeFirstConnect && !view_->preflight.sessionConfirmed);
+        bridge_->push({Cmd::Join, r.data, 0});
+        if (willGate) return;
+        break;
+    }
     case K::Invite:
         if (view_->meet.code.empty()) return say(tr(L"One moment: still asking the router", L"Moment: der Router wird noch gefragt"), Tone::Info, t);
         if (copyText(view_->meet.code)) say(tr(L"Invite code copied", L"Einladungscode kopiert"), Tone::Success, t);
@@ -1894,7 +2155,13 @@ void Card::activate(const Row& r, double t) {
     case K::NetLan: bridge_->push({Cmd::NetLan, "", view_->netLan ? 0 : 1}); return;
     case K::NetUpnp: bridge_->push({Cmd::NetUpnp, "", view_->netUpnp ? 0 : 1}); return;
     case K::NetIpv6: bridge_->push({Cmd::NetIpv6, "", view_->netIpv6 ? 0 : 1}); return;
-    case K::Last: bridge_->push({Cmd::Join, view_->lastJoined, 0}); break;
+    case K::Last: {
+        const bool willGate = !view_->preflight.canProceed ||
+                              (view_->preflight.config.warnBeforeFirstConnect && !view_->preflight.sessionConfirmed);
+        bridge_->push({Cmd::Join, view_->lastJoined, 0});
+        if (willGate) return;
+        break;
+    }
     case K::Fly: bridge_->push({Cmd::Fly, "", 0}); break;
     case K::StorySlot:
         if (!view_->story.switching && view_->story.phase==(view_->guest ? StoryPhase::Offered : StoryPhase::Idle))
@@ -2166,6 +2433,72 @@ void Card::activate(const Row& r, double t) {
     case K::DiscordRegisterUri:
         bridge_->push({Cmd::DiscordRegisterUri, "", view_->discordStats.uriRegistered ? 0 : 1});
         return;
+    case K::IntEnabled: bridge_->push({Cmd::IntEnabled, "", view_->intCfg.enabled ? 0 : 1}); return;
+    case K::IntStyle:
+        bridge_->push({Cmd::IntStyle, "", (static_cast<int>(view_->intCfg.style) + 1) % 3});
+        return;
+    case K::IntHideTaunt: bridge_->push({Cmd::IntHideTaunt, "", view_->intCfg.hideVanillaTaunt ? 0 : 1}); return;
+    case K::IntKeepPill: bridge_->push({Cmd::IntKeepPill, "", view_->intCfg.keepPillFallback ? 0 : 1}); return;
+    case K::IntMaxRange: {
+        const int cur = static_cast<int>(view_->intCfg.maxRangeM + 0.5f);
+        const int next = cur >= 8 ? 2 : cur + 1;
+        bridge_->push({Cmd::IntMaxRange, "", next});
+        return;
+    }
+    case K::IntVehicleCtx: bridge_->push({Cmd::IntVehicleCtx, "", view_->intCfg.vehicleContext ? 0 : 1}); return;
+    case K::IntCompanionOrders: bridge_->push({Cmd::IntCompanionOrders, "", view_->intCfg.companionOrders ? 0 : 1}); return;
+    case K::IntGreetTest: bridge_->push({Cmd::IntGreetTest, "", 0}); return;
+    case K::IntCompanionToggle: bridge_->push({Cmd::IntCompanionToggle, "", 0}); return;
+    case K::MapUiFollowPartner:
+        if (view_->mapUiHud.followActive) bridge_->push({Cmd::MapUiStopFollow, "", 0});
+        else bridge_->push({Cmd::MapUiFollowPartner, "", 0});
+        return;
+    case K::MapUiAdoptPeerWp: bridge_->push({Cmd::MapUiAdoptPeerWp, "", 0}); return;
+    case K::MapUiEnabled: bridge_->push({Cmd::MapUiEnabled, "", view_->mapUiCfg.enabled ? 0 : 1}); return;
+    case K::MapUiIndepWp: bridge_->push({Cmd::MapUiIndepWp, "", view_->mapUiCfg.independentWaypoints ? 0 : 1}); return;
+    case K::MapUiPassengerAdopt: bridge_->push({Cmd::MapUiPassengerAdopt, "", view_->mapUiCfg.passengerAdopt ? 0 : 1}); return;
+    case K::MapUiClickableDots: bridge_->push({Cmd::MapUiClickableDots, "", view_->mapUiCfg.clickableDots ? 0 : 1}); return;
+    case K::MapUiFollowWp: bridge_->push({Cmd::MapUiFollowWp, "", view_->mapUiCfg.followPartnerWp ? 0 : 1}); return;
+    case K::MapUiHideHud: bridge_->push({Cmd::MapUiHideHud, "", view_->mapUiCfg.hideHudOnMap ? 0 : 1}); return;
+    case K::MapUiMinimapPill: bridge_->push({Cmd::MapUiMinimapPill, "", view_->mapUiCfg.minimapPill ? 0 : 1}); return;
+    case K::MapUiHoverCard: bridge_->push({Cmd::MapUiHoverCard, "", view_->mapUiCfg.hoverCard ? 0 : 1}); return;
+    case K::MapUiPauseMapRe: bridge_->push({Cmd::MapUiPauseMapRe, "", view_->mapUiCfg.pauseMapRe ? 0 : 1}); return;
+    case K::MapUiDiagProbe: bridge_->push({Cmd::MapUiDiagProbe, "", view_->mapUiCfg.diagProbe ? 0 : 1}); return;
+    case K::PreflightSaveNotice: return;
+    case K::PreflightSwitchStatus: return;
+    case K::PreflightQuickSave:
+        bridge_->push({Cmd::PreflightQuickSave, "", 0});
+        say(tr(L"Requesting in-game quicksave …", L"Schnellspeichern wird angefordert …"), Tone::Info, t);
+        return;
+    case K::PreflightBackup:
+        bridge_->push({Cmd::PreflightBackup, "", 0});
+        say(tr(L"Creating save backup …", L"Erstelle Spielstand-Backup …"), Tone::Info, t);
+        return;
+    case K::PreflightWarnSetting:
+        bridge_->push({Cmd::PreflightWarn, "", view_->preflight.config.warnBeforeFirstConnect ? 0 : 1});
+        return;
+    case K::PreflightExpUnlock:
+        bridge_->push({Cmd::PreflightExpUnlock, "", view_->preflight.config.experimentalUnlock ? 0 : 1});
+        return;
+    case K::PreflightExpRamSwitch:
+        bridge_->push({Cmd::PreflightExpRamSwitch, "", view_->preflight.config.experimentalRamSwitch ? 0 : 1});
+        return;
+    case K::PreflightConfirm:
+        if (!view_->preflight.canProceed) {
+            return say(tr(L"Jason/Lucia switch locked: enable Experimental unlock above first",
+                          L"Jason/Lucia-Wechsel gesperrt: zuerst oben Experimentellen Unlock aktivieren"),
+                       Tone::Warning, t);
+        }
+        bridge_->push({Cmd::PreflightConfirm, "", 0});
+        break;  // closes card cleanly as Host/Join starts!
+    case K::PreflightCancel:
+        bridge_->push({Cmd::PreflightCancel, "", 0});
+        return;
+    case K::ReleaseNotes:
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.15.0")) {
+            say(tr(L"Copied release URL for v0.15.0", L"Release-Link zu v0.15.0 kopiert"), Tone::Success, t);
+        }
+        return;
     default: return;
     }
     // Host, join, fly: the card makes way for the game.
@@ -2249,13 +2582,28 @@ void Card::onKey(const Key& k, double t) {
     case VK_GAMEPAD_DPAD_RIGHT: {
         const bool left = k.vk == VK_LEFT || k.vk == VK_NUMPAD4 || k.vk == VK_GAMEPAD_DPAD_LEFT;
         if (r.k == K::Panel || r.k == K::Tags || r.k == K::Resume || r.k == K::DiagNetLog || r.k == K::HudPartner ||
+            r.k == K::PreflightWarnSetting || r.k == K::PreflightExpUnlock || r.k == K::PreflightExpRamSwitch ||
             r.k == K::HudEdgeArrows || r.k == K::SkyCamFx || r.k == K::SkyCamSound || r.k == K::Transitions || r.k == K::CommsBlip || r.k == K::CommsColour || r.k == K::CommsChat ||
             r.k == K::CommsPings || r.k == K::CommsPingSound || r.k == K::CombatAim ||
             r.k == K::CombatArmIk || r.k == K::CombatThrows || r.k == K::FriendlyFire ||
             r.k == K::DownedEnabled || r.k == K::ReloadSync || r.k == K::NoWheelSlowmo ||
             r.k == K::DiscordEnabled || r.k == K::DiscordAllowJoin || r.k == K::DiscordAutoAccept ||
-            r.k == K::DiscordShowCharacter || r.k == K::DiscordShowActivity || r.k == K::DiscordShowPartner)
+            r.k == K::DiscordShowCharacter || r.k == K::DiscordShowActivity || r.k == K::DiscordShowPartner ||
+            r.k == K::IntEnabled || r.k == K::IntHideTaunt || r.k == K::IntKeepPill ||
+            r.k == K::IntVehicleCtx || r.k == K::IntCompanionOrders ||
+            r.k == K::MapUiEnabled || r.k == K::MapUiIndepWp || r.k == K::MapUiPassengerAdopt ||
+            r.k == K::MapUiClickableDots || r.k == K::MapUiFollowWp || r.k == K::MapUiHideHud ||
+            r.k == K::MapUiMinimapPill || r.k == K::MapUiHoverCard || r.k == K::MapUiPauseMapRe ||
+            r.k == K::MapUiDiagProbe)
             activate(r, t);
+        else if (r.k == K::IntStyle) {
+            const int next = (std::clamp<int>(static_cast<int>(view_->intCfg.style), 0, 2) + (left ? 2 : 1)) % 3;
+            bridge_->push({Cmd::IntStyle, "", next});
+        } else if (r.k == K::IntMaxRange) {
+            const int cur = static_cast<int>(view_->intCfg.maxRangeM + 0.5f);
+            const int next = std::clamp(cur + (left ? -1 : 1), 2, 8);
+            bridge_->push({Cmd::IntMaxRange, "", next});
+        }
         else if (r.k == K::DiscordStatusDisplay) {
             const int next = (std::clamp<int>(view_->discordCfg.statusDisplay, 0, 2) + (left ? 2 : 1)) % 3;
             bridge_->push({Cmd::DiscordStatusDisplay, "", next});
@@ -2303,6 +2651,7 @@ void Card::tick(double t) {
         nextLook_ = t + 0.5;
     }
     if (auto next = bridge_->view()) view_ = std::move(next);
+    tickMapUi(t);
     if (chatResetPending_.exchange(false, std::memory_order_acq_rel)) {
         chatFresh_ = true;
         chat_.clear();
@@ -2368,12 +2717,18 @@ void Card::paint(Gfx& g, float w, float h, double t) {
     hudShown_.store(hs, std::memory_order_relaxed);
     kit_.prepare(g, h);
     if (view_->presOverlay.anyActive()) paintPresentation(g, w, h);
-    if (hs > 0) paintHud(g, w, h, t, hs * (1 - amt * 0.6f));
-    if (hudOn && view_->state == 2) {  // S10.8 partner widget & edge arrows, S10.4 3D pings, S10.5 chat lines
-        if (view_->hudPartner) paintPartner(g, hs * (1 - amt));
-        if (view_->hudEdgeArrows) paintEdgeArrows(g, w, h, hs * (1 - amt));
-        if (view_->commsPings) paintPings(g, w, h, t, hs * (1 - amt));
-        if (view_->commsChat) paintChat(g, w, h, t);
+    if (hs > 0 && !pauseMapHideHud_) paintHud(g, w, h, t, motion ? dt : 0.1, hs * (1 - amt * 0.6f));
+    if (hudOn && view_->state == 2) {  // S10.8 partner widget & edge arrows, S10.4 3D pings, S10.5 chat lines, S16.4 map guard
+        if (!pauseMapHideHud_) {
+            if (view_->hudPartner) paintPartner(g, hs * (1 - amt));
+            if (view_->hudEdgeArrows) paintEdgeArrows(g, w, h, hs * (1 - amt));
+            if (view_->commsPings) paintPings(g, w, h, t, hs * (1 - amt));
+            paintMinimapNavPill(g, w, h, hs * (1 - amt));
+        }
+        if (view_->commsChat && (!pauseMapHideHud_ || chatWant_.load(std::memory_order_acquire))) {
+            paintChat(g, w, h, t);
+        }
+        paintPauseMapOverlay(g, w, h, t);
     }
     if (amt > 0) paintCard(g, w, h, t, motion ? dt : 5.0);
 }
@@ -2479,6 +2834,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         D2D1_COLOR_F iconC = hl ? ink() : rgba(kAqua);
         switch (r.k) {
         case K::Host: icon = Icon::Play; break;
+        case K::ReleaseNotes: icon = Icon::History; break;
         case K::Join: icon = Icon::Plus; break;
         case K::Last: icon = Icon::History; break;
         case K::Fly: icon = Icon::Place; break;
@@ -2572,6 +2928,28 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::DiagCombat:
         case K::DiagDowned: icon = Icon::World; break;
         case K::Resume: icon = Icon::History; break;
+        case K::PreflightSaveNotice:
+        case K::PreflightQuickSave:
+        case K::PreflightBackup: icon = Icon::History; break;
+        case K::PreflightSwitchStatus:
+            icon = view_->preflight.canProceed ? Icon::Check : Icon::Conflict;
+            if (!hl) {
+                iconC = view_->preflight.switchState == SwitchUnlockState::Unlocked ? green()
+                        : view_->preflight.canProceed                               ? amber()
+                                                                                    : toneColor(Tone::Error);
+            }
+            break;
+        case K::PreflightWarnSetting:
+        case K::PreflightExpUnlock:
+        case K::PreflightExpRamSwitch: icon = Icon::Settings; break;
+        case K::PreflightConfirm:
+            icon = Icon::Play;
+            if (!hl) iconC = view_->preflight.canProceed ? green() : muted();
+            break;
+        case K::PreflightCancel:
+            icon = Icon::Undo;
+            if (!hl) iconC = muted();
+            break;
         case K::Pace: icon = Icon::Hud; break;
         case K::Upload: icon = Icon::Hud; break;
         case K::DiagSync:
@@ -2880,6 +3258,9 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::CommsPings: kit_.toggle(g, x1, cy, view_->commsPings ? 1.f : 0.f, hl); break;
         case K::CommsPingSound: kit_.toggle(g, x1, cy, view_->commsPingSound ? 1.f : 0.f, hl); break;
         case K::Resume: kit_.toggle(g, x1, cy, view_->resume ? 1.f : 0.f, hl); break;
+        case K::PreflightWarnSetting: kit_.toggle(g, x1, cy, view_->preflight.config.warnBeforeFirstConnect ? 1.f : 0.f, hl); break;
+        case K::PreflightExpUnlock: kit_.toggle(g, x1, cy, view_->preflight.config.experimentalUnlock ? 1.f : 0.f, hl); break;
+        case K::PreflightExpRamSwitch: kit_.toggle(g, x1, cy, view_->preflight.config.experimentalRamSwitch ? 1.f : 0.f, hl); break;
         case K::DiagNetLog: kit_.toggle(g, x1, cy, view_->netLogOn ? 1.f : 0.f, hl); break;
         case K::Host:
         case K::Fly:
@@ -2983,6 +3364,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
                     status = ch->kind == Check::Kind::Leads ? tr(L"One of you switches lead", L"Einer von euch wechselt die Figur")
                              : ch->kind == Check::Kind::Mods ? tr(L"Different mods: the worlds may differ", L"Andere Mods: Die Welten können sich unterscheiden")
                              : ch->kind == Check::Kind::Story ? tr(L"Story progress differs: offer a protected story copy in Session (S8.1)", L"Story-Stand abweichend: geschützte Story-Kopie unter Sitzung anbieten (S8.1)")
+                             : ch->kind == Check::Kind::Readiness ? tr(L"Jason/Lucia story switch not naturally unlocked on both sides (experimental mode)", L"Jason/Lucia-Wechsel noch nicht beidseitig im Storymodus frei (Experimentell)")
                                                               : tr(L"Different versions: update both if something acts up", L"Andere Versionen: Zickt etwas, beide aktualisieren");
                     tone = Tone::Warning;
                 }
@@ -3071,6 +3453,22 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::Tags:
         case K::Resume:
         case K::Upload: meta = L"settings\\LuzLink.ini  ·  [net]"; break;
+        case K::PreflightWarnSetting:
+        case K::PreflightExpUnlock:
+        case K::PreflightExpRamSwitch: meta = L"settings\\LuzLink.ini  ·  [session]"; break;
+        case K::PreflightSwitchStatus:
+            meta = wide(switchUnlockStateName(view_->preflight.switchState, de_));
+            if (!view_->preflight.canProceed && status.empty()) {
+                status = tr(L"Story switch locked — unlock in story or activate Experimental unlock",
+                            L"Story-Wechsel gesperrt — im Storymodus freischalten oder Experimentellen Unlock nutzen");
+                tone = Tone::Warning;
+            }
+            break;
+        case K::PreflightSaveNotice:
+            meta = view_->preflight.backupDoneThisSession
+                       ? tr(L"Latest LuzHook backup: ", L"Letztes LuzHook-Backup: ") + wide(view_->preflight.lastBackupStamp)
+                       : tr(L"No backup created yet in this session", L"In dieser Session noch kein Backup angelegt");
+            break;
         case K::HudPartner:
         case K::HudEdgeArrows:
         case K::SkyCamFx:
@@ -3484,9 +3882,36 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
                        evPair(L"Notice", EvKind::Notice);
             }
             break;
-        case K::DiagPerf:
-            meta = tr(L"Budget: < 1.0 ms per frame (S12.5)", L"Budget: < 1,0 ms pro Frame (S12.5)");
+        case K::DiagPerf: {
+            const auto& pf = view_->perfStats;
+            auto fmtMs = [&](uint32_t us) {
+                wchar_t b[24] = {};
+                std::swprintf(b, 24, L"%.2f", us / 1000.0);
+                std::wstring s(b);
+                if (de_) std::replace(s.begin(), s.end(), L'.', L',');
+                return s;
+            };
+            const std::wstring govMode =
+                pf.dampenLevel == 0 ? tr(L"Full quality", L"Volle Qualität")
+                : pf.dampenLevel == 1 ? tr(L"Soft dampen L1", L"Sanfte Dämpfung St. 1")
+                                      : tr(L"Protective L2", L"Schutz-Dämpfung St. 2");
+            meta = tr(L"Budget: < 1.0 ms  ·  ", L"Budget: < 1,0 ms  ·  ") + govMode +
+                   L" (EMA " + fmtMs(pf.emaTickUs) + L" ms · " +
+                   tr(L"slice ", L"Slice ") + std::to_wstring(pf.ambientSliceCap) + L"/Tick)";
+            if (view_->diagHaveSec) {
+                const auto& a = view_->diagSec.tickAvgPhasesUs;
+                const auto& p = view_->diagSec.tickPeakPhasesUs;
+                body = tr(L"Avg (ms): ", L"Schnitt (ms): ") +
+                       L"shared " + fmtMs(a.shared) + L" · send " + fmtMs(a.sendLocal) + L" · ctrl " +
+                       fmtMs(a.controllers) + L" · poll " + fmtMs(a.pollNet) + L" · draw " + fmtMs(a.draw) +
+                       L" · flush " + fmtMs(a.flushNet) + L"\n" +
+                       tr(L"Peak (ms): ", L"Spitze (ms): ") +
+                       L"shared " + fmtMs(p.shared) + L" · send " + fmtMs(p.sendLocal) + L" · ctrl " +
+                       fmtMs(p.controllers) + L" · poll " + fmtMs(p.pollNet) + L" · draw " + fmtMs(p.draw) +
+                       L" · flush " + fmtMs(p.flushNet) + L"\n" + r.help;
+            }
             break;
+        }
         case K::DiagAppearance: {
             meta = (view_->appearSdkBridge ? tr(L"Bridge: LuzHook SDK", L"Bridge: LuzHook-SDK")
                                           : tr(L"Bridge: direct fallback", L"Bridge: Direkt-Fallback")) +
@@ -3703,6 +4128,23 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
             }
             break;
         }
+        case K::PreflightCancel:
+            break;
+        case K::ReleaseNotes:
+            meta = tr(L"LuzLink 0.15.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.15.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            body = tr(
+                L"• S14 Focus Menu & HUD: aim at partner (RMB/LT) for swap, greet, cash/medkit, revive & 1-line car pill; native GXT text hook + TALK/TAUNT suppression + zero-lag GPU nametags.\n"
+                L"• S16 Map & Waypoints: separate waypoints, passenger minimap adoption pill, clickable partner/waypoint dots, buddy map blip with partner name & HUD baseline fix.\n"
+                L"• Pre-flight Checklist: session save notice, quicksave, 1-click backup & safe 2-stage unlock.\n"
+                L"• Perf & Fixes (OV-24..27): 256-entity / 96-ambient 16-slice scanner, 0 slow-ticks locally, boarding, blip style & revive timeout guards.\n"
+                L"• Verified offline: 8,221 checks, 33 UDP suites, 464 native hashes (0 faults). Retests on 2 PCs remain open.",
+                L"• S14 Fokus-Menü & HUD: Partner anvisieren (RMB/LT) für Tausch, Gruß, Geld/Medkit, Revive & 1-Zeilen-Auto-Pille; nativer GXT-Text-Hook + TALK/TAUNT-Ersetzung + Null-Lag-Kopfschild.\n"
+                L"• S16 Karte & Wegpunkte: getrennte Wegpunkte, Beifahrer-Navi-Pille, klickbarer Partner-/Ziel-Dot, Buddy-Blip mit echtem Namen & HUD-Baseline-Fix.\n"
+                L"• Vorab-Checkliste: Speicherhinweis, Schnellspeichern, 1-Klick-Backup & sicherer 2-Stufen-Unlock.\n"
+                L"• Performance & Fixes (OV-24..27): 256-Entity-/96-Ambient-Scanner, 0 Slow-Ticks im Lokaltest, Einstieg, Blip & Revive-Schutz.\n"
+                L"• Offline geprüft: 8.221 Checks, 33 UDP-Suiten, 464 Natives (0 Fehler). 2-PC-Nachtests stehen in docs/ingame-tests.md.");
+            break;
         case K::Join:
         case K::Last:
         case K::Reply:
@@ -3723,7 +4165,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         const K k = rs[sel].k;
         if (k == K::Join) hints.push_back({tr(L"JOIN", L"BEITRETEN"), L"ENTER"}), hints.push_back({tr(L"PASTE", L"EINFÜGEN"), tr(L"CTRL+V", L"STRG+V")});
         else if (k == K::Reply) hints.push_back({tr(L"CONNECT", L"VERBINDEN"), L"ENTER"}), hints.push_back({tr(L"PASTE", L"EINFÜGEN"), tr(L"CTRL+V", L"STRG+V")});
-        else if (k == K::Invite || k == K::MyCode) hints.push_back({tr(L"COPY", L"KOPIEREN"), L"ENTER"});
+        else if (k == K::Invite || k == K::MyCode || k == K::ReleaseNotes) hints.push_back({tr(L"COPY", L"KOPIEREN"), L"ENTER"});
         else if (k == K::LanHost) hints.push_back({tr(L"JOIN", L"BEITRETEN"), L"ENTER"});
         else if (k == K::Name || k == K::Port) hints.push_back({tr(L"SAVE", L"SPEICHERN"), L"ENTER"});
         else if (k == K::Address) hints.push_back({tr(L"COPY", L"KOPIEREN"), L"ENTER"});
@@ -3745,7 +4187,8 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
                  k == K::MissionCutsceneRelease || k == K::MissionSaveSync || k == K::MissionFarEntities ||
                  k == K::StoryWheelGuard || k == K::DialogueEnabled || k == K::DialogueSubtitles ||
                  k == K::DialoguePhoneCalls || k == K::DialogueSpeechReplay ||
-                 k == K::NetLan || k == K::NetUpnp || k == K::NetIpv6)
+                 k == K::NetLan || k == K::NetUpnp || k == K::NetIpv6 ||
+                 k == K::PreflightWarnSetting || k == K::PreflightExpUnlock || k == K::PreflightExpRamSwitch)
             hints.push_back({tr(L"SWITCH", L"UMSCHALTEN"), L"ENTER"});
         else if (k == K::Upload || k == K::DiagSimLine || k == K::WantedMode || k == K::WantedRadius ||
                  k == K::StreamHideDist || k == K::CommsWaypoint || k == K::RobSplitMode ||
@@ -3760,6 +4203,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
                  k == K::ShopRepairVeh || k == K::ShopWashVeh || k == K::ShopToggleSleep ||
                  k == K::ShopGarageSave || k == K::ShopGarageSummon ||
                  k == K::MissionFlyToHost || k == K::MissionSendInvite || k == K::MissionToggleTest ||
+                 k == K::PreflightQuickSave || k == K::PreflightBackup || k == K::PreflightConfirm || k == K::PreflightCancel ||
                  k == K::SaveCoopProgress || k == K::DialogueTestLine ||
                  k == K::StoryStageSave || k == K::StoryActivateSave || k == K::StoryRestoreGuard || k == K::StoryCutsceneSkip ||
                  k == K::SpeechTestLine ||
@@ -3776,10 +4220,39 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
     kit_.endCard(g);
 }
 
-// The pill at the top left and the tag over the partner, while the card is closed.
-void Card::paintHud(Gfx& g, float w, float h, double t, float alpha) {
+// The pill at the top left and the zero-lag live-projected Luz-HUD tag over the partner, while the card is closed.
+void Card::paintLuzAccentBar(Gfx& g, float x0, float y0, float x1, float h, float alpha, bool danger) {
+    if (alpha <= 0.01f || x1 <= x0 || h <= 0.f) return;
+    const auto r = D2D1::RoundedRect(D2D1::RectF(x0, y0, x1, y0 + h), h * 0.5f, h * 0.5f);
+    if (danger) {
+        g.dc->FillRoundedRectangle(r, kit_.solid(withA(toneColor(Tone::Error), 0.92f * alpha)));
+        return;
+    }
+    if (!luzGrad_) {
+        const D2D1_GRADIENT_STOP stops[2] = {
+            {0.0f, rgba(kPink)},
+            {1.0f, rgba(kAqua)},
+        };
+        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> coll;
+        if (SUCCEEDED(g.dc->CreateGradientStopCollection(stops, 2, &coll))) {
+            g.dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.f, 0.f}, {1.f, 0.f}), coll.Get(),
+                                            &luzGrad_);
+        }
+    }
+    if (luzGrad_) {
+        luzGrad_->SetStartPoint({x0, y0});
+        luzGrad_->SetEndPoint({x1, y0});
+        luzGrad_->SetOpacity(std::clamp(alpha, 0.f, 1.f));
+        g.dc->FillRoundedRectangle(r, luzGrad_.Get());
+    } else {
+        g.dc->FillRoundedRectangle(r, kit_.solid(withA(rgba(kPink), alpha)));
+    }
+}
+
+void Card::paintHud(Gfx& g, float w, float h, double t, double dt, float alpha) {
     (void)t;
     const float s = kit_.scale();
+    const bool motion = kit_.look.motion();
     if (view_->panel && (view_->session || !view_->ghost.empty())) {
         std::wstring line1 = L"LUZLINK", line2;
         if (view_->session) {
@@ -3814,15 +4287,51 @@ void Card::paintHud(Gfx& g, float w, float h, double t, float alpha) {
         kit_.textMid(g, line1, f1, px + 52 * s, py + 26 * s, withA(accent(false), alpha));
         kit_.textMid(g, line2, f2, px + 52 * s, py + 52 * s, white(alpha));
     }
-    if (view_->tags && view_->tagShown) {
+
+    // Zero-lag overhead partner nameplate: project the partner's live 3D head position directly with GTA VI's
+    // current-frame GPU grcViewport matrix on every D2D1 Present frame (0.00 ms script-fiber cost, zero pan lag!).
+    bool tagNow = false;
+    float tagNormX = view_->tagX;
+    float tagNormY = view_->tagY;
+    float tagDistM = view_->tagMetres;
+    if (view_->tags && !pauseMapHideHud_) {
+        if (view_->tagLiveActive) {
+            Vec3 liveRoot{};
+            float lx = 0.f, ly = 0.f;
+            if (projectLivePartnerHead(view_->tagEntityPtr, view_->tagWorldRoot, view_->tagHeadDz, lx, ly, &liveRoot, 0.03f)) {
+                tagNow = true;
+                tagNormX = lx;
+                tagNormY = ly;
+                tagDistM = length(liveRoot - view_->localWorldPos);
+            } else if (view_->tagShown) {
+                // Fallback when viewport probe is inactive (e.g. unsupported build or transition).
+                tagNow = true;
+            }
+        } else if (view_->tagShown) {
+            tagNow = true;
+        }
+    }
+    if (tagNow) {
+        lastTagX_ = tagNormX;
+        lastTagY_ = tagNormY;
+        lastTagMetres_ = tagDistM;
+    }
+    tagAlpha_ = motion ? smoothFadeStep(tagAlpha_, tagNow, static_cast<float>(dt), 0.14f, 0.12f) : (tagNow ? 1.f : 0.f);
+
+    if (view_->tags && tagAlpha_ > 0.005f && !pauseMapHideHud_) {
+        const float ta = alpha * easeOut(tagAlpha_);
+        const float ds = s * overheadTagScale(lastTagMetres_);
         const bool showVitals = view_->peerVitalsValid;
         const bool showArmour = showVitals && (view_->peerVitals.hasArmourSlot() || view_->peerVitals.hasArmour());
         const bool peerDowned = view_->downedPeerPhase == DownedPhase::Downed ||
                                 view_->downedPeerPhase == DownedPhase::BeingRevived;
         const bool peerDead = peerDowned || (showVitals && view_->peerVitals.dead());
+        const bool hitFlash = showVitals && (peerDead || view_->peerDamagedAgeMs < 350);
+
         std::wstring name = wide(view_->peerName.empty() ? view_->peerLead : view_->peerName);
         if (name.empty()) name = tr(L"Partner", L"Mitspieler");
-        std::wstring dist = fmt(L"%.0f m", view_->tagMetres);
+        if (name.size() > 16) name = name.substr(0, 15) + L"…";
+        std::wstring dist = fmt(L"%.0f m", lastTagMetres_);
         if (peerDowned) {
             const uint32_t secLeft = (view_->downedPeerBleedMs + 999) / 1000;
             dist += (view_->downedPeerPhase == DownedPhase::BeingRevived)
@@ -3831,42 +4340,65 @@ void Card::paintHud(Gfx& g, float w, float h, double t, float alpha) {
         } else if (peerDead) dist += tr(L"  ·  DOWN", L"  ·  TOT");
         else if (view_->peerPaused) dist += tr(L"  ·  paused", L"  ·  pausiert");
         else if (view_->silentMs > 1500) dist += tr(L"  ·  stutters", L"  ·  hakt");
-        const Font fn = heading(22, s), fd = font(kUi, 18 * s);
+
+        const Font fn = heading(19.5f, ds), fd = font(kUi, 16.5f * ds);
         const float nameW = kit_.size(g, name, fn).width;
         const float distW = kit_.size(g, dist, fd).width;
-        const float minW = showVitals ? 156 * s : 0.f;
-        const float tw = std::max(minW, nameW + distW + 50 * s);
-        const float cx = view_->tagX * w, cy = view_->tagY * h;
-        const float th = showArmour ? 56 * s : showVitals ? 49 * s : 38 * s;
-        const float radius = showVitals ? 14 * s : th / 2;
-        const auto box = D2D1::RoundedRect(D2D1::RectF(cx - tw / 2, cy - th / 2, cx + tw / 2, cy + th / 2), radius, radius);
-        g.dc->FillRoundedRectangle(box, kit_.solid(D2D1::ColorF(0x171427, 0.78f * alpha)));
-        const bool hitFlash = showVitals && (peerDead || view_->peerDamagedAgeMs < 350);
-        const D2D1_COLOR_F border = hitFlash ? toneColor(Tone::Error) : rgba(kPink);
-        g.dc->DrawRoundedRectangle(box, kit_.solid(withA(border, (hitFlash ? 0.85f : 0.55f) * alpha)), 1.5f * s);
-        const float textY = showVitals ? (cy - th / 2 + 18 * s) : cy;
-        const float nx = cx - tw / 2 + 18 * s;
-        kit_.textMid(g, name, fn, nx, textY, white(alpha));
-        kit_.textMid(g, dist, fd, nx + nameW + 14 * s, textY,
-                     withA(peerDead ? toneColor(Tone::Error) : muted(), alpha));
+        const float badgeD = 20.f * ds;
+        const float minW = showVitals ? 148.f * ds : 112.f * ds;
+        const float tw = std::max(minW, badgeD + 10.f * ds + nameW + 12.f * ds + distW + 28.f * ds);
+        const float th = (showArmour ? 52.f : showVitals ? 45.f : 34.f) * ds;
+        const float cx = lastTagX_ * w;
+        // Anchor bottom edge smoothly above the head crown.
+        const float cy = lastTagY_ * h - th * 0.5f;
+        const float left = cx - tw * 0.5f, top = cy - th * 0.5f;
+        const float radius = 12.f * ds;
+
+        const auto box = D2D1::RoundedRect(D2D1::RectF(left, top, left + tw, top + th), radius, radius);
+        g.dc->FillRoundedRectangle(box, kit_.solid(D2D1::ColorF(0x171427, 0.84f * ta)));
+        if (hitFlash) {
+            g.dc->FillRoundedRectangle(box, kit_.solid(withA(toneColor(Tone::Error), 0.18f * ta)));
+        }
+        const D2D1_COLOR_F border = hitFlash ? withA(toneColor(Tone::Error), 0.88f * ta)
+                                             : D2D1::ColorF(0xF5DFFF, 0.24f * ta);
+        g.dc->DrawRoundedRectangle(box, kit_.solid(border), (hitFlash ? 1.8f : 1.3f) * ds);
+
+        // Signature Luz Pink -> Aqua top hairline accent (matches top-left & top-right Luz HUD).
+        paintLuzAccentBar(g, left + 12.f * ds, top + 1.5f * ds, left + tw - 12.f * ds, 2.2f * ds, ta, hitFlash);
+
+        // Compact role badge (J = Jason blue, L = Lucia amber) + crisp name + muted distance.
+        const float textY = top + (showVitals ? 18.5f : 17.5f) * ds;
+        const float dotX = left + 14.f * ds + badgeD * 0.5f;
+        const D2D1_COLOR_F roleC = view_->peerRole == 2 ? D2D1::ColorF(0x4DA3FF)
+                                 : view_->peerRole == 1 ? D2D1::ColorF(0xFF9F45)
+                                                        : rgba(kViolet);
+        g.dc->FillEllipse(D2D1::Ellipse({dotX, textY}, badgeD * 0.5f, badgeD * 0.5f), kit_.solid(withA(roleC, ta)));
+        const wchar_t* letter = view_->peerRole == 2 ? L"J" : view_->peerRole == 1 ? L"L" : L"?";
+        kit_.textMid(g, letter, heading(13.5f, ds), dotX, textY, D2D1::ColorF(0x171427, ta), 1);
+
+        const float nx = dotX + badgeD * 0.5f + 8.f * ds;
+        kit_.textMid(g, name, fn, nx, textY, white(ta));
+        kit_.textMid(g, dist, fd, left + tw - 14.f * ds, textY,
+                     withA(peerDead ? toneColor(Tone::Error) : muted(), ta), 2);
+
         if (showVitals) {
-            const float bx = cx - tw / 2 + 16 * s, bw = tw - 32 * s;
-            const float hpH = 4.5f * s, hpY = cy - th / 2 + 34 * s;
-            const auto hpTrack = D2D1::RoundedRect(D2D1::RectF(bx, hpY, bx + bw, hpY + hpH), hpH / 2, hpH / 2);
-            g.dc->FillRoundedRectangle(hpTrack, kit_.solid(white(0.16f * alpha)));
-            const float hpR = view_->peerVitals.healthRatio();
+            const float bx = left + 14.f * ds, bw = tw - 28.f * ds;
+            const float hpH = 4.0f * ds, hpY = top + 33.f * ds;
+            const auto hpTrack = D2D1::RoundedRect(D2D1::RectF(bx, hpY, bx + bw, hpY + hpH), hpH * 0.5f, hpH * 0.5f);
+            g.dc->FillRoundedRectangle(hpTrack, kit_.solid(white(0.15f * ta)));
+            const float hpR = std::clamp(view_->peerVitals.healthRatio(), 0.f, 1.f);
             if (hpR > 0.01f) {
-                const auto hpFill = D2D1::RoundedRect(D2D1::RectF(bx, hpY, bx + bw * hpR, hpY + hpH), hpH / 2, hpH / 2);
-                g.dc->FillRoundedRectangle(hpFill, kit_.solid(withA(vitalHealthColor(view_->peerVitals), alpha)));
+                const auto hpFill = D2D1::RoundedRect(D2D1::RectF(bx, hpY, bx + bw * hpR, hpY + hpH), hpH * 0.5f, hpH * 0.5f);
+                g.dc->FillRoundedRectangle(hpFill, kit_.solid(withA(vitalHealthColor(view_->peerVitals), ta)));
             }
             if (showArmour) {
-                const float arH = 3.5f * s, arY = hpY + hpH + 3.5f * s;
-                const auto arTrack = D2D1::RoundedRect(D2D1::RectF(bx, arY, bx + bw, arY + arH), arH / 2, arH / 2);
-                g.dc->FillRoundedRectangle(arTrack, kit_.solid(white(0.14f * alpha)));
-                const float arR = view_->peerVitals.armourRatio();
+                const float arH = 3.0f * ds, arY = hpY + hpH + 3.2f * ds;
+                const auto arTrack = D2D1::RoundedRect(D2D1::RectF(bx, arY, bx + bw, arY + arH), arH * 0.5f, arH * 0.5f);
+                g.dc->FillRoundedRectangle(arTrack, kit_.solid(white(0.13f * ta)));
+                const float arR = std::clamp(view_->peerVitals.armourRatio(), 0.f, 1.f);
                 if (arR > 0.01f) {
-                    const auto arFill = D2D1::RoundedRect(D2D1::RectF(bx, arY, bx + bw * arR, arY + arH), arH / 2, arH / 2);
-                    g.dc->FillRoundedRectangle(arFill, kit_.solid(withA(rgba(kAqua), alpha)));
+                    const auto arFill = D2D1::RoundedRect(D2D1::RectF(bx, arY, bx + bw * arR, arY + arH), arH * 0.5f, arH * 0.5f);
+                    g.dc->FillRoundedRectangle(arFill, kit_.solid(withA(rgba(kAqua), ta)));
                 }
             }
         }
@@ -3875,19 +4407,20 @@ void Card::paintHud(Gfx& g, float w, float h, double t, float alpha) {
             const std::wstring line = view_->downedRevivingPeer
                                           ? tr(L"Reviving partner…", L"Mitspieler wird wiederbelebt…")
                                           : tr(L"Hold E  ·  Revive partner", L"E halten  ·  Wiederbeleben");
-            const Font fp = font(kUi, 18 * s);
-            const float pw = kit_.size(g, line, fp).width + 36 * s, ph = 32 * s, py = cy + th / 2 + 8 * s;
+            const Font fp = font(kUi, 17 * ds);
+            const float pw = kit_.size(g, line, fp).width + 32 * ds, ph = 30 * ds, py = top + th + 7 * ds;
             const auto pb = D2D1::RoundedRect(D2D1::RectF(cx - pw / 2, py, cx + pw / 2, py + ph), ph / 2, ph / 2);
-            g.dc->FillRoundedRectangle(pb, kit_.solid(D2D1::ColorF(0x171427, 0.86f * alpha)));
+            g.dc->FillRoundedRectangle(pb, kit_.solid(D2D1::ColorF(0x171427, 0.88f * ta)));
             const D2D1_COLOR_F edge = view_->downedRevivingPeer ? green() : toneColor(Tone::Error);
-            g.dc->DrawRoundedRectangle(pb, kit_.solid(withA(edge, 0.85f * alpha)), 1.5f * s);
+            g.dc->DrawRoundedRectangle(pb, kit_.solid(withA(edge, 0.85f * ta)), 1.5f * ds);
             if (view_->downedReviveHold > 0.f) {
                 const auto fill = D2D1::RoundedRect(
                     D2D1::RectF(cx - pw / 2, py, cx - pw / 2 + pw * view_->downedReviveHold, py + ph), ph / 2, ph / 2);
-                g.dc->FillRoundedRectangle(fill, kit_.solid(withA(green(), 0.42f * alpha)));
+                g.dc->FillRoundedRectangle(fill, kit_.solid(withA(green(), 0.42f * ta)));
             }
-            kit_.textMid(g, line, fp, cx - pw / 2 + 18 * s, py + ph / 2, white(alpha));
-        } else if (view_->swapNear || view_->swapAsked || view_->swapPeerAsked) {
+            kit_.textMid(g, line, fp, cx - pw / 2 + 16 * ds, py + ph / 2, white(ta));
+        } else if ((view_->swapAsked || view_->swapPeerAsked ||
+                    (view_->swapNear && (!view_->intCfg.enabled || view_->intCfg.keepPillFallback)))) {
             static const wchar_t* const n[] = {L"?", L"Lucia", L"Jason"};
             std::wstring line;
             if (view_->swapAsked)
@@ -3897,17 +4430,17 @@ void Card::paintHud(Gfx& g, float w, float h, double t, float alpha) {
                 line = std::wstring(n[view_->peerRole % 3]) + tr(L" wants to swap  ·  hold T", L" will tauschen  ·  T halten");
             else
                 line = tr(L"Hold T  ·  swap leads", L"T halten  ·  Charakter tauschen");
-            const Font fp = font(kUi, 18 * s);
-            const float pw = kit_.size(g, line, fp).width + 36 * s, ph = 32 * s, py = cy + th / 2 + 8 * s;
+            const Font fp = font(kUi, 17 * ds);
+            const float pw = kit_.size(g, line, fp).width + 32 * ds, ph = 30 * ds, py = top + th + 7 * ds;
             const auto pb = D2D1::RoundedRect(D2D1::RectF(cx - pw / 2, py, cx + pw / 2, py + ph), ph / 2, ph / 2);
-            g.dc->FillRoundedRectangle(pb, kit_.solid(D2D1::ColorF(0x171427, 0.82f * alpha)));
+            g.dc->FillRoundedRectangle(pb, kit_.solid(D2D1::ColorF(0x171427, 0.84f * ta)));
             const D2D1_COLOR_F edge = view_->swapPeerAsked ? amber() : rgba(kAqua);
-            g.dc->DrawRoundedRectangle(pb, kit_.solid(withA(edge, 0.6f * alpha)), 1.5f * s);
-            if (view_->swapHold > 0) {  // the hold fills the pill from the left
+            g.dc->DrawRoundedRectangle(pb, kit_.solid(withA(edge, 0.65f * ta)), 1.4f * ds);
+            if (view_->swapHold > 0) {
                 const auto fill = D2D1::RoundedRect(D2D1::RectF(cx - pw / 2, py, cx - pw / 2 + pw * view_->swapHold, py + ph), ph / 2, ph / 2);
-                g.dc->FillRoundedRectangle(fill, kit_.solid(withA(edge, 0.35f * alpha)));
+                g.dc->FillRoundedRectangle(fill, kit_.solid(withA(edge, 0.35f * ta)));
             }
-            kit_.textMid(g, line, fp, cx - pw / 2 + 18 * s, py + ph / 2, white(alpha));
+            kit_.textMid(g, line, fp, cx - pw / 2 + 16 * ds, py + ph / 2, white(ta));
         }
     }
     // S5.8: Local downed banner (bottom-centre) with bleedout countdown and Give-Up hold bar.
@@ -3996,6 +4529,225 @@ void Card::paintHud(Gfx& g, float w, float h, double t, float alpha) {
             kit_.textMid(g, speaker, fs, bx + 22 * s, by + ph / 2, withA(accent(false), alpha));
             kit_.textMid(g, text, ft, bx + 22 * s + sw, by + ph / 2, white(alpha));
         }
+    }
+    // S14.1: Luz-HUD Bottom-Right interaction menu.
+    // When native GTA VI TALK/TAUNT text+function replacement is active on foot, keep the Luz overlay hidden
+    // (100% native GTA VI menu!). In a shared vehicle, keep the slim 1-line Luz pill; in Anchor mode, show Luz-HUD.
+    const bool hideForNative = view_->intFrame.nativeMenuReplaced && !view_->intFrame.compactVehicleBar;
+    const bool wantIntMenu = view_->intFrame.visible && view_->intCfg.enabled && !hideForNative &&
+                             view_->intCfg.style != InteractionStyle::Native && !view_->intFrame.slots.empty();
+    if (wantIntMenu) lastIntFrame_ = view_->intFrame;
+    intMenuAmt_ = motion ? smoothFadeStep(intMenuAmt_, wantIntMenu, static_cast<float>(dt), 0.17f, 0.14f)
+                         : (wantIntMenu ? 1.f : 0.f);
+    if (intMenuAmt_ > 0.005f && !lastIntFrame_.slots.empty()) {
+        const float eased = easeOut(intMenuAmt_);
+        paintInteractionAnchor(g, w, h, alpha * eased, 1.f - eased, lastIntFrame_);
+    }
+}
+
+void Card::paintInteractionAnchor(Gfx& g, float w, float h, float alpha, float slideAmt, const InteractionFrame& fr) {
+    if (fr.slots.empty() || alpha <= 0.01f) return;
+    const float s = kit_.scale();
+    const bool pad = (fr.inputKind == InputKind::Controller);
+    const D2D1_COLOR_F roleC = view_->peerRole == 2 ? D2D1::ColorF(0x4DA3FF)
+                             : view_->peerRole == 1 ? D2D1::ColorF(0xFF9F45)
+                                                    : rgba(kViolet);
+    const wchar_t* roleLetter = view_->peerRole == 2 ? L"J" : view_->peerRole == 1 ? L"L" : L"?";
+
+    // Case A: Ultra-slim 1-line Luz-HUD pill when both players share a vehicle (never crowds the screen!).
+    if (fr.compactVehicleBar) {
+        const Font fKey = heading(13.5f, s);
+        const Font fLbl = font(kUi, 17.5f * s);
+        struct PillPart {
+            std::wstring key;
+            std::wstring lbl;
+            float prog = 0.f;
+            bool enabled = true;
+            float keyW = 0.f, lblW = 0.f;
+        };
+        std::vector<PillPart> parts;
+        float contentW = 34.f * s;  // role dot + left padding
+        for (const auto& sl : fr.slots) {
+            if (!sl.enabled && parts.size() >= 2) continue;
+            PillPart pt;
+            pt.key = wide(pad ? sl.keyPad : sl.keyKb);
+            if (sl.action == InteractionAction::DriverSwap)
+                pt.lbl = de_ ? L"Fahrersitz (halten)" : L"Swap driver (hold)";
+            else if (sl.action == InteractionAction::ToggleVehLock)
+                pt.lbl = de_ ? L"Türen" : L"Doors";
+            else if (sl.action == InteractionAction::VehHazardPing)
+                pt.lbl = de_ ? L"Ping" : L"Ping";
+            else
+                pt.lbl = wide(de_ ? sl.labelDe : sl.labelEn);
+            pt.prog = sl.holdProgress;
+            pt.enabled = sl.enabled;
+            pt.keyW = std::max(24.f * s, kit_.size(g, pt.key, fKey).width + 12.f * s);
+            pt.lblW = kit_.size(g, pt.lbl, fLbl).width;
+            if (!parts.empty()) contentW += 18.f * s;  // subtle separator gap
+            contentW += pt.keyW + 7.f * s + pt.lblW;
+            parts.push_back(std::move(pt));
+        }
+        const float pillW = contentW + 18.f * s;
+        const float pillH = 38.f * s;
+        const float rightX = w - 40.f * s;
+        const float bottomY = h - 38.f * s + slideAmt * 10.f * s;
+        const float left = rightX - pillW, top = bottomY - pillH;
+        const float cy = top + pillH * 0.5f;
+
+        const auto box = D2D1::RoundedRect(D2D1::RectF(left, top, rightX, bottomY), 14.f * s, 14.f * s);
+        g.dc->FillRoundedRectangle(box, kit_.solid(D2D1::ColorF(0x171427, 0.86f * alpha)));
+        g.dc->DrawRoundedRectangle(box, kit_.solid(D2D1::ColorF(0xF5DFFF, 0.24f * alpha)), 1.4f * s);
+        paintLuzAccentBar(g, left + 14.f * s, top + 1.5f * s, rightX - 14.f * s, 2.2f * s, alpha);
+
+        // Role circle badge on left
+        g.dc->FillEllipse(D2D1::Ellipse({left + 21.f * s, cy}, 9.5f * s, 9.5f * s), kit_.solid(withA(roleC, alpha)));
+        kit_.textMid(g, roleLetter, heading(13.f, s), left + 21.f * s, cy, D2D1::ColorF(0x171427, alpha), 1);
+
+        float x = left + 38.f * s;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            const auto& pt = parts[i];
+            const float pa = pt.enabled ? alpha : alpha * 0.42f;
+            if (i > 0) {
+                g.dc->FillEllipse(D2D1::Ellipse({x - 9.f * s, cy}, 2.0f * s, 2.0f * s), kit_.solid(white(0.32f * alpha)));
+            }
+            const auto kp = D2D1::RoundedRect(D2D1::RectF(x, cy - 11.f * s, x + pt.keyW, cy + 11.f * s), 6.f * s, 6.f * s);
+            g.dc->FillRoundedRectangle(kp, kit_.solid(D2D1::ColorF(0x0E0C1D, 0.92f * pa)));
+            if (pt.prog > 0.01f) {
+                const auto kf = D2D1::RoundedRect(D2D1::RectF(x, cy - 11.f * s, x + pt.keyW * pt.prog, cy + 11.f * s), 6.f * s, 6.f * s);
+                g.dc->FillRoundedRectangle(kf, kit_.solid(withA(rgba(kAqua), 0.48f * alpha)));
+            }
+            g.dc->DrawRoundedRectangle(kp, kit_.solid(withA(pt.prog > 0.01f ? rgba(kAqua) : white(), (pt.prog > 0.01f ? 0.90f : 0.45f) * pa)), 1.2f * s);
+            kit_.textMid(g, pt.key, fKey, x + pt.keyW * 0.5f, cy, white(pa), 1);
+            x += pt.keyW + 7.f * s;
+            kit_.textMid(g, pt.lbl, fLbl, x, cy, white(pa));
+            x += pt.lblW + 18.f * s;
+        }
+        return;
+    }
+
+    // Case B: Full target-focus Luz-HUD card (replaces vanilla TALK/TAUNT cleanly above JASON (LT/RMB)).
+    const bool danger = (fr.context == InteractionContext::PedDowned);
+    const float rightX = w - 44.f * s;
+    // When vanilla TALK/TAUNT were suppressed (or not active), sit flush above GTA VI's JASON anchor;
+    // if vanilla prompts somehow remain visible, automatically clear above them with zero overlap.
+    const float baseBottomY = (fr.nativeFocus && !fr.vanillaPromptsSuppressed) ? (h - 236.f * s) : (h - 104.f * s);
+    const float panelBottom = baseBottomY + slideAmt * 12.f * s;
+    const float rowH = 38.f * s;
+    const float rowGap = 5.f * s;
+    const float badgeR = 13.5f * s;
+    const float headerH = 38.f * s;
+    const Font fLabel = font(kUi, 19.f * s);
+    const Font fKey = heading(14.5f, s);
+    const Font fTitle = heading(17.5f, s);
+
+    std::wstring title = wide(fr.targetTitle);
+    const std::string& sub = de_ ? fr.subtitleDe : fr.subtitleEn;
+    if (!sub.empty()) title += L"  ·  " + wide(sub);
+    if (fr.pageCount > 1) {
+        title += L"  (" + std::to_wstring(fr.page + 1) + L"/" + std::to_wstring(fr.pageCount) + L")";
+    }
+    const std::wstring focusBadge = pad ? L"LT" : (fr.nativeFocus ? L"RMB" : L"KOOP");
+    const float headerW = 34.f * s + kit_.size(g, title, fTitle).width + 64.f * s;
+
+    float maxRowW = std::max(headerW, 256.f * s);
+    for (const auto& sl : fr.slots) {
+        const std::wstring lbl = wide(de_ ? sl.labelDe : sl.labelEn);
+        const float lw = kit_.size(g, lbl, fLabel).width + 72.f * s;
+        if (lw > maxRowW) maxRowW = lw;
+    }
+
+    const float totalRowsH = static_cast<float>(fr.slots.size()) * rowH +
+                             static_cast<float>(fr.slots.size() > 0 ? fr.slots.size() - 1 : 0) * rowGap;
+    const float panelW = maxRowW + 28.f * s;
+    const float panelLeft = rightX - panelW;
+    const float panelH = headerH + 10.f * s + totalRowsH + 14.f * s;
+    const float panelTop = panelBottom - panelH;
+
+    // Signature Luz HUD dark-indigo glass card + subtle lavender rim + Pink -> Aqua gradient top accent bar.
+    const auto bg = D2D1::RoundedRect(D2D1::RectF(panelLeft, panelTop, rightX, panelBottom), 16.f * s, 16.f * s);
+    g.dc->FillRoundedRectangle(bg, kit_.solid(D2D1::ColorF(0x171427, 0.88f * alpha)));
+    if (danger) {
+        g.dc->FillRoundedRectangle(bg, kit_.solid(withA(toneColor(Tone::Error), 0.10f * alpha)));
+    }
+    g.dc->DrawRoundedRectangle(bg, kit_.solid(danger ? withA(toneColor(Tone::Error), 0.78f * alpha)
+                                                     : D2D1::ColorF(0xF5DFFF, 0.24f * alpha)),
+                               1.5f * s);
+    paintLuzAccentBar(g, panelLeft + 16.f * s, panelTop + 2.f * s, rightX - 16.f * s, 2.8f * s, alpha, danger);
+
+    // Header row: role badge + target name/page + crisp KOOP/LT/RMB badge.
+    const float hcy = panelTop + 4.f * s + headerH * 0.5f;
+    g.dc->FillEllipse(D2D1::Ellipse({panelLeft + 24.f * s, hcy}, 10.5f * s, 10.5f * s), kit_.solid(withA(roleC, alpha)));
+    kit_.textMid(g, roleLetter, heading(14.f, s), panelLeft + 24.f * s, hcy, D2D1::ColorF(0x171427, alpha), 1);
+    kit_.textMid(g, title, fTitle, panelLeft + 42.f * s, hcy, white(0.95f * alpha));
+
+    const auto fpill = D2D1::RoundedRect(D2D1::RectF(rightX - 54.f * s, hcy - 10.5f * s, rightX - 14.f * s, hcy + 10.5f * s),
+                                         6.f * s, 6.f * s);
+    g.dc->FillRoundedRectangle(fpill, kit_.solid(withA(danger ? toneColor(Tone::Error) : rgba(kAqua), 0.20f * alpha)));
+    g.dc->DrawRoundedRectangle(fpill, kit_.solid(withA(danger ? toneColor(Tone::Error) : rgba(kAqua), 0.62f * alpha)), 1.1f * s);
+    kit_.textMid(g, focusBadge, heading(11.5f, s), rightX - 34.f * s, hcy, white(alpha), 1);
+
+    const float dividerY = panelTop + headerH + 4.f * s;
+    g.dc->DrawLine({panelLeft + 14.f * s, dividerY}, {rightX - 14.f * s, dividerY},
+                   kit_.solid(D2D1::ColorF(0xF5DFFF, 0.14f * alpha)), 1.0f * s);
+
+    // Action slots cleanly stacked below the header.
+    const float rowsTopY = dividerY + 8.f * s;
+    for (size_t i = 0; i < fr.slots.size(); ++i) {
+        const auto& sl = fr.slots[i];
+        const float ry = rowsTopY + static_cast<float>(i) * (rowH + rowGap);
+        const float cy = ry + rowH * 0.5f;
+        const float bx = rightX - 16.f * s - badgeR;
+        const float textAlpha = sl.enabled ? alpha : alpha * 0.40f;
+
+        if (sl.highlight || sl.holdProgress > 0.01f) {
+            const auto hi = D2D1::RoundedRect(D2D1::RectF(panelLeft + 10.f * s, ry + 1.f * s, rightX - 10.f * s, ry + rowH - 1.f * s),
+                                              10.f * s, 10.f * s);
+            const D2D1_COLOR_F hiCol = sl.action == InteractionAction::RevivePartner ? green() : rgba(kAqua);
+            g.dc->FillRoundedRectangle(hi, kit_.solid(withA(hiCol, (sl.holdProgress > 0.01f ? 0.22f : 0.11f) * alpha)));
+        }
+
+        const std::wstring lbl = wide(de_ ? sl.labelDe : sl.labelEn);
+        kit_.textMid(g, lbl, fLabel, bx - badgeR - 14.f * s, cy, white(textAlpha), 2);
+
+        const std::string& keyTxt = pad ? sl.keyPad : sl.keyKb;
+        D2D1_COLOR_F ringCol = D2D1::ColorF(0xF5DFFF, 0.55f * textAlpha);
+        if (pad) {
+            if (keyTxt == "A") ringCol = D2D1::ColorF(0.32f, 0.86f, 0.44f, textAlpha);
+            else if (keyTxt == "X") ringCol = D2D1::ColorF(0.28f, 0.64f, 0.98f, textAlpha);
+            else if (keyTxt == "Y") ringCol = D2D1::ColorF(0.98f, 0.80f, 0.24f, textAlpha);
+            else if (keyTxt == "B") ringCol = D2D1::ColorF(0.95f, 0.34f, 0.34f, textAlpha);
+        } else if (sl.holdProgress > 0.01f) {
+            ringCol = withA(sl.action == InteractionAction::RevivePartner ? green() : rgba(kAqua), alpha);
+        }
+
+        const bool wideBadge = keyTxt.size() >= 2;
+        if (wideBadge) {
+            const float bw = (keyTxt.size() >= 3 ? 38.f : 32.f) * s;
+            const auto pill = D2D1::RoundedRect(D2D1::RectF(bx - bw * 0.5f, cy - badgeR * 0.82f, bx + bw * 0.5f, cy + badgeR * 0.82f),
+                                                8.f * s, 8.f * s);
+            g.dc->FillRoundedRectangle(pill, kit_.solid(D2D1::ColorF(0x0E0C1D, 0.92f * textAlpha)));
+            g.dc->DrawRoundedRectangle(pill, kit_.solid(ringCol), 1.5f * s);
+        } else {
+            const auto ell = D2D1::Ellipse({bx, cy}, badgeR, badgeR);
+            g.dc->FillEllipse(ell, kit_.solid(D2D1::ColorF(0x0E0C1D, 0.92f * textAlpha)));
+            g.dc->DrawEllipse(ell, kit_.solid(ringCol), 1.5f * s);
+        }
+
+        // Smooth 24-segment glowing circular hold-progress ring while holding T/E/Y/X.
+        if (sl.isHold && sl.holdProgress > 0.01f) {
+            const int segs = 24;
+            const int lit = std::clamp(static_cast<int>(std::ceil(sl.holdProgress * static_cast<float>(segs))), 1, segs);
+            const float pr = badgeR + 3.2f * s;
+            const D2D1_COLOR_F progCol = sl.action == InteractionAction::RevivePartner ? green() : rgba(kAqua);
+            auto* pBrush = kit_.solid(withA(progCol, alpha));
+            for (int k = 0; k < lit; ++k) {
+                const float a0 = -1.5707963f + (6.2831853f * static_cast<float>(k) / static_cast<float>(segs));
+                const float a1 = -1.5707963f + (6.2831853f * static_cast<float>(k + 1) / static_cast<float>(segs));
+                g.dc->DrawLine({bx + std::cos(a0) * pr, cy + std::sin(a0) * pr},
+                               {bx + std::cos(a1) * pr, cy + std::sin(a1) * pr}, pBrush, 2.8f * s);
+            }
+        }
+        kit_.textMid(g, wide(keyTxt), fKey, bx, cy, white(textAlpha), 1);
     }
 }
 

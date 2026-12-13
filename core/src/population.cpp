@@ -86,10 +86,10 @@ bool decode(Reader& r, PopulationState& out) {
 void PopulationController::configure(const PopulationConfig& cfg) {
     cfg_ = cfg;
     cfg_.maxAmbient = std::min<uint8_t>(cfg_.maxAmbient, kMaxAmbientBudget);
-    cfg_.enterDist = std::clamp(cfg_.enterDist, 40.f, 130.f);
-    cfg_.leaveDist = std::clamp(std::max(cfg_.leaveDist, cfg_.enterDist + 10.f), cfg_.enterDist + 10.f, 145.f);
+    cfg_.enterDist = std::clamp(cfg_.enterDist, 40.f, 160.f);
+    cfg_.leaveDist = std::clamp(std::max(cfg_.leaveDist, cfg_.enterDist + 10.f), cfg_.enterDist + 10.f, 175.f);
     cfg_.guestCleanupRadius = std::clamp(cfg_.guestCleanupRadius, 30.f, cfg_.enterDist);
-    cfg_.maxCleanupsPerScan = std::clamp<uint8_t>(cfg_.maxCleanupsPerScan, 1, 8);
+    cfg_.maxCleanupsPerScan = std::clamp<uint8_t>(cfg_.maxCleanupsPerScan, 1, 12);
     if (cfg_.staleTimeoutMs < 1500) cfg_.staleTimeoutMs = 1500;
 }
 
@@ -187,7 +187,8 @@ std::vector<size_t> PopulationController::selectAmbientCandidates(const std::vec
         if (c.kind != Thing::Vehicle && c.kind != Thing::Ped) continue;
         const float dHost = length(c.pos - hostPos);
         const float dPeer = length(c.pos - peerPos);
-        if (dHost > maxRange || dPeer > EntitySync::kEnter) continue;
+        const float peerLimit = std::max(EntitySync::kEnter, maxRange + 15.f);
+        if (dHost > maxRange || dPeer > peerLimit) continue;
         const float dMid = length(c.pos - mid);
         float score = dMid;
         // Prefer active road traffic vehicles slightly over distant parked cars / idle peds.

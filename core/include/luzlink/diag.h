@@ -51,7 +51,7 @@ enum class EvKind : uint8_t {
     Downed,
     Robbery,
     Economy,
-    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync,
+    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync, Interaction, MapUi,
     Other,
     Count
 };
@@ -105,6 +105,7 @@ struct TrafficSec {
     float errAvgXY = 0, errMaxXY = 0, errMaxZ = 0;
     uint32_t snaps = 0;
     uint32_t tickAvgUs = 0, tickMaxUs = 0;
+    TickPhasesUs tickAvgPhasesUs{};
     TickPhasesUs tickPeakPhasesUs{};
     SyncLevel sync = SyncLevel::Ok;
     // S1.10: the connector's packets (STUN, punches, relay sign-in, beacons) and how the partner is reached.
@@ -203,6 +204,9 @@ private:
     double errSumXY_ = 0;
     uint32_t tickSamples_ = 0;
     uint64_t tickSumUs_ = 0;
+    uint32_t phaseSamples_ = 0;
+    uint64_t phaseSumPoll_ = 0, phaseSumCtrl_ = 0, phaseSumShared_ = 0, phaseSumWs_ = 0;
+    uint64_t phaseSumSend_ = 0, phaseSumDraw_ = 0, phaseSumFlush_ = 0;
     // Previous Link::Stats cumulative values for exact per-second deltas.
     uint32_t prevResent_ = 0, prevRejected_ = 0, prevHeld_ = 0, prevDropped_ = 0;
     bool havePrevStats_ = false;

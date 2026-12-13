@@ -31,7 +31,7 @@ In `SET_ACTIVITY` übermittelt LuzLink:
   - `gtavi_story` (Story-Mission & Zwischensequenz)
   - `gtavi_heist` (Ladenüberfall S6.1)
   - `gtavi_chase` (Polizei-Verfolgung S3.4)
-  - Tooltip (`large_text`): `LuzLink Koop v0.13 · Story-Modus`
+  - Tooltip (`large_text`): `LuzLink Koop v0.15 · Story-Modus` / `LuzLink Co-op v0.15 · Story Mode`
 - **Kleines Charakter-Badge (`assets.small_image` + `small_text`, abschaltbar über `show_character=0`):**
   - `char_jason` → *„Spielt als Jason Duval“*
   - `char_lucia` → *„Spielt als Lucia Caminos“*

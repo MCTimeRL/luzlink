@@ -72,6 +72,12 @@ void Link::reset() {
     sendSeq_ = 0;
     recvTop_ = recvLo_ = recvHi_ = 0;
     ackDue_ = false;
+    immediateFlushDue_ = false;
+    lastPingSent_ = 0;
+    lastPongAt_ = 0;
+    havePongRtt_ = false;
+    pingSeq_ = 0;
+    for (auto& pp : pendingPings_) pp = PendingPing{};
     pongs_.clear();
     states_.clear();
     for (auto& p : ring_) p = SentPacket{};
@@ -82,6 +88,8 @@ void Link::reset() {
     joining_.clear();
     srtt_ = rttvar_ = 0;
     haveRtt_ = false;
+    rttWin_.fill(0.f);
+    rttWinPos_ = rttWinCount_ = 0;
     outcomes_.fill(0);
     outcomeN_ = lostIn256_ = 0;
     const Stats old = stats_;
@@ -230,8 +238,9 @@ void Link::refuse(Addr to, Refusal why, uint32_t session, uint32_t now) {
 
 void Link::tick(uint32_t now) {
     if (state_ == State::Off || state_ == State::Refused) return;
-    if (role_ == Role::Guest && !keyed_ && now - lastHello_ >= kCallEveryMs) hello(now);
-    if (keyed_ && state_ != State::Connected && now - keyedAt_ > kTimeoutMs) {
+    auto elapsed = [](uint32_t a, uint32_t b) -> int32_t { return static_cast<int32_t>(a - b); };
+    if (role_ == Role::Guest && !keyed_ && elapsed(now, lastHello_) >= static_cast<int32_t>(kCallEveryMs)) hello(now);
+    if (keyed_ && state_ != State::Connected && elapsed(now, keyedAt_) > static_cast<int32_t>(kTimeoutMs)) {
         if (role_ == Role::Guest) {
             why_ = "the host did not confirm the keys: calling again";
             newAttempt(now);
@@ -241,9 +250,11 @@ void Link::tick(uint32_t now) {
             why_ = "waiting for the other player";
         }
     }
-    if (state_ == State::Connected && now - heard_ > kTimeoutMs) lose("the other player went silent (12 s)", now);
+    if (state_ == State::Connected && elapsed(now, heard_) > static_cast<int32_t>(kTimeoutMs))
+        lose("the other player went silent (12 s)", now);
     // S1.10: one of several addresses said no and none answered since (an unsigned answer must not end the others).
-    if (state_ == State::Waiting && role_ == Role::Guest && !keyed_ && refusedHintAt_ && now - refusedHintAt_ > 3000) {
+    if (state_ == State::Waiting && role_ == Role::Guest && !keyed_ && refusedHintAt_ &&
+        elapsed(now, refusedHintAt_) > 3000) {
         state_ = State::Refused;
         reset();
     }
@@ -261,8 +272,9 @@ void Link::tick(uint32_t now) {
 }
 
 void Link::countBytes(bool up, size_t bytes, uint32_t now) {
-    if (now - windowAt_ >= 1000) {
-        const bool stale = now - windowAt_ >= 2000;
+    const int32_t dt = static_cast<int32_t>(now - windowAt_);
+    if (dt >= 1000) {
+        const bool stale = dt >= 2000;
         stats_.upBps = stale ? 0 : upWindow_;
         stats_.downBps = stale ? 0 : downWindow_;
         upWindow_ = downWindow_ = 0;
@@ -273,7 +285,7 @@ void Link::countBytes(bool up, size_t bytes, uint32_t now) {
 
 // ---- Incoming -----------------------------------------------------------------------------------------------------
 
-void Link::onPacket(Addr from, const uint8_t* data, size_t size, uint32_t now) {
+void Link::onPacket(Addr from, const uint8_t* data, size_t size, uint32_t now, uint64_t nowUs) {
     if (state_ == State::Off || state_ == State::Refused || !data || size == 0) return;
     switch (static_cast<Packet>(data[0])) {
     case Packet::Hello:
@@ -285,7 +297,7 @@ void Link::onPacket(Addr from, const uint8_t* data, size_t size, uint32_t now) {
     case Packet::Refuse:
         if (role_ == Role::Guest) onRefuse(from, data, size);
         break;
-    case Packet::Data: onData(from, data, size, now); break;
+    case Packet::Data: onData(from, data, size, now, nowUs); break;
     case Packet::OldHello: {
         // A LuzLink before 0.6.0. Its Hello is answered in its own format with this protocol, so it says why.
         Reader r(data + 1, size - 1);
@@ -416,6 +428,7 @@ void Link::onWelcome(Addr from, const uint8_t* data, size_t size, uint32_t now) 
     keyed_ = true;
     keyedAt_ = now;
     ackDue_ = true;  // the first packet goes out at this frame's flush: the host sees the keys work
+    immediateFlushDue_ = true;
     why_ = "keys agreed with " + addrText(from);
     if (log_) {
         log_->onPacket(false, size);
@@ -505,17 +518,22 @@ void Link::confirmed(uint32_t now) {
     generation_++;
     heard_ = now;
     ackDue_ = true;  // answered in this frame: the other side is confirmed one trip later, not at the next ping
+    immediateFlushDue_ = true;
+    lastPingSent_ = now - kPingEveryMs;  // fire the first active RTT probe immediately
     why_ = "connected with " + addrText(peer_) + " (encrypted)";
 }
 
-void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now) {
+void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now, uint64_t nowUs) {
+    const uint64_t us = nowUs ? nowUs : static_cast<uint64_t>(now) * 1000ull;
     if (!keyed_ || size < kHeader + kAckSize + crypto::kTagSize) return void(stats_.rejected++);
     // S1.10: another address counts only while the connection is being set up and it is one of the ways tried, or
     // once the known one has gone silent (a router gave a new port). Either way the packet must decrypt.
     if (from != peer_) {
         const bool known = role_ == Role::Guest ? expecting_ || candidate(from) != nullptr
                                                 : std::find(helloFrom_.begin(), helloFrom_.end(), from) != helloFrom_.end();
-        const bool moved = state_ == State::Connected ? now - heard_ >= kMigrateAfterMs : known;
+        const bool moved = state_ == State::Connected
+                               ? static_cast<int32_t>(now - heard_) >= static_cast<int32_t>(kMigrateAfterMs)
+                               : known;
         if (!moved) return void(stats_.rejected++);
     }
     uint32_t conn;
@@ -577,7 +595,7 @@ void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now) {
             const uint8_t* p = r.view(n);
             if (p) {
                 if (log_) log_->onState(false, peekType(p, n), n);
-                in_.push_back({false, std::vector<uint8_t>(p, p + n)});
+                in_.push_back({false, std::vector<uint8_t>(p, p + n), now});
             }
         } else if (kind == kEvent) {
             const uint32_t id = r.u32();
@@ -586,6 +604,7 @@ void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now) {
             const uint8_t* p = r.view(n);
             if (!p) break;
             ackDue_ = true;
+            immediateFlushDue_ = true;
             takePiece(id, (flags & 1) != 0, p, n, now);
             if (state_ != State::Connected) return;  // it was too large: lost
         } else if (kind == kBye) {
@@ -596,13 +615,39 @@ void Link::onData(Addr from, const uint8_t* data, size_t size, uint32_t now) {
             const uint32_t t = r.u32();
             if (r.ok()) {
                 if (log_) log_->onCtrl(false, CtrlKind::Ping, 5);
-                pongs_.push_back(t), ackDue_ = true;
+                pongs_.push_back(t);
+                ackDue_ = true;
+                immediateFlushDue_ = true;
             }
         } else if (kind == kPong) {
             const uint32_t t = r.u32();
             if (r.ok()) {
                 if (log_) log_->onCtrl(false, CtrlKind::Pong, 5);
-                if (now - t < 10000) rttSample(static_cast<float>(now - t));
+                PendingPing& pp = pendingPings_[t % kPendingPings];
+                if (pp.valid && pp.token == t) {
+                    pp.valid = false;
+                    if (us >= pp.sentUs) {
+                        const float ms = static_cast<float>(us - pp.sentUs) / 1000.0f;
+                        if (ms < 10000.0f) {
+                            if (!havePongRtt_) {
+                                // Replace any coarse pre-pong handshake ACK seed with clean kPong timing.
+                                haveRtt_ = false;
+                                rttWinCount_ = rttWinPos_ = 0;
+                            }
+                            havePongRtt_ = true;
+                            lastPongAt_ = now;
+                            rttSample(ms);
+                        }
+                    }
+                } else if (now - t < 10000) {
+                    if (!havePongRtt_) {
+                        haveRtt_ = false;
+                        rttWinCount_ = rttWinPos_ = 0;
+                    }
+                    havePongRtt_ = true;
+                    lastPongAt_ = now;
+                    rttSample(static_cast<float>(now - t));
+                }
             }
         } else {
             break;  // a newer chunk this version does not know
@@ -624,7 +669,7 @@ void Link::takePiece(uint32_t id, bool more, const uint8_t* data, size_t n, uint
         }
         if (last) {
             if (log_) log_->onEvent(false, eventKind(joining_), joining_.size(), joining_.size() > 2 ? joining_[2] : 0);
-            in_.push_back({true, std::move(joining_)});
+            in_.push_back({true, std::move(joining_), now});
             joining_.clear();
             stats_.eventsIn++;
         }
@@ -632,14 +677,34 @@ void Link::takePiece(uint32_t id, bool more, const uint8_t* data, size_t n, uint
 }
 
 void Link::rttSample(float ms) {
-    if (!haveRtt_) {
-        srtt_ = ms;
-        rttvar_ = ms / 2;
+    if (!(ms >= 0.0f) || ms >= 10000.0f) return;
+    rttWin_[rttWinPos_] = ms;
+    rttWinPos_ = (rttWinPos_ + 1) % rttWin_.size();
+    if (rttWinCount_ < rttWin_.size()) rttWinCount_++;
+
+    std::array<float, 5> sorted{};
+    for (size_t i = 0; i < rttWinCount_; i++) sorted[i] = rttWin_[i];
+    std::sort(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(rttWinCount_));
+    const float med = sorted[rttWinCount_ / 2];
+
+    std::array<float, 5> devs{};
+    for (size_t i = 0; i < rttWinCount_; i++) devs[i] = std::abs(rttWin_[i] - med);
+    std::sort(devs.begin(), devs.begin() + static_cast<std::ptrdiff_t>(rttWinCount_));
+    const float mad = devs[rttWinCount_ / 2];
+
+    if (!haveRtt_ || rttWinCount_ <= 3) {
+        // During the first 3 probes, track the median/MAD directly so a single handshake/ECDH startup spike
+        // clears within < 0.75 s instead of decaying slowly for 5+ seconds.
+        srtt_ = med;
+        rttvar_ = rttWinCount_ == 1 ? std::clamp(med * 0.15f, 0.0f, 15.0f) : mad;
         haveRtt_ = true;
     } else {
-        rttvar_ = 0.75f * rttvar_ + 0.25f * std::abs(srtt_ - ms);
-        srtt_ = 0.875f * srtt_ + 0.125f * ms;
+        const float dev = std::max(std::abs(med - srtt_), mad);
+        rttvar_ = 0.75f * rttvar_ + 0.25f * dev;
+        srtt_ = 0.80f * srtt_ + 0.20f * med;
     }
+    stats_.rttMs = srtt_;
+    stats_.rttVarMs = rttvar_;
 }
 
 uint32_t Link::rto() const {
@@ -683,7 +748,12 @@ void Link::onAck(uint64_t ack, uint64_t lo, uint64_t hi, uint32_t now) {
     if (ack == 0 || ack > sendSeq_) return;
     SentPacket& top = ring_[ack % kRing];
     if (top.seq == ack && !top.settled) {
-        rttSample(static_cast<float>(now - top.at));
+        // Delayed piggyback ACKs include peer script-frame wait (up to 55+ ms on 18 Hz VODKA).
+        // Only use them as a coarse seed when no active kPong RTT has arrived recently.
+        if (!havePongRtt_ || static_cast<int32_t>(now - lastPongAt_) >= 2000) {
+            const int32_t sampleMs = static_cast<int32_t>(now - top.at);
+            if (sampleMs >= 0) rttSample(static_cast<float>(sampleMs));
+        }
         settle(top, true, now);
     }
     for (int i = 0; i < 128; i++) {
@@ -694,9 +764,9 @@ void Link::onAck(uint64_t ack, uint64_t lo, uint64_t hi, uint32_t now) {
     }
     // Three later packets got through and this one not, and it is older than a round trip: lost (fast
     // retransmit; the time keeps a packet that is merely overtaken from counting as lost, as in QUIC).
-    const uint32_t late = haveRtt_ ? static_cast<uint32_t>(srtt_ * 1.125f) + 1 : 0;
+    const int32_t late = haveRtt_ ? static_cast<int32_t>(srtt_ * 1.125f) + 1 : 0;
     for (auto& p : ring_)
-        if (!p.settled && p.seq + 3 <= ack && now - p.at >= late) settle(p, false, now);
+        if (!p.settled && p.seq + 3 <= ack && static_cast<int32_t>(now - p.at) >= late) settle(p, false, now);
 }
 
 // ---- Outgoing -----------------------------------------------------------------------------------------------------
@@ -768,15 +838,17 @@ void Link::emit(std::vector<uint8_t>& body, std::vector<uint32_t>& pieces, uint3
     stats_.packetsOut++;
     lastSent_ = now;
     ackDue_ = false;
+    immediateFlushDue_ = false;
     body.clear();
     pieces.clear();
 }
 
-void Link::flush(uint32_t now) {
+void Link::flush(uint32_t now, uint64_t nowUs) {
     if (!keyed_ || !peer_) {
         states_.clear();
         return;
     }
+    const uint64_t us = nowUs ? nowUs : static_cast<uint64_t>(now) * 1000ull;
     std::vector<uint8_t> body;
     std::vector<uint32_t> ids;
     body.reserve(kRoom);
@@ -795,11 +867,13 @@ void Link::flush(uint32_t now) {
                      [](const QueuedState& a, const QueuedState& b) { return a.priority < b.priority; });
     if (budgetBps_) {
         const float cap = std::max(static_cast<float>(budgetBps_) / 5, 256.f);
-        budgetTokens_ = std::min(cap, budgetTokens_ + static_cast<float>(now - budgetAt_) * budgetBps_ / 1000.f);
+        const int32_t bdt = std::max<int32_t>(0, static_cast<int32_t>(now - budgetAt_));
+        budgetTokens_ = std::min(cap, budgetTokens_ + static_cast<float>(bdt) * budgetBps_ / 1000.f);
     }
     budgetAt_ = now;
-    if (now - stateWindowAt_ >= 1000) {
-        stats_.stateBps = now - stateWindowAt_ >= 2000 ? 0 : stateWindow_;
+    const int32_t swDt = static_cast<int32_t>(now - stateWindowAt_);
+    if (swDt >= 1000) {
+        stats_.stateBps = swDt >= 2000 ? 0 : stateWindow_;
         stateWindow_ = 0;
         stateWindowAt_ = now;
     }
@@ -847,9 +921,23 @@ void Link::flush(uint32_t now) {
             p.due = now + std::min<uint32_t>(backoff, 2000);
         }
     }
-    if (body.empty() && now - lastSent_ >= kIdlePingMs) {  // nothing to say: a ping keeps acks and the RTT fresh
+    // Active 4-Hz RTT probe even during steady traffic (5 bytes, kProtocol=5 compatible), plus idle keepalive.
+    const int32_t pingInterval = static_cast<int32_t>(havePongRtt_ ? kPingEveryMs : kIdlePingMs);
+    const bool wantPing =
+        (state_ == State::Connected && static_cast<int32_t>(now - lastPingSent_) >= pingInterval) ||
+        (body.empty() && static_cast<int32_t>(now - lastSent_) >= static_cast<int32_t>(kIdlePingMs));
+    if (wantPing) {
+        room(5);
+        uint32_t tok = ++pingSeq_;
+        if (tok == 0) tok = ++pingSeq_;
+        PendingPing& pp = pendingPings_[tok % kPendingPings];
+        pp.token = tok;
+        pp.sentUs = us;
+        pp.sentMs = now;
+        pp.valid = true;
+        lastPingSent_ = now;
         body.push_back(kPing);
-        body.insert(body.end(), reinterpret_cast<const uint8_t*>(&now), reinterpret_cast<const uint8_t*>(&now) + 4);
+        body.insert(body.end(), reinterpret_cast<const uint8_t*>(&tok), reinterpret_cast<const uint8_t*>(&tok) + 4);
         if (log_) log_->onCtrl(true, CtrlKind::Ping, 5);
     }
     if (!body.empty() || ackDue_) emit(body, ids, now);

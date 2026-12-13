@@ -34,6 +34,7 @@ std::vector<uint8_t> encodeEvent(const ProfileEvent& e) {
         w.str(e.mods[i].name.substr(0, 64));
         w.str(e.mods[i].version.substr(0, 32));
     }
+    if (e.coopFlags != 0) w.u8(e.coopFlags);
     return w.bytes();
 }
 
@@ -74,6 +75,7 @@ bool decodeEvent(const std::vector<uint8_t>& message, ProfileEvent& out) {
     out.version = r.u32();
     if (!r.ok()) return false;
     out.mods.clear();
+    out.coopFlags = 0;
     out.haveMods = !r.atEnd();
     if (!out.haveMods) return true;
     const uint16_t n = r.u16();
@@ -83,6 +85,7 @@ bool decodeEvent(const std::vector<uint8_t>& message, ProfileEvent& out) {
         m.version = r.str();
         if (r.ok()) out.mods.push_back(std::move(m));
     }
+    if (r.ok() && !r.atEnd()) out.coopFlags = r.u8();
     return r.ok();
 }
 

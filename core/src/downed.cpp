@@ -118,6 +118,7 @@ void DownedSync::reset(bool host, uint32_t /*now*/) {
     localBleedoutLeftMs_ = 0;
     peerBleedoutLeftMs_ = 0;
     graceUntilMs_ = 0;
+    beingRevivedSinceMs_ = 0;
     peerDownPos_ = {};
     lastTickMs_ = 0;
     haveTick_ = false;
@@ -140,6 +141,7 @@ void DownedSync::cancelOnDisconnect(uint32_t /*now*/) {
     peerPhase_ = DownedPhase::Alive;
     localBleedoutLeftMs_ = 0;
     peerBleedoutLeftMs_ = 0;
+    beingRevivedSinceMs_ = 0;
     giveUpHeldMs_ = 0;
     giveUpProgress_ = 0.f;
     revivingPeer_ = false;
@@ -181,6 +183,7 @@ void DownedSync::startBothDownRespawn(Vec3 myPos, uint32_t now) {
     peerPhase_ = DownedPhase::Respawning;
     localBleedoutLeftMs_ = 0;
     peerBleedoutLeftMs_ = 0;
+    beingRevivedSinceMs_ = 0;
     giveUpHeldMs_ = 0;
     giveUpProgress_ = 0.f;
     revivingPeer_ = false;
@@ -273,6 +276,7 @@ void DownedSync::onEvent(const DownedEvent& ev, uint32_t now) {
     case DownedOp::ReviveStart:
         if (localPhase_ == DownedPhase::Downed) {
             localPhase_ = DownedPhase::BeingRevived;
+            beingRevivedSinceMs_ = now ? now : 1u;
             giveUpHeldMs_ = 0;
             giveUpProgress_ = 0.f;
             setNotice("Partner is reviving you…", "Mitspieler belebt dich wieder…", 0);
@@ -282,6 +286,7 @@ void DownedSync::onEvent(const DownedEvent& ev, uint32_t now) {
     case DownedOp::ReviveCancel:
         if (localPhase_ == DownedPhase::BeingRevived) {
             localPhase_ = DownedPhase::Downed;
+            beingRevivedSinceMs_ = 0;
             setNotice("Revive interrupted", "Wiederbelebung abgebrochen", 2);
         }
         break;
@@ -291,6 +296,7 @@ void DownedSync::onEvent(const DownedEvent& ev, uint32_t now) {
             const uint8_t hp = ev.reviveHpPct >= 20 ? ev.reviveHpPct : cfg_.reviveHpPct;
             localPhase_ = DownedPhase::Grace;
             graceUntilMs_ = now + cfg_.graceMs;
+            beingRevivedSinceMs_ = 0;
             localBleedoutLeftMs_ = 0;
             giveUpHeldMs_ = 0;
             giveUpProgress_ = 0.f;
@@ -357,7 +363,37 @@ DownedDrain DownedSync::tick(uint32_t now, bool giveUpHeld, bool reviveHeld, flo
         peerBleedoutLeftMs_ = peerBleedoutLeftMs_ > dt ? peerBleedoutLeftMs_ - dt : 0;
     }
 
-    // 3. Local downed bleedout & Give-Up hold.
+    // 3. Local downed bleedout, BeingRevived failsafe timeout (OV-27), & Give-Up hold.
+    if (localPhase_ == DownedPhase::BeingRevived) {
+        const uint32_t timeoutMs = cfg_.reviveHoldMs + kBeingRevivedTimeoutMarginMs;
+        if (beingRevivedSinceMs_ != 0 && timeDiff(now, beingRevivedSinceMs_) >= static_cast<int32_t>(timeoutMs)) {
+            localPhase_ = DownedPhase::Downed;
+            beingRevivedSinceMs_ = 0;
+            stats_.revivesCancelled++;
+            setNotice("Revive timed out — partner can retry or hold Backspace to give up",
+                      "Wiederbelebung abgelaufen — erneut beleben oder Rücktaste zum Aufgeben", 2);
+        } else if (giveUpHeld) {
+            // OV-27 emergency escape: victim can still hold Give-Up (Backspace) if stuck in BeingRevived.
+            giveUpHeldMs_ += dt;
+            giveUpProgress_ = std::min(1.f, static_cast<float>(giveUpHeldMs_) / static_cast<float>(cfg_.giveUpHoldMs));
+            if (giveUpHeldMs_ >= cfg_.giveUpHoldMs) {
+                localPhase_ = DownedPhase::Respawning;
+                beingRevivedSinceMs_ = 0;
+                localBleedoutLeftMs_ = 0;
+                giveUpHeldMs_ = 0;
+                giveUpProgress_ = 0.f;
+                stats_.giveUps++;
+                stats_.coopRespawns++;
+                emit(DownedOp::GiveUp, 0, 0, 100, myPos, now);
+                emit(DownedOp::Respawn, 0, 0, 100, myPos, now);
+                pending_.actions.push_back({DownedActionKind::CoopRespawn, 100, cfg_.skyCamRespawn, false});
+                setNotice("Gave up — co-op respawn beside partner", "Aufgegeben — Koop-Respawn beim Mitspieler", 2);
+            }
+        } else {
+            giveUpHeldMs_ = 0;
+            giveUpProgress_ = 0.f;
+        }
+    }
     if (localPhase_ == DownedPhase::Downed) {
         if (localBleedoutLeftMs_ > dt) {
             localBleedoutLeftMs_ -= dt;

@@ -211,20 +211,25 @@ bool deleteEntity(Entity& e) {
 namespace {
 
 Move moveOf(Entity p, bool inVehicle) {
-    if (ENTITY::IS_ENTITY_DEAD(p)) return Move::Dead;
+    const auto& lf = localFrame();
+    const bool dead = (lf.valid && p == lf.me) ? lf.meDead : (ENTITY::IS_ENTITY_DEAD(p) != FALSE);
+    if (dead) return Move::Dead;
     if (inVehicle) return Move::Vehicle;
     if (PED::IS_PED_RAGDOLL(p)) return Move::Ragdoll;
-    if (PED::IS_PED_SWIMMING_UNDER_WATER(p)) return Move::Dive;
-    if (PED::IS_PED_SWIMMING(p)) return Move::Swim;
+    if (PED::IS_PED_SWIMMING(p))
+        return PED::IS_PED_SWIMMING_UNDER_WATER(p) ? Move::Dive : Move::Swim;
     if (PED::_IS_PED_CLIMBING_LADDER(p)) return Move::Ladder;
     if (PED::IS_PED_VAULTING(p)) return Move::Vault;
     if (PED::IS_PED_CLIMBING(p)) return Move::Climb;
-    if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) return Move::FreeFall;
-    const bool air = ENTITY::IS_ENTITY_IN_AIR(p);
-    if (air && ecs::canUsePedIntelligence(p) && PED::GET_PED_PARACHUTE_STATE(p) == 2) return Move::Parachute;
+    const bool air = ENTITY::IS_ENTITY_IN_AIR(p) != FALSE;
+    if (air) {
+        if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) return Move::FreeFall;
+        if (ecs::canUsePedIntelligence(p) && PED::GET_PED_PARACHUTE_STATE(p) == 2) return Move::Parachute;
+        if (PED::IS_PED_JUMPING(p)) return Move::Jump;
+        if (PED::IS_PED_FALLING(p)) return Move::Fall;
+        return Move::Jump;  // IS_PED_JUMPING can stay false under larp
+    }
     if (PED::IS_PED_JUMPING(p)) return Move::Jump;
-    if (PED::IS_PED_FALLING(p)) return Move::Fall;
-    if (air) return Move::Jump;  // IS_PED_JUMPING can stay false under larp
     if (PED::IS_PED_GOING_INTO_COVER(p) || PED::IS_PED_AIMING_FROM_COVER(p)) return Move::Cover;
     if (PED::IS_PED_DUCKING(p)) return Move::Duck;
     if (TASK::IS_PED_SPRINTING(p)) return Move::Sprint;
@@ -331,31 +336,34 @@ bool LocalReader::readCombat(uint32_t now, CombatState& out) {
     if (!(lf.valid ? lf.meValid : (me.valid() && ENTITY::DOES_ENTITY_EXIST(me)))) return false;
     out.timeMs = now;
     out.weapon = WEAPON::GET_SELECTED_PED_WEAPON(me);
-    const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me);
+    if (me != cachedMetaPed_ || cachedUnarmedHash_ == 0) {
+        cachedUnarmedHash_ = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me);
+    }
+    const uint32_t unarmed = cachedUnarmedHash_;
     if (out.weapon == unarmed) out.weapon = 0;
-    const int player = (lf.valid && lf.playerId >= 0) ? lf.playerId : PLAYER::PLAYER_ID();
-    // Aiming, by every getter there is (T50b: the puppet never aimed a whole second; which one holds is logged).
-    const bool free = PLAYER::IS_PLAYER_FREE_AIMING(player), target = PLAYER::IS_PLAYER_TARGETTING_ANYTHING(player);
-    const bool aimCam = CAM::IS_AIM_CAM_ACTIVE(), third = PLAYER::_IS_PLAYER_THIRD_PERSON_AIMING();
-    const bool pedAim = PED::_IS_PED_AIMING(me);
-    const int state = PLAYER::GET_LOCAL_PLAYER_AIM_STATE();
-    const bool aiming = out.weapon && (free || target || aimCam || third || pedAim);
-    const int sig = (free ? 1 : 0) | (target ? 2 : 0) | (aimCam ? 4 : 0) | (third ? 8 : 0) | (pedAim ? 16 : 0) | (state << 8);
-    if (sig != aimSig_ && aimLogs_ < 60) {
-        aimLogs_++;
-        aimSig_ = sig;
-        const Vector3 f = ENTITY::GET_ENTITY_FORWARD_VECTOR(me);
-        char b[220];
-        snprintf(b, sizeof(b), "LuzLink: combat: you aim: free %d target %d cam %d third %d ped %d state %d; forward "
-                 "(%.2f, %.2f)", free, target, aimCam, third, pedAim, state, f.x, f.y);
-        logLine(b);
+    // Skip aim/reload spinlock natives completely while unarmed; when armed, use the two reliable GTA VI getters.
+    bool aiming = false;
+    bool reloading = false;
+    if (out.weapon != 0) {
+        const bool aimCam = CAM::IS_AIM_CAM_ACTIVE() != FALSE;
+        const bool pedAim = aimCam || (PED::_IS_PED_AIMING(me) != FALSE);
+        aiming = pedAim;
+        reloading = PED::IS_PED_RELOADING(me) != FALSE;
+        const int sig = (aimCam ? 1 : 0) | (pedAim ? 2 : 0);
+        if (sig != aimSig_ && aimLogs_ < 16) {
+            aimLogs_++;
+            aimSig_ = sig;
+            char b[160];
+            snprintf(b, sizeof(b), "LuzLink: combat: you aim: cam %d ped %d", aimCam ? 1 : 0, pedAim ? 1 : 0);
+            logLine(b);
+        }
     }
     // S5.2: a silencer on it (weapon object flag, docs/research/combat.md §6): the partner hears no bang.
     // No silencer check yet: the "_IS_PED_CURRENT_WEAPON_SILENCED" hash is _IS_PED_CURRENT_WEAPON_HOLSTERED in VI
     // (natives check 2026-12-13), so it marked holstered guns as silenced. The partner always hears the shot.
     const bool silenced = false;
     out.flags = static_cast<uint8_t>((out.weapon ? kArmed : 0) | (aiming ? kAiming : 0) |
-                                     (PED::IS_PED_RELOADING(me) ? kReloading : 0) | (silenced ? kSilenced : 0));
+                                     (reloading ? kReloading : 0) | (silenced ? kSilenced : 0));
     // The point aimed at: 50 m along the camera. Its rotation came as radians in T-W1 (pitch -0.39, yaw -1.00);
     // taken as degrees should it ever exceed a turn.
     const Vec3 cam = fromGame(CAM::GET_FINAL_RENDERED_CAM_COORD());
@@ -386,18 +394,27 @@ bool LocalReader::readVitals(uint32_t now, VitalsState& out) {
     const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
     if (!(lf.valid ? lf.meValid : (me.valid() && ENTITY::DOES_ENTITY_EXIST(me)))) return false;
 
-    const int hp = ENTITY::GET_ENTITY_HEALTH(me);
-    const int maxHp = ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE);
+    const bool pedChanged = me != cachedMetaPed_;
+    if (pedChanged || !maxMetaAt_ || timeDiff(now, maxMetaAt_) >= 5000) {
+        cachedMetaPed_ = me;
+        maxMetaAt_ = now ? now : 1u;
+        cachedMaxHp_ = ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE);
+        lastStaminaMax_ = PED::_GET_PED_MAX_STAMINA(me);
+        for (size_t i = 0; i < kArmourZones; ++i)
+            lastArmour_.max[i] = PED::VI_GET_PED_VITAL_MAX(me, static_cast<int>(i));
+    }
+    const int hp = (lastHpAt_ == now && !pedChanged) ? lastHpRead_ : ENTITY::GET_ENTITY_HEALTH(me);
+    const int maxHp = cachedMaxHp_;
     const bool isDead = lf.valid ? lf.meDead : (ENTITY::IS_ENTITY_DEAD(me) != FALSE);
     const bool hpDropped = lastRawHp_ >= 0 && hp < lastRawHp_;
     lastRawHp_ = hp;
 
-    // Stamina and body-part armour are sampled at ~5 Hz (or immediately on an HP drop).
-    if (!slowVitalsAt_ || hpDropped || timeDiff(now, slowVitalsAt_) >= 200) {
-        slowVitalsAt_ = now ? now : 1;
+    // Stamina and body-part armour currents are sampled at ~3 Hz (or immediately on an HP drop); maxes cached 5 s.
+    if (!slowVitalsAt_ || pedChanged || hpDropped || timeDiff(now, slowVitalsAt_) >= 350) {
+        slowVitalsAt_ = now ? now : 1u;
         lastStamina_ = PED::_GET_PED_STAMINA(me);
-        lastStaminaMax_ = PED::_GET_PED_MAX_STAMINA(me);
-        lastArmour_ = readArmourZones(me);
+        for (size_t i = 0; i < kArmourZones; ++i)
+            lastArmour_.cur[i] = PED::VI_GET_PED_VITAL(me, static_cast<int>(i));
 
         // One-shot diagnostic probe log whenever GTA VI body-part armour slots change.
         const std::string probe = lastArmour_.probeString();
@@ -416,8 +433,11 @@ bool LocalReader::readVitals(uint32_t now, VitalsState& out) {
         }
     }
 
-    const bool inv = ENTITY::GET_ENTITY_CAN_BE_DAMAGED(me) == FALSE;
-    out = makeVitals(now, hp, maxHp, isDead, lastArmour_, lastStamina_, lastStaminaMax_, inv);
+    if (!invCheckedAt_ || pedChanged || timeDiff(now, invCheckedAt_) >= 500) {
+        invCheckedAt_ = now ? now : 1u;
+        cachedInvincible_ = ENTITY::GET_ENTITY_CAN_BE_DAMAGED(me) == FALSE;
+    }
+    out = makeVitals(now, hp, maxHp, isDead, lastArmour_, lastStamina_, lastStaminaMax_, cachedInvincible_);
     return true;
 }
 
@@ -436,7 +456,21 @@ bool LocalReader::read(uint32_t now, PedState& ped, VehicleState& veh, bool& has
     lastPos_ = pos, lastAt_ = now, known_ = true;
     ped.heading = wrapAngle((lf.valid ? lf.myHeading : ENTITY::GET_ENTITY_HEADING(me)) / kHeadingScale);
     ped.model = (lf.valid && lf.myModel) ? lf.myModel : modelOf(me);
-    const int hp = ENTITY::GET_ENTITY_HEALTH(me), max = ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE);
+    if (me != cachedMetaPed_ || !maxMetaAt_ || timeDiff(now, maxMetaAt_) >= 5000) {
+        cachedMaxHp_ = ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE);
+        if (me != cachedMetaPed_) {
+            cachedUnarmedHash_ = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me);
+            lastStaminaMax_ = PED::_GET_PED_MAX_STAMINA(me);
+            for (size_t i = 0; i < kArmourZones; ++i)
+                lastArmour_.max[i] = PED::VI_GET_PED_VITAL_MAX(me, static_cast<int>(i));
+            cachedMetaPed_ = me;
+        }
+        maxMetaAt_ = now ? now : 1u;
+    }
+    const int hp = ENTITY::GET_ENTITY_HEALTH(me);
+    lastHpRead_ = hp;
+    lastHpAt_ = now;
+    const int max = cachedMaxHp_;
     ped.health = static_cast<uint8_t>(max > 0 ? std::fmin(100.f, std::fmax(0.f, 100.f * hp / max)) : 100);
 
     const bool inVehicle = lf.valid ? lf.inVehicle : (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) != FALSE);
@@ -817,6 +851,17 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
         const int seat = s.seat == kNoSeat ? -1 : static_cast<int>(s.seat) - 1;
         if (seat < kSeatDriver || seat > kSeatMaxPassenger) return;
         const bool seatChanged = seated_ && (seat != seatedSeat_);
+        if (seated_ && !seatChanged) {
+            // OV-24: verify puppet is still genuinely seated inside veh_ on the expected seat.
+            const bool stillInVeh =
+                PED::IS_PED_IN_ANY_VEHICLE(ped_, FALSE, FALSE, FALSE) != FALSE &&
+                PED::GET_VEHICLE_PED_IS_USING(ped_, FALSE) == veh_;
+            const bool seatOk = !sharedCar_ || VEHICLE::GET_PED_IN_VEHICLE_SEAT(veh_, seat) == ped_;
+            if (!stillInVeh || !seatOk) {
+                seated_ = false;
+                seatedSeat_ = -2;
+            }
+        }
         if (!seated_ || seatChanged) {
             const Entity occupant = sharedCar_ ? VEHICLE::GET_PED_IN_VEHICLE_SEAT(veh_, seat) : Entity{};
             if (occupant.valid() && occupant != ped_) {
@@ -829,7 +874,7 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
                 natural ? ENTITY::GET_ENTITY_SPEED(veh_) : 0.f, occupant == ped_, nowMs());
             if (step == BoardingStep::Start) {
                 TASK::CLEAR_PED_TASKS(ped_, FALSE, FALSE);
-                TASK::TASK_ENTER_VEHICLE(ped_, veh_, 3500, seat, 2.f, 1);
+                TASK::TASK_ENTER_VEHICLE(ped_, veh_, static_cast<int>(Boarding::kTimeoutMs), seat, 2.f, 1);
                 lastOrder_ = 0;
                 return;
             }
@@ -840,6 +885,15 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
                 lastOrder_ = 0;
                 if (ecs::canUsePedSeat(ped_)) PED::SET_PED_INTO_VEHICLE(ped_, veh_, seat);
                 if (!sharedCar_ || seat == -1) VEHICLE::SET_VEHICLE_ENGINE_ON(veh_, TRUE, TRUE, FALSE);
+                // OV-24: never commit seated_ = true unless the engine actually placed the ped inside veh_.
+                const bool inVehNow =
+                    PED::IS_PED_IN_ANY_VEHICLE(ped_, FALSE, FALSE, FALSE) != FALSE &&
+                    PED::GET_VEHICLE_PED_IS_USING(ped_, FALSE) == veh_;
+                if (!inVehNow) {
+                    boarding_ = {natural ? static_cast<NetId>(s.vehicle) : NetId{0}, seat,
+                                 nowMs() - Boarding::kTimeoutMs};
+                    return;
+                }
             }
             seated_ = true;
             seatedSeat_ = seat;

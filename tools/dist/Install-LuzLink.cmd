@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title LuzLink v0.14.0 - 1-Klick-Installation (GTA VI Koop)
+title LuzLink v0.15.0 - 1-Klick-Installation (GTA VI Koop)
 echo ============================================================
-echo   LuzLink v0.14.0 - 1-Klick-Installation (GTA VI 1.0.2.1)
+echo   LuzLink v0.15.0 - 1-Klick-Installation (GTA VI 1.0.2.1)
 echo ============================================================
 echo.
 
@@ -29,10 +29,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Copy-Item (Join-Path $payloadMods 'Luz\LuzLink.asi') (Join-Path $mods 'Luz\LuzLink.asi') -Force;" ^
   "Copy-Item (Join-Path $payloadMods 'Luz\LuzLink.luz.json') (Join-Path $mods 'Luz\LuzLink.luz.json') -Force;" ^
   "Write-Host 'Dateien installiert nach:' $mods -ForegroundColor Green;" ^
-  "$ruleName = 'LuzLink Co-op UDP (27314-27339)';" ^
-  "$fwCmd = \"if (-not (Get-NetFirewallRule -DisplayName '$ruleName' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName '$ruleName' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27314-27339 -Profile Private | Out-Null }\";" ^
+  "$ruleName = 'LuzLink Co-op UDP (27314-27340)';" ^
+  "$fwCmd = \"if (-not (Get-NetFirewallRule -DisplayName '$ruleName' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName '$ruleName' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 27314-27340 -Profile Private | Out-Null }\";" ^
   "$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);" ^
-  "try { if ($isAdmin) { Invoke-Expression $fwCmd } else { Write-Host 'Trage Windows-Defender-Firewall-Regel (UDP 27314-27339, Privates Netz) ein...' -ForegroundColor Yellow; Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command',$fwCmd) }; Write-Host 'Firewall-Regel aktiv: ' $ruleName -ForegroundColor Green } catch { Write-Host 'Hinweis: Firewall-Regel konnte nicht automatisch gesetzt werden (Admin abgelehnt). Bei Verbindungsproblemen UDP 27314-27339 im privaten Profil freigeben.' -ForegroundColor Yellow }" ^
+  "try { if ($isAdmin) { Invoke-Expression $fwCmd } else { Write-Host 'Trage Windows-Defender-Firewall-Regel (UDP 27314-27340, Privates Netz) ein...' -ForegroundColor Yellow; Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command',$fwCmd) }; Write-Host 'Firewall-Regel aktiv: ' $ruleName -ForegroundColor Green } catch { Write-Host 'Hinweis: Firewall-Regel konnte nicht automatisch gesetzt werden (Admin abgelehnt). Bei Verbindungsproblemen UDP 27314-27340 im privaten Profil freigeben.' -ForegroundColor Yellow }" ^
   "Write-Host ''; Write-Host 'FERTIG! GTA VI (Build 1794606036) starten, F4 druecken und per Discord oder LZ-... Einladungscode beitreten.' -ForegroundColor Cyan"
 
 if errorlevel 1 (

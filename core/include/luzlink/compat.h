@@ -10,7 +10,7 @@
 namespace luzlink {
 
 // LuzLink's own version, major << 16 | minor << 8 | patch, as LuzHook writes its own.
-constexpr uint32_t kLinkVersion = 0x000E00;  // 0.14.0: S12.4 companion, S12.6 resync, S12.8/9 installer & S13 Discord RPC
+constexpr uint32_t kLinkVersion = 0x000F00;  // 0.15.0: S14 Focus Menu & Zero-Lag HUD, S16 Map UI, Preflight Safety & OV-24..27 Perf
 
 std::string versionText(uint32_t v);  // "0.7.0"; "?" for 0
 
@@ -22,7 +22,7 @@ enum class Fit : uint8_t { Same, Warn, Block, Unknown };
 
 // One line of the comparison (the card shows one per kind).
 struct Check {
-    enum class Kind : uint8_t { Game, Link, Hook, Leads, Mods, Story };
+    enum class Kind : uint8_t { Game, Link, Hook, Leads, Mods, Story, Readiness };
     Kind kind;
     Fit fit;
     std::string mine, theirs;      // as shown: "0.7.0", "Jason", "4 mods"
@@ -39,6 +39,9 @@ std::vector<Check> compare(const PeerInfo& me, const PeerInfo& peer, const std::
 // S1.3* / S8.1*: appends a non-blocking Story-progress compatibility check derived from StoryDigest (Sub-Op 24).
 void appendStoryCheck(std::vector<Check>& checks, bool known, bool match, uint64_t myDigest, uint64_t peerDigest,
                       bool guest);
+
+// Appends a non-blocking Jason/Lucia story-switch readiness check exchanged via Ev::Profile::coopFlags.
+void appendReadinessCheck(std::vector<Check>& checks, uint8_t myCoopFlags, uint8_t peerCoopFlags);
 
 Fit worst(const std::vector<Check>& checks);
 

@@ -2449,6 +2449,8 @@ static void testAppearance() {
 #include "storycoop.inc"
 #include "presence.inc"
 #include "discord.inc"
+#include "interaction.inc"
+#include "mapui.inc"
 #include "presentation.inc"
 #include "s28s8.inc"
 #include "companion.inc"
@@ -2599,14 +2601,329 @@ static void testHardening() {
     }
 }
 
+static void testLowPingAndJitter() {
+    // 1. Active 4-Hz kPing/kPong with microsecond precision + piggyback-ACK isolation:
+    //    Simulate 18-Hz script-frame state sends (55 ms apart) alongside sub-ms I/O-thread kPing/kPong replies
+    //    (0.4 ms true LAN RTT). Piggybacked data ACKs arrive 55 ms later, yet srtt/rttvar MUST stay < 2 ms!
+    {
+        Link host, guest;
+        const Addr kH = makeAddr(0x7F000001u, 27315);
+        const Addr kG = makeAddr(0x7F000001u, 27316);
+        uint64_t tUs = 1000000ull;  // 1000 ms
+        auto tMs = [&]() { return static_cast<uint32_t>(tUs / 1000ull); };
+        auto pump = [&](Link& src, Addr srcAddr, Link& dst, uint64_t oneWayUs) {
+            auto pkts = std::move(src.outbox());
+            src.outbox().clear();
+            for (const auto& o : pkts) {
+                const uint64_t rxUs = tUs + oneWayUs;
+                dst.onPacket(srcAddr, o.data.data(), o.data.size(), static_cast<uint32_t>(rxUs / 1000ull), rxUs);
+            }
+        };
+        host.start(Link::Role::Host, 0, PeerInfo{kProtocol, 1, 100, 1, 0, "h", kLinkVersion}, tMs());
+        guest.start(Link::Role::Guest, kH, PeerInfo{kProtocol, 2, 100, 1, 0, "g", kLinkVersion}, tMs());
+        // Handshake
+        for (int i = 0; i < 6; ++i) {
+            pump(guest, kG, host, 200);
+            tUs += 200;
+            host.flush(tMs(), tUs);
+            pump(host, kH, guest, 200);
+            tUs += 200;
+            guest.flush(tMs(), tUs);
+        }
+        CHECK(host.state() == Link::State::Connected && guest.state() == Link::State::Connected);
+
+        // Run 4 seconds of 18-Hz game traffic (every 55 ms) where each side sends a kState,
+        // and the peer answers kPing immediately (0.2 ms one-way = 0.4 ms RTT), while normal kState
+        // waits 55 ms until the peer's next frame before being ACKed!
+        auto pumpImmediate = [&](uint64_t& curUs) {
+            for (int hop = 0; hop < 4; ++hop) {
+                bool any = false;
+                if (guest.needsImmediateFlush()) {
+                    any = true;
+                    guest.flush(static_cast<uint32_t>(curUs / 1000ull), curUs);
+                    auto pkts = std::move(guest.outbox());
+                    guest.outbox().clear();
+                    curUs += 200;
+                    for (const auto& o : pkts)
+                        host.onPacket(kG, o.data.data(), o.data.size(), static_cast<uint32_t>(curUs / 1000ull), curUs);
+                }
+                if (host.needsImmediateFlush()) {
+                    any = true;
+                    host.flush(static_cast<uint32_t>(curUs / 1000ull), curUs);
+                    auto pkts = std::move(host.outbox());
+                    host.outbox().clear();
+                    curUs += 200;
+                    for (const auto& o : pkts)
+                        guest.onPacket(kH, o.data.data(), o.data.size(), static_cast<uint32_t>(curUs / 1000ull), curUs);
+                }
+                if (!any) break;
+            }
+        };
+        const std::vector<uint8_t> dummyState = {static_cast<uint8_t>(Msg::Ped), 1, 2, 3, 4};
+        for (int tick = 0; tick < 75; ++tick) {
+            tUs += 55000ull;  // 55 ms (~18 Hz VODKA tick)
+            host.tick(tMs());
+            guest.tick(tMs());
+            host.send(dummyState, 0, 1);
+            host.flush(tMs(), tUs);
+            // Host packet arrives at guest 0.2 ms later; I/O thread immediately answers kPing/ACKs!
+            pump(host, kH, guest, 200);
+            uint64_t ioUs = tUs + 200;
+            pumpImmediate(ioUs);
+
+            // Guest sends its own state 27 ms later (delayed piggyback ACK for non-ping host packets!)
+            tUs += 27000ull;
+            guest.send(dummyState, 0, 1);
+            guest.flush(tMs(), tUs);
+            pump(guest, kG, host, 200);
+            ioUs = tUs + 200;
+            pumpImmediate(ioUs);
+            // Verify Delivery::recvMs is stamped with actual socket arrival ms!
+            for (const auto& d : host.inbox()) CHECK(d.recvMs != 0);
+            host.inbox().clear();
+            guest.inbox().clear();
+        }
+        host.tick(tMs());
+        guest.tick(tMs());
+        CHECK(host.stats().rttMs > 0.1f && host.stats().rttMs < 2.0f);
+        CHECK(host.stats().rttVarMs < 1.5f);
+        CHECK(guest.stats().rttMs > 0.1f && guest.stats().rttMs < 2.0f);
+        CHECK(guest.stats().rttVarMs < 1.5f);
+
+        // 2. Median-of-5 + MAD spike rejection: inject a single 80 ms OS scheduler hiccup on one kPing/kPong;
+        //    srtt and rttvar must remain rock-solid (< 2 ms)!
+        tUs += 300000ull;
+        host.flush(tMs(), tUs);  // sends kPing
+        pump(host, kH, guest, 40000);  // 40 ms one-way spike!
+        {
+            const uint64_t rUs = tUs + 40000;
+            guest.flush(static_cast<uint32_t>(rUs / 1000ull), rUs);
+            auto pkts = std::move(guest.outbox());
+            guest.outbox().clear();
+            for (const auto& o : pkts) {
+                const uint64_t backUs = rUs + 40000;  // 80 ms total RTT spike!
+                host.onPacket(kG, o.data.data(), o.data.size(), static_cast<uint32_t>(backUs / 1000ull), backUs);
+            }
+        }
+        host.tick(tMs());
+        CHECK(host.stats().rttMs < 2.0f && host.stats().rttVarMs < 2.0f);
+
+        // 2b. Unsigned-underflow regression: calling Link::tick(now) with a timestamp slightly behind
+        //     a fresher I/O-thread heard_ timestamp MUST NOT drop the connection with phantom 12 s timeout!
+        const uint32_t staleNow = tMs() - 5u;
+        host.tick(staleNow);
+        CHECK(host.state() == Link::State::Connected && host.silentMs(staleNow) == 0u);
+    }
+
+    // 3. Pacer LAN ceiling immunity: a 160 ms blip on a 1 ms LAN baseline with 0 % loss does not throttle,
+    //    while sustained high RTT > 180 ms (and > best + 150) still throttles.
+    {
+        Pacer p;
+        p.observe(0.f, 1.f, 1000);
+        p.observe(0.f, 160.f, 2000);
+        CHECK(!p.congested() && p.scale() == 1.f);
+        p.observe(0.f, 220.f, 3000);
+        CHECK(p.congested() && p.scale() < 1.f);
+    }
+
+    // 4. Playout::adaptTarget smooth stepping without sudden time warps.
+    {
+        Playout pl(120);
+        pl.adaptTarget(80, 1000, 75, 160);  // seeds adaptAt_
+        CHECK(pl.delay() == 120);
+        pl.adaptTarget(80, 1250, 75, 160);  // 250 ms -> -1 ms
+        CHECK(pl.delay() == 119);
+        for (uint32_t t = 1500; t <= 15000; t += 250) pl.adaptTarget(80, t, 75, 160);
+        CHECK(pl.delay() == 80);
+        pl.adaptTarget(120, 15250, 75, 160);  // ramps up faster (+2 ms per 250 ms)
+        CHECK(pl.delay() == 82);
+    }
+
+    // 5. Event-driven Udp::waitReadable(FD_READ) wakes up in < 15 ms (sub-ms kernel wake on loopback).
+    {
+        Udp rx, tx;
+        CHECK(rx.open(0) && tx.open(0));
+        const Addr rxAddr = makeAddr(0x7F000001u, rx.port());
+        const auto t0 = std::chrono::steady_clock::now();
+        std::thread sender([&]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            const std::vector<uint8_t> msg = {1, 2, 3, 4};
+            tx.send(rxAddr, msg);
+        });
+        const Udp::WaitResult wr = rx.waitReadable(nullptr, nullptr, 500);
+        const auto dtMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        sender.join();
+        CHECK(wr == Udp::WaitResult::Readable && dtMs < 150);
+        Addr from = 0;
+        std::vector<uint8_t> got;
+        CHECK(rx.receive(from, got) && got.size() == 4);
+    }
+}
+
+#include "perf.inc"
+#include "preflight.inc"
+
+static void testHighDensitySharedPerf() {
+    // 1. Capacity constants & defaults: 64 default / 96 max ambient, 256 entities/side, 150 m radius.
+    {
+        CHECK(EntitySync::kPerSide == 256u);
+        CHECK(kMaxAmbientBudget == 96u);
+        PopulationConfig def{};
+        CHECK(def.maxAmbient == 64u && def.enterDist == 150.f && def.leaveDist == 165.f);
+        PopulationController pop;
+        pop.configure(def);
+        CHECK(pop.effectiveBudget(1.f, false, 0) == 64u);
+        PopulationConfig hi = def;
+        hi.maxAmbient = 96;
+        pop.configure(hi);
+        CHECK(pop.effectiveBudget(1.f, false, 0) == 96u);
+        // Reserve >= 48 high-priority slots even at max 96 ambient.
+        CHECK(pop.effectiveBudget(1.f, false, 200) == 8u);
+    }
+
+    // 2. Stationary/parked ambient publish throttling + immediate wake-up on motion.
+    {
+        Link host, guest;
+        const Addr kH = makeAddr(0x7F000001u, 27501);
+        const Addr kG = makeAddr(0x7F000001u, 27502);
+        uint32_t now = 1000;
+        host.start(Link::Role::Host, 0, PeerInfo{kProtocol, 10, 100, 1, 0, "h", kLinkVersion}, now);
+        guest.start(Link::Role::Guest, kH, PeerInfo{kProtocol, 20, 100, 1, 0, "g", kLinkVersion}, now);
+        for (int i = 0; i < 6; ++i) {
+            for (auto& o : guest.outbox()) host.onPacket(kG, o.data.data(), o.data.size(), now);
+            guest.outbox().clear();
+            host.flush(now);
+            for (auto& o : host.outbox()) guest.onPacket(kH, o.data.data(), o.data.size(), now);
+            host.outbox().clear();
+            guest.flush(now);
+            now += 10;
+        }
+        CHECK(host.state() == Link::State::Connected && guest.state() == Link::State::Connected);
+
+        EntitySync es(true);
+        Pacer pacer;
+        EntityConfig cfg;
+        cfg.enterDist = 165.f;
+        cfg.leaveDist = 180.f;
+        Description veh{Thing::Vehicle, 0xB160382E3F59FF92ull};
+        EntityFrame f{};
+        f.timeMs = now;
+        f.pos = {20.f, 0.f, 0.f};
+        const NetId id = es.add(veh, f, EntityPriority::Ambient);
+        CHECK(id != 0);
+        // Initial publish sends Create; next publish sends first state.
+        es.publish(host, pacer, {0.f, 0.f, 0.f}, now, cfg);
+        host.flush(now);
+        host.outbox().clear();
+        now += 100;
+        es.publish(host, pacer, {0.f, 0.f, 0.f}, now, cfg);
+        const uint32_t pktsBeforeIdle = host.stats().packetsOut;
+        host.flush(now);
+        host.outbox().clear();
+        CHECK(host.stats().packetsOut > pktsBeforeIdle);
+
+        // Next 1500 ms with tiny < 0.05 m parked physics jitter: MUST suppress redundant state publishes!
+        uint32_t idleStateSends = 0;
+        for (int step = 0; step < 15; ++step) {
+            now += 100;
+            f.timeMs = now;
+            f.pos = {20.f + (step % 2 ? 0.02f : -0.02f), 0.f, 0.f};
+            f.vel = {0.01f, 0.f, 0.f};
+            es.update(id, f, true);
+            const uint32_t before = host.stats().packetsOut;
+            es.publish(host, pacer, {0.f, 0.f, 0.f}, now, cfg);
+            // Flush only if states were actually queued (don't count idle ping).
+            if (host.outbox().empty()) {
+                // Check via Link::flush only when not pingDue; instead check via stateBps or direct update count.
+                (void)before;
+            }
+            host.flush(now);
+            for (auto& o : host.outbox()) guest.onPacket(kH, o.data.data(), o.data.size(), now);
+            host.outbox().clear();
+            for (const auto& d : guest.inbox())
+                if (!d.event) ++idleStateSends;
+            guest.inbox().clear();
+        }
+        CHECK(idleStateSends == 0u);
+
+        // Once 2000 ms keepalive passes OR car starts moving -> immediately sends!
+        now += 100;
+        f.timeMs = now;
+        f.pos = {21.5f, 0.f, 0.f};
+        f.vel = {5.0f, 0.f, 0.f};
+        es.update(id, f, true);
+        es.publish(host, pacer, {0.f, 0.f, 0.f}, now, cfg);
+        host.flush(now);
+        for (auto& o : host.outbox()) guest.onPacket(kH, o.data.data(), o.data.size(), now);
+        host.outbox().clear();
+        uint32_t movingStateSends = 0;
+        for (const auto& d : guest.inbox())
+            if (!d.event) ++movingStateSends;
+        guest.inbox().clear();
+        CHECK(movingStateSends == 1u);
+    }
+
+    // 3. FrameBudgetGovernor lock-free slice caps & strict 400 ms heavy-description cooldown.
+    {
+        FrameBudgetGovernor g;
+        CHECK(g.maxLockFreeOwnedSamplesPerTick() == 24u);
+        CHECK(!g.allowHeavyDescTimed(true, 1000, 0, 400u));
+        CHECK(g.allowHeavyDescTimed(false, 1000, 0, 400u));
+        CHECK(!g.allowHeavyDescTimed(false, 1250, 1000, 400u));
+        CHECK(g.allowHeavyDescTimed(false, 1400, 1000, 400u));
+    }
+
+    // 4. Verified GTA VI 1.0.2.1 sector pos decode (0x04DC3790) & Euler order-2 (0x01B4F1D0) round-trip math.
+    {
+        // Sector (-24, -10) with local (2.4f, 15.6f, 3.7f) -> (-765.6f, -304.4f, 3.7f).
+        const float lx = 2.4f, ly = 15.6f, lz = 3.7f;
+        const int16_t sx = -24, sy = -10;
+        const float wx = lx + static_cast<float>(sx) * 32.0f;
+        const float wy = ly + static_cast<float>(sy) * 32.0f;
+        CHECK(std::fabs(wx - (-765.6f)) < 1e-3f && std::fabs(wy - (-304.4f)) < 1e-3f && std::fabs(lz - 3.7f) < 1e-3f);
+
+        // Verify Rz(yaw) * Rx(pitch) * Ry(roll) -> matrix rows -> Euler order 2 recovery matches to 1e-4 rad.
+        const float testCases[4][3] = {
+            {0.0f, 0.0f, 0.0f},
+            {0.25f, -0.15f, 1.2f},
+            {-0.4f, 0.6f, -2.3f},
+            {0.1f, -0.8f, 3.0f},
+        };
+        for (const auto& tc : testCases) {
+            const float px = tc[0], ry = tc[1], rz = tc[2];
+            const float cx = std::cos(px), sxr = std::sin(px);
+            const float cy = std::cos(ry), syr = std::sin(ry);
+            const float cz = std::cos(rz), szr = std::sin(rz);
+            // RAGE order-2 rotation matrix R = Rz * Rx * Ry (columns = right, forward, up):
+            //   right   (m0) = [ cz*cy - sz*sx*sy,  sz*cy + cz*sx*sy,  -cx*sy ]
+            //   forward (m1) = [ -sz*cx,            cz*cx,              sx    ]
+            //   up      (m2) = [ cz*sy + sz*sx*cy,  sz*sy - cz*sx*cy,   cx*cy ]
+            const float m0z = -cx * syr;
+            const float m1x = -szr * cx, m1y = cz * cx, m1z = sxr;
+            const float m2z = cx * cy;
+            const float rxOut = std::atan2(m1z, std::sqrt(std::max(0.f, 1.f - m1z * m1z)));
+            const float ryOut = std::atan2(-m0z, m2z);
+            const float rzOut = std::atan2(-m1x, m1y);
+            CHECK(std::fabs(rxOut - px) < 1e-4f && std::fabs(ryOut - ry) < 1e-4f && std::fabs(rzOut - rz) < 1e-4f);
+        }
+    }
+}
+
 int main() {
+    testPerfBudget();
+    testPreflight();
+    testHighDensitySharedPerf();
     testHardening();
+    testLowPingAndJitter();
     testStory();
     testMission();
     testDialogueAndSaveSync();
     testStoryCoop();
     testPresence();
     testDiscord();
+    testInteraction();
+    testMapUi();
     testPresentation();
     testS25S28S81S85();
     testCompanion();

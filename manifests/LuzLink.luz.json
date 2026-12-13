@@ -2,8 +2,8 @@
   "luz": 1,
   "name": "LuzLink",
   "author": "acuteflower",
-  "version": "0.14.0",
-  "description": "Co-op for two: Jason and Lucia, one player each, over an encrypted, reliable channel. F4 opens the co-op card: host with an invite code, join, connection. F9 is the ghost: your own movement played back on the other lead.",
+  "version": "0.15.0",
+  "description": "LuzLink 0.15.0 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): encrypted P2P/LAN/Discord invites, target-focus LT/RMB menu with zero-lag nametags (S14), independent dual waypoints & clickable pause map (S16), pre-flight save checklist, high-density shared world, heist & story sync. F4 opens the co-op card & release notes; F9 toggles loopback ghost.",
   "settingsFile": "settings\\LuzLink.ini",
   "applies": "restart",
   "keyFormat": "vk",
@@ -32,7 +32,10 @@
             { "value": "auto", "label": "Automatic" },
             { "value": "off", "label": "Off" }
           ]
-        }
+        },
+        { "type": "toggle", "label": "Pre-connect save & unlock notice", "setting": "session.preflight_warn", "default": "1", "help": "Show a 1x per-session save reminder, 1-click backup/quicksave and Jason/Lucia story-switch readiness check before your first connection." },
+        { "type": "toggle", "label": "Experimental co-op unlock (safe bypass)", "setting": "session.experimental_unlock", "default": "0", "help": "Allow connecting before Jason/Lucia switching is unlocked in story mode: creates a save backup first and uses LuzLink's safe own-spawned partner ped (T32)." },
+        { "type": "toggle", "label": "Expert: RAM protagonist-switch flag", "setting": "session.experimental_ram_switch", "default": "0", "help": "Temporarily sets the engine's protagonist-switch availability flag ([0xA94B7A8]+0x13C = 1) in RAM until game restart/reload. Requires a save backup first." }
       ]
     },
     {
@@ -368,6 +371,48 @@
         },
         { "type": "text", "label": "Discord Application ID (S13.2)", "setting": "discord.app_id", "default": "1359482071638294528", "help": "Discord Developer Portal Application ID (17-20 digits) used for IPC handshake, artwork keys and discord-<appid>:// cold-start URIs." },
         { "type": "text", "label": "Cold-start launch command (S13.5)", "setting": "discord.launch_cmd", "default": "", "help": "Optional custom launcher command invoked by HKCU\\Software\\Classes\\discord-<appid> when joining from Discord while GTA VI is closed." }
+      ]
+    },
+    {
+      "title": "Interactions (S14)",
+      "items": [
+        { "type": "toggle", "label": "Target-focus LT menu (S14)", "setting": "interaction.enabled", "default": "1", "help": "Show context-sensitive co-op actions bottom-right when focusing your partner, reviving or sharing a vehicle." },
+        {
+          "type": "select",
+          "label": "Prompt display style (S14.1)",
+          "setting": "interaction.style",
+          "default": "auto",
+          "help": "Auto uses native target detection + luzui Native-Anchor; Native also registers verified _UI_PROMPT_* handles; Anchor uses luzui only.",
+          "options": [
+            { "value": "auto", "label": "Auto (Recommended)" },
+            { "value": "native", "label": "Native (_UI_PROMPT)" },
+            { "value": "anchor", "label": "Native-Anchor (luzui)" }
+          ]
+        },
+        { "type": "toggle", "label": "Hide vanilla TAUNT on partner (S14.1)", "setting": "interaction.hide_vanilla_taunt", "default": "1", "help": "Suppress GTA VI's default TAUNT prompt on your partner via _MODIFY_PLAYER_UI_PROMPT_FOR_PED." },
+        { "type": "toggle", "label": "Keep legacy head swap pill (S14.1)", "setting": "interaction.keep_pill_fallback", "default": "0", "help": "Off (recommended): S14 replaces the floating 'Hold T · swap leads' pill above your partner." },
+        { "type": "slider", "label": "On-foot focus range (S14.1)", "setting": "interaction.max_range_m", "default": "4", "min": 2, "max": 8, "step": 1, "unit": "m", "help": "Maximum distance in metres for on-foot target-focus interactions." },
+        { "type": "toggle", "label": "Shared vehicle actions (S14.2)", "setting": "interaction.vehicle_context", "default": "1", "help": "Show driver swap, personal vehicle door lock and co-op ping whenever both players ride in the same shared vehicle." },
+        { "type": "toggle", "label": "Companion Wait/Follow orders (S14.2)", "setting": "interaction.companion_orders", "default": "1", "help": "Allow pausing and resuming fakepeer's autonomous 20 m companion follow directly from the S14 corner menu (H)." },
+        { "type": "slider", "label": "Swap hold duration (S14.2)", "setting": "interaction.hold_swap_ms", "default": "700", "min": 250, "max": 2000, "step": 50, "unit": "ms", "help": "Hold duration in milliseconds for Role Swap and Driver Swap prompts." },
+        { "type": "slider", "label": "Revive hold duration (S14.2)", "setting": "interaction.hold_revive_ms", "default": "2000", "min": 500, "max": 4000, "step": 100, "unit": "ms", "help": "Hold duration in milliseconds for the Revive prompt when your partner is downed." }
+      ]
+    },
+    {
+      "title": "Map UI (S16)",
+      "items": [
+        { "type": "toggle", "label": "Map UI & dual waypoints (S16)", "setting": "mapui.enabled", "default": "1", "help": "Master switch for independent dual waypoints, lossless passenger adoption, interactive pause map and HUD map protection." },
+        { "type": "toggle", "label": "Independent dual waypoints (S16.1)", "setting": "mapui.independent_waypoints", "default": "1", "help": "Both players keep their own GPS route while seeing the partner's waypoint as a coloured blip on map & minimap." },
+        { "type": "toggle", "label": "Passenger minimap adoption (S16.2)", "setting": "mapui.passenger_adopt", "default": "1", "help": "When riding as passenger with your partner, adopt their GPS route seamlessly and restore your own waypoint on exit." },
+        { "type": "toggle", "label": "1-click pause-map dots (S16.3)", "setting": "mapui.clickable_dots", "default": "1", "help": "Left-click / A on the partner dot sets a live-tracking waypoint; on their waypoint dot adopts their route." },
+        { "type": "toggle", "label": "Live-tracking partner waypoint (S16.3)", "setting": "mapui.follow_partner_wp", "default": "1", "help": "Automatically pull your waypoint along as your partner moves and clear it cleanly on arrival." },
+        { "type": "toggle", "label": "Hide co-op HUD on pause map (S16.4)", "setting": "mapui.hide_hud_on_map", "default": "1", "help": "Automatically hide nametags, partner box, edge arrows and closed chat while GTA VI's pause map is open." },
+        { "type": "toggle", "label": "Minimap navigation pill (S16.2)", "setting": "mapui.minimap_pill", "default": "1", "help": "Show a compact pill above the minimap when riding with your partner's route or tracking them live." },
+        { "type": "toggle", "label": "Pause-map hover infocard (S16.3)", "setting": "mapui.hover_card", "default": "1", "help": "Show partner status, distance and 1-click hint when hovering over the partner or their waypoint dot." },
+        { "type": "toggle", "label": "Passive g_pauseMap probe (S16.3/16.4)", "setting": "mapui.pause_map_re", "default": "1", "help": "Read-only SEH state reader for build 1794606036. Off forces F4 fallback actions only." },
+        { "type": "slider", "label": "Follow waypoint refresh (S16.3)", "setting": "mapui.follow_interval_ms", "default": "1000", "min": 500, "max": 5000, "step": 250, "unit": "ms", "help": "Minimum interval in milliseconds between live partner-waypoint updates." },
+        { "type": "slider", "label": "Follow arrival distance (S16.3)", "setting": "mapui.arrive_dist_m", "default": "35", "min": 10, "max": 150, "step": 5, "unit": "m", "help": "Distance in metres at which live partner tracking stops automatically on arrival." },
+        { "type": "toggle", "label": "Pause-map F15 probe log (S16)", "setting": "mapui.diag_probe", "default": "0", "help": "Log g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration." }
       ]
     },
     {
@@ -744,7 +789,60 @@
       "Discord Application ID (S13.2)": "Discord Application ID (S13.2)",
       "Discord Developer Portal Application ID (17-20 digits) used for IPC handshake, artwork keys and discord-<appid>:// cold-start URIs.": "Discord Developer Portal Application ID (17–20 Ziffern) für IPC-Handshake, Artwork-Keys und discord-<appid>://-Kaltstart-URIs.",
       "Cold-start launch command (S13.5)": "Kaltstart-Startbefehl (S13.5)",
-      "Optional custom launcher command invoked by HKCU\\Software\\Classes\\discord-<appid> when joining from Discord while GTA VI is closed.": "Optionaler eigener Startbefehl für HKCU\\Software\\Classes\\discord-<appid>, wenn aus Discord bei geschlossenem GTA VI beigetreten wird."
+      "Optional custom launcher command invoked by HKCU\\Software\\Classes\\discord-<appid> when joining from Discord while GTA VI is closed.": "Optionaler eigener Startbefehl für HKCU\\Software\\Classes\\discord-<appid>, wenn aus Discord bei geschlossenem GTA VI beigetreten wird.",
+      "Interactions (S14)": "Interaktionen (S14)",
+      "Target-focus LT menu (S14)": "Ziel-Fokus-LT-Menü (S14)",
+      "Show context-sensitive co-op actions bottom-right when focusing your partner, reviving or sharing a vehicle.": "Zeigt kontextabhängige Koop-Aktionen unten rechts beim Anvisieren des Partners, Wiederbeleben oder im selben Fahrzeug.",
+      "Prompt display style (S14.1)": "Darstellungs-Stil (S14.1)",
+      "Auto uses native target detection + luzui Native-Anchor; Native also registers verified _UI_PROMPT_* handles; Anchor uses luzui only.": "Automatisch nutzt native Ziel-Erkennung + luzui-Native-Anchor; Nativ registriert zusätzlich geprüfte _UI_PROMPT_*-Handles; Anchor nutzt rein luzui.",
+      "Auto (Recommended)": "Automatisch (Empfohlen)",
+      "Native (_UI_PROMPT)": "Nativ (_UI_PROMPT)",
+      "Native-Anchor (luzui)": "Native-Anchor (luzui)",
+      "Hide vanilla TAUNT on partner (S14.1)": "Vanille-TAUNT am Partner ausblenden (S14.1)",
+      "Suppress GTA VI's default TAUNT prompt on your partner via _MODIFY_PLAYER_UI_PROMPT_FOR_PED.": "Blendet GTA VIs Standard-TAUNT-Prompt am Partner über _MODIFY_PLAYER_UI_PROMPT_FOR_PED aus.",
+      "Keep legacy head swap pill (S14.1)": "Alte Kopf-Tausch-Pille behalten (S14.1)",
+      "Off (recommended): S14 replaces the floating 'Hold T · swap leads' pill above your partner.": "Aus (empfohlen): S14 ersetzt die schwebende „T halten · Charakter tauschen“-Pille über dem Partner.",
+      "On-foot focus range (S14.1)": "Fokus-Reichweite zu Fuß (S14.1)",
+      "Maximum distance in metres for on-foot target-focus interactions.": "Maximale Entfernung in Metern für Ziel-Fokus-Interaktionen zu Fuß.",
+      "Shared vehicle actions (S14.2)": "Gemeinsames-Auto-Kontext (S14.2)",
+      "Show driver swap, personal vehicle door lock and co-op ping whenever both players ride in the same shared vehicle.": "Zeigt Fahrersitz-Tausch, Privatfahrzeug-Türsperre und Beifahrer-Ping, sobald beide Spieler im selben Fahrzeug sitzen.",
+      "Companion Wait/Follow orders (S14.2)": "Begleiter-Befehle Warten/Folgen (S14.2)",
+      "Allow pausing and resuming fakepeer's autonomous 20 m companion follow directly from the S14 corner menu (H).": "Erlaubt das Pausieren und Fortsetzen des 20-m-Nachlaufens im Begleiter-fakepeer direkt aus dem S14-Menü (H).",
+      "Swap hold duration (S14.2)": "Haltezeit Tausch (S14.2)",
+      "Hold duration in milliseconds for Role Swap and Driver Swap prompts.": "Haltezeit in Millisekunden für Rollentausch- und Fahrersitz-Tausch-Prompts.",
+      "Revive hold duration (S14.2)": "Haltezeit Wiederbeleben (S14.2)",
+      "Hold duration in milliseconds for the Revive prompt when your partner is downed.": "Haltezeit in Millisekunden für den Wiederbeleben-Prompt bei niedergeschlagenem Partner.",
+      "Pre-connect save & unlock notice": "Vorab-Speicher- & Freischalthinweis",
+      "Show a 1x per-session save reminder, 1-click backup/quicksave and Jason/Lucia story-switch readiness check before your first connection.": "Zeigt 1× pro Spielstart den Speicherhinweis, 1-Klick-Backup/Schnellspeichern und den Jason/Lucia-Freischaltcheck vor dem ersten Verbinden.",
+      "Experimental co-op unlock (safe bypass)": "Experimenteller Koop-Unlock (Sicherer Bypass)",
+      "Allow connecting before Jason/Lucia switching is unlocked in story mode: creates a save backup first and uses LuzLink's safe own-spawned partner ped (T32).": "Erlaubt das Verbinden vor Freischaltung des Jason/Lucia-Wechsels im Storymodus: legt zuerst ein Backup an und nutzt LuzLinks eigenen sicheren Puppen-Spawn (T32).",
+      "Expert: RAM protagonist-switch flag": "Experte: RAM-Wechsel-Flag (temporär)",
+      "Temporarily sets the engine's protagonist-switch availability flag ([0xA94B7A8]+0x13C = 1) in RAM until game restart/reload. Requires a save backup first.": "Setzt das Engine-Flag für den Figurenwechsel ([0xA94B7A8]+0x13C = 1) temporär im RAM bis Neustart/Reload. Erfordert zuerst ein Backup.",
+      "Map UI (S16)": "Karten-UI (S16)",
+      "Map UI & dual waypoints (S16)": "Karten-UI & Dual-Wegpunkte (S16)",
+      "Master switch for independent dual waypoints, lossless passenger adoption, interactive pause map and HUD map protection.": "Hauptschalter für unabhängige Dual-Wegpunkte, verlustfreie Beifahrer-Übernahme, interaktive Pause-Karte und HUD-Kartenschutz.",
+      "Independent dual waypoints (S16.1)": "Unabhängige Dual-Wegpunkte (S16.1)",
+      "Both players keep their own GPS route while seeing the partner's waypoint as a coloured blip on map & minimap.": "Beide behalten ihr eigenes GPS-Ziel und sehen das Ziel des Partners als farbigen Punkt auf Karte & Minimap.",
+      "Passenger minimap adoption (S16.2)": "Beifahrer-Minimap-Übernahme (S16.2)",
+      "When riding as passenger with your partner, adopt their GPS route seamlessly and restore your own waypoint on exit.": "Übernimmt beim Mitfahren beim Partner dessen GPS-Route nahtlos und stellt dein eigenes Ziel beim Aussteigen wieder her.",
+      "1-click pause-map dots (S16.3)": "1-Klick auf Pause-Karten-Punkte (S16.3)",
+      "Left-click / A on the partner dot sets a live-tracking waypoint; on their waypoint dot adopts their route.": "Linksklick / A auf den Partner-Punkt setzt einen Live-Wegpunkt; auf seinen Ziel-Punkt übernimmt seine Route.",
+      "Live-tracking partner waypoint (S16.3)": "Partner-Wegpunkt live nachziehen (S16.3)",
+      "Automatically pull your waypoint along as your partner moves and clear it cleanly on arrival.": "Zieht den Wegpunkt automatisch nach, wenn sich dein Partner bewegt, und löscht ihn sauber bei Ankunft.",
+      "Hide co-op HUD on pause map (S16.4)": "Koop-HUD auf Pause-Karte ausblenden (S16.4)",
+      "Automatically hide nametags, partner box, edge arrows and closed chat while GTA VI's pause map is open.": "Blendet Namensschilder, Partner-Box, Randpfeile und geschlossenen Chat bei offener GTA-Pause-Karte automatisch aus.",
+      "Minimap navigation pill (S16.2)": "Minimap-Navi-Pille (S16.2)",
+      "Show a compact pill above the minimap when riding with your partner's route or tracking them live.": "Zeigt eine kompakte Pille über der Minimap bei übernommener Fahrer-Route oder aktiver Live-Verfolgung.",
+      "Pause-map hover infocard (S16.3)": "Pause-Karten-Infokarte bei Hover (S16.3)",
+      "Show partner status, distance and 1-click hint when hovering over the partner or their waypoint dot.": "Zeigt Partner-Status, Distanz und 1-Klick-Hinweis beim Überfahren des Partner- oder Ziel-Punkts.",
+      "Passive g_pauseMap probe (S16.3/16.4)": "Passive g_pauseMap-Sonde (S16.3/16.4)",
+      "Read-only SEH state reader for build 1794606036. Off forces F4 fallback actions only.": "Nur-Lese-SEH-Zustandssonde für Build 1794606036. Aus = nur F4-Fallback-Aktionen.",
+      "Follow waypoint refresh (S16.3)": "Nachzieh-Intervall Partner-Wegpunkt (S16.3)",
+      "Minimum interval in milliseconds between live partner-waypoint updates.": "Mindestintervall in Millisekunden zwischen Live-Aktualisierungen des Partner-Wegpunkts.",
+      "Follow arrival distance (S16.3)": "Ankunfts-Radius Live-Verfolgung (S16.3)",
+      "Distance in metres at which live partner tracking stops automatically on arrival.": "Entfernung in Metern, ab der die Live-Partner-Verfolgung bei Ankunft automatisch stoppt.",
+      "Pause-map F15 probe log (S16)": "Pause-Karten-F15-Diagnoselog (S16)",
+      "Log g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration.": "Protokolliert g_pauseMap-Zustandswechsel (+0x490/+0x4BC/+0x430) mit <= 4 Hz in LuzHook.log zur Kalibrierung."
     }
   }
 }

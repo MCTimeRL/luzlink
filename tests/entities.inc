@@ -273,7 +273,8 @@ static void testEntities() {
     start();
     for (const auto& pair : survivors) a.add(pair.second.desc, pair.second.frame, pair.second.priority);
     CHECK(b.census() == Census{});
-    for (int t = 0; t < 20; ++t) {
+    const int publishTicks = static_cast<int>(EntitySync::kPerSide / 8 + 4);
+    for (int t = 0; t < publishTicks; ++t) {
         a.publish(host, pace, {}, now);
         pump(3);
     }

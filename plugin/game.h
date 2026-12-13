@@ -130,7 +130,15 @@ private:
     bool known_ = false, vehKnown_ = false;
     Entity lastVeh_{};
     uint16_t vehId_ = 0, nextVehId_ = 1;
-    // S2.7: cached stamina & body-part armour probe state (read at ~5 Hz or immediately on HP drop).
+    // S2.7: cached stamina, max values, unarmed hash & body-part armour probe state.
+    Entity cachedMetaPed_{};
+    uint32_t cachedUnarmedHash_ = 0;
+    int cachedMaxHp_ = 200;
+    uint32_t maxMetaAt_ = 0;
+    bool cachedInvincible_ = false;
+    uint32_t invCheckedAt_ = 0;
+    int lastHpRead_ = 200;
+    uint32_t lastHpAt_ = 0;
     float lastStamina_ = 0.f, lastStaminaMax_ = 0.f;
     ArmourZones lastArmour_{};
     uint32_t slowVitalsAt_ = 0;

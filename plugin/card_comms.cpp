@@ -7,6 +7,7 @@
 
 #include "card.h"
 #include "ui/style.h"
+#include "viewport_proj.h"
 
 namespace luzlink {
 
@@ -253,8 +254,13 @@ void Card::paintPings(Gfx& g, float w, float h, double t, float alpha) {
             danger ? toneColor(Tone::Error) : (p.mine ? rgba(kAqua) : roleColour(view_->peerRole));
         const std::wstring dist = p.distanceM >= 0.f ? wide(distanceText(p.distanceM, de_)) : L"";
 
-        if (p.onScreen) {
-            const float cx = p.screenX * w, cy = p.screenY * h;
+        float px = p.screenX, py = p.screenY;
+        bool onScreen = p.onScreen;
+        if (projectLiveWorldPoint(p.worldPos, px, py, 0.0f)) {
+            onScreen = true;
+        }
+        if (onScreen) {
+            const float cx = px * w, cy = py * h;
             const float pulse = static_cast<float>(std::fmod(t * (danger ? 2.2 : 1.35), 1.0));
             const float ringR = (10.f + pulse * 18.f) * s;
             const float ringA = (1.f - pulse) * 0.78f * fade;

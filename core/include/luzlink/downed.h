@@ -118,6 +118,8 @@ class DownedSync {
 public:
     static constexpr size_t kDedupSize = 32;
     static constexpr uint32_t kMaxBleedoutMs = 120000;
+    // OV-27: failsafe ceiling on BeingRevived so a lost/stalled rescuer can never softlock the downed victim.
+    static constexpr uint32_t kBeingRevivedTimeoutMarginMs = 4000;
 
     void configure(const DownedConfig& cfg);
     void reset(bool host, uint32_t now);
@@ -165,6 +167,7 @@ private:
     uint32_t localBleedoutLeftMs_ = 0;
     uint32_t peerBleedoutLeftMs_ = 0;
     uint32_t graceUntilMs_ = 0;
+    uint32_t beingRevivedSinceMs_ = 0;
     Vec3 peerDownPos_{};
 
     uint32_t lastTickMs_ = 0;

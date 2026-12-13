@@ -71,9 +71,11 @@ void CompanionBrain::reset() {
     ridingVehId_ = 0;
     ridingSeat_ = kSeatNone;
     driverSwapHeld_ = false;
+    holdPosition_ = false;
     lastClaimSentMs_ = 0;
     claimBlockedUntilMs_ = 0;
     peerExitedVehAtMs_ = 0;
+    downSeq_ = 0;
     peerDowned_ = false;
     peerDownedSeq_ = 0;
     peerDownedPos_ = {};
@@ -115,6 +117,16 @@ float CompanionBrain::turnTowards(float cur, float target, float maxStepRad) {
     const float diff = wrapAngle(target - cur);
     if (std::fabs(diff) <= maxStepRad) return target;
     return wrapAngle(cur + (diff > 0.f ? maxStepRad : -maxStepRad));
+}
+
+void CompanionBrain::setHold(bool hold) {
+    holdPosition_ = hold;
+    if (holdPosition_ && (state_ == CompanionState::Following || state_ == CompanionState::ApproachingVehicle)) {
+        state_ = CompanionState::Idle;
+        vel_ = {};
+        move_ = Move::Still;
+        crumbs_.clear();
+    }
 }
 
 void CompanionBrain::recordBreadcrumb(Vec3 p) {
@@ -283,8 +295,8 @@ void CompanionBrain::tick(uint32_t now, CompanionOutput& out) {
 
     const float dist = dist3D(pos_, peerPos_);
 
-    // 1. Extreme teleport catch-up (> 250 m) when not riding inside the peer's vehicle.
-    if (state_ != CompanionState::RidingPassenger && dist > cfg_.emergencyCatchupM) {
+    // 1. Extreme teleport catch-up (> 250 m) when not riding inside the peer's vehicle or holding position (S14).
+    if (!holdPosition_ && state_ != CompanionState::RidingPassenger && dist > cfg_.emergencyCatchupM) {
         pos_ = peerPos_ + rightOf(peerHeading_, cfg_.initialSideM);
         vel_ = {};
         heading_ = headingTo(pos_, peerPos_, peerHeading_);
@@ -324,16 +336,20 @@ void CompanionBrain::tick(uint32_t now, CompanionOutput& out) {
                 reviveStartedAtMs_ = now ? now : 1u;
                 DownedEvent de;
                 de.op = DownedOp::ReviveStart;
-                de.seq = peerDownedSeq_;
+                de.seq = ++downSeq_;
+                if (de.seq == 0) de.seq = ++downSeq_;
                 de.pos = pos_;
+                de.timeMs = now;
                 out.downedEvents.push_back(de);
                 stats_.revivesStarted++;
             } else if (timeDiff(now, reviveStartedAtMs_) >= static_cast<int32_t>(cfg_.reviveHoldMs)) {
                 DownedEvent de;
                 de.op = DownedOp::ReviveComplete;
-                de.seq = peerDownedSeq_;
+                de.seq = ++downSeq_;
+                if (de.seq == 0) de.seq = ++downSeq_;
                 de.pos = pos_;
                 de.reviveHpPct = 50;
+                de.timeMs = now;
                 out.downedEvents.push_back(de);
                 peerDowned_ = false;
                 reviveSentStart_ = false;
@@ -375,7 +391,7 @@ void CompanionBrain::tick(uint32_t now, CompanionOutput& out) {
         }
     }
     // 4. Peer entered a shared S3.1 vehicle -> walk/run up and request passenger seat via real S4.2 SeatClaim!
-    else if (peerInSharedVeh_ && (!claimBlockedUntilMs_ || timeDiff(now, claimBlockedUntilMs_) >= 0)) {
+    else if (!holdPosition_ && peerInSharedVeh_ && (!claimBlockedUntilMs_ || timeDiff(now, claimBlockedUntilMs_) >= 0)) {
         state_ = CompanionState::ApproachingVehicle;
         targetVehId_ = peerVehId_;
         if (dist > cfg_.vehApproachM) {
@@ -406,7 +422,7 @@ void CompanionBrain::tick(uint32_t now, CompanionOutput& out) {
             state_ = CompanionState::Idle;
         }
         if (state_ == CompanionState::Idle) {
-            if (dist >= cfg_.leashM) {
+            if (!holdPosition_ && dist >= cfg_.leashM) {
                 state_ = CompanionState::Following;
                 stats_.followStarts++;
             } else {

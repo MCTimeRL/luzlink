@@ -14,7 +14,7 @@
 ![Game build](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.14.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)
+[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.15.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Controls](#controls) · [Versions](#versions) · [Contribute](#contribute) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.14.0 is a release candidate.** You both need the same version and GTA VI `1.0.2.1` (build `1794606036`) under VODKA. Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
+> **LuzLink 0.15.0 is a release candidate.** You both need the same minor version (`0.15.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA. Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
 
 ---
 
@@ -115,7 +115,7 @@ Direct connection, AES-256-GCM encryption and a six-digit code you compare by vo
 
 ## ✨ Features
 
-Everything below ships in **0.14.0**. The mark tells you how far each feature has been proven:
+Everything below ships in **0.15.0**. The mark tells you how far each feature has been proven:
 
 | Mark | Meaning |
 |:---:|---|
@@ -129,7 +129,8 @@ Everything below ships in **0.14.0**. The mark tells you how far each feature ha
 | | Feature |
 |:---:|---|
 | ✅ | Own encrypted, reliable UDP channel (AES-256-GCM) that copes with packet loss |
-| ✅ | **F4 co-op card** with Session, Connection, Diagnostics and Settings tabs |
+| ✅ | **F4 co-op card** with Session, Connection (including in-menu **Release notes**), Diagnostics and Settings tabs |
+| ✅ | **Pre-flight safety checklist** on first connect: save notice, in-game quicksave, 1-click save backup & 2-stage co-op unlock |
 | ✅ | Version and mod check during the handshake, so mismatches are named instead of crashing |
 | ✅ | Pause handling: your partner sees you paused, and a dropped session can resume |
 | ✅ | Send rate that adapts to your upload |
@@ -150,7 +151,8 @@ Details: [Connecting](docs/verbinden.md) · [Channel](docs/kanal.md) · [Handsha
 | ✅ | Each player is one of the two leads, chosen on join |
 | ✅ | **Swap roles** by holding **T** next to each other |
 | ✅ | Your partner walks, runs and sprints in your world |
-| ✅ | Floating name tag above your partner |
+| ✅ | **Zero-lag floating name tag** above your partner (GPU camera projection, 0.00 ms script cost) |
+| 🧪 | **Target-focus action menu (`S14`)**: aim at your partner (`RMB` / `LT`) for swap, greet, `$500` cash, medkit, revive, driver swap & 1-line car pill (vanilla `TALK`/`TAUNT` suppressed, native GXT text hook) |
 | 🧪 | Jumping, climbing, swimming, diving, cover, ladders and ragdoll |
 | 🧪 | Gestures, phone pose and scenario animations |
 | 🧪 | Head tracking and eye contact |
@@ -170,7 +172,7 @@ Details: [Roles](docs/rollen.md) · [Your character](docs/figur.md) · [Movement
 |:---:|---|
 | ✅ | The host's time of day |
 | 🧪 | Weather |
-| 🧪 | Shared vehicles and characters with exactly one owner each, handed over when you get in |
+| 🧪 | Shared vehicles and characters (**up to 256 entities/side, 96 ambient @ 150 m** via lock-free 16-slice scanner) with exact ownership handover |
 | 🧪 | The same traffic and pedestrians when you're near each other |
 | 🧪 | Shared wanted level and police, without double patrols |
 | 🧪 | Doors and gates |
@@ -275,12 +277,14 @@ Details: [Save transfer](docs/story.md) · [Story co-op](docs/story-coop.md) · 
 |:---:|---|
 | 🧪 | Go your own way: interiors and side activities while your partner does something else |
 | 🧪 | Fly to your partner with the game's sky camera |
-| 🧪 | Partner blip and shared waypoint |
+| 🧪 | **Independent dual waypoints** for host and guest, visible simultaneously on map & minimap |
+| 🧪 | **Passenger minimap navigation**: riding with a driver adopts their GPS route with a HUD pill and restores yours on exit |
+| 🧪 | **Clickable pause map**: click the partner dot to follow live or click their waypoint dot to adopt it; co-op HUD hides cleanly while the pause map is open |
 | 🧪 | **3D pings** with **B**; a tagged car keeps its marker while it moves. Double-tap for danger |
 | 🧪 | Screen-edge arrows when your partner is out of view |
 | 🧪 | In-game text chat with **Y** |
 
-Details: [Map, pings and chat](docs/comms.md) · [Interiors and activities](docs/presence.md)
+Details: [Map, pings and chat](docs/comms.md) · [Map UI & dual waypoints](docs/karte-ui.md) · [Focus menu](docs/interaktionen.md) · [Interiors and activities](docs/presence.md)
 
 </details>
 
@@ -320,13 +324,10 @@ Details: [Diagnostics](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulat
 
 ### 🔭 Coming next
 
-In development and **not part of the 0.14.0 download**:
+In development and **not yet part of the 0.15.0 download**:
 
-- [ ] **Focus menu**: aim at your partner for quick actions in a game-style menu
-- [ ] **Map upgrades**: separate waypoints, clickable partner dot, passenger navigation
-- [ ] **Pre-flight checklist** with save reminder and one-click backup before your first session
-- [ ] **Performance pass** for dense traffic and fixes for the known issues below
-- [ ] **Phone and trading bridge**: send money and gear from the in-game phone
+- [ ] **In-game Phone & Cross-Save Trading Bridge (`S15`)**: custom phone app and/or `BuckMe` partner transfer for money, weapons with attachments/ammo, and co-op gear between separate saves ([design](docs/handy-bruecke.md) · [engine research](docs/research/handy.md))
+- [ ] **Live Two-PC Validation (`FIX24`–`FIX27`, `IN14`, `UI16`, `PF01`)**: confirming companion & two-player retests across every scenario in the [test tracker](docs/ingame-tests.md)
 
 <a name="quick-start"></a>
 
@@ -336,12 +337,12 @@ In development and **not part of the 0.14.0 download**:
 
 | Step | Who | What to do |
 |:---:|---|---|
-| **1** | Both | Close the game. Extract the whole `LuzLink-v0.14.0-win64.zip` and run `Install-LuzLink.cmd`. [LuzHook](https://github.com/acuteflower/luz) is included |
-| **2** | Host | Load story mode, press **F4 → Session**, host, and send your `LZ-` code privately |
+| **1** | Both | Close the game. Extract the whole `LuzLink-v0.15.0-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
+| **2** | Host | Load story mode, press **F4 → Session**, host (confirming the pre-flight save checklist), and send your `LZ-` code privately |
 | **3** | Guest | **F4 → Session → Join**. Paste the code, or pick the host on LAN. If an `LR-` reply code appears, send it back |
-| **4** | Both | Compare the **six digits** over voice, meet in free roam, ping a parked car |
+| **4** | Both | Compare the **six digits** over voice, meet in free roam, test the focus menu (`RMB`/`LT`) and ping a parked car (`B`) |
 
-The installer can ask for admin rights to add a firewall rule for UDP ports 27314–27339 on private networks.
+The installer can ask for admin rights to add a firewall rule for UDP ports 27314–27340 on private networks.
 
 <a name="controls"></a>
 
@@ -372,23 +373,24 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 
 | Version | Date | Highlights |
 |---|---|---|
-| **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · latest | 13 Dec 2026 | Much wider story co-op, invite codes, Discord, auto resync, one-click installer |
+| **[0.15.0](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)** · latest | 13 Dec 2026 | Target-focus `S14` menu + native GXT hook & zero-lag nametags, `S16` dual waypoints & clickable map, pre-flight checklist, 256-entity high-density perf + `OV-24..27` fixes, in-menu release notes |
+| **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13 Dec 2026 | Much wider story co-op, invite codes, Discord, auto resync, one-click installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13 Dec 2026 | First public release candidate: encrypted channel, roles, shared world, gestures, vitals |
 
-[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.14.0](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
+[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.15.0](https://github.com/acuteflower/luzlink/releases/download/v0.15.0/SHA256SUMS.txt)
 
 <a name="known-issues"></a>
 
-### ⚠️ Known issues in 0.14.0
+### ⚠️ Known issues & open retests (`0.15.0`)
 
-Found in a local test with a simulated partner. Retests are still open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Found earlier in `0.14.0` local companion tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`) are implemented in `0.15.0`** (`FIX26` already ran 10 minutes locally with `0` `PROF slow tick` warnings); formal retests with the updated `fakepeer` and two real PCs remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Issue |
-|---|---|
-| FIX24 | The passenger can stop at the open car door |
-| FIX25 | The partner blip can be missing from the map |
-| FIX26 | Frame time rises in dense traffic |
-| FIX27 | **Revive can lock your controls.** Test it only with a backed-up save |
+| ID | Status in `0.15.0` | Summary |
+|---|---|---|
+| FIX24 | Fix built (retest open) | `6000 ms` boarding window + seat verify when passenger opens the car door |
+| FIX25 | Fix built (retest open) | Blip style switched to `0x1857A152` for minimap & world map |
+| FIX26 | `0` slow ticks in 10-min local log (2-PC / 24-car check open) | `FrameBudgetGovernor`, lock-free `SwissWorldScanner`, `VirtualQuery` removed |
+| FIX27 | Fix built (retest open) | **`BeingRevived` timeout & `downSeq_++` guard against control lock.** Still test with backed-up save until retest confirms |
 
 <a name="help-us-test"></a>
 

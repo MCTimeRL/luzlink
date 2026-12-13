@@ -27,6 +27,7 @@ public:
     static constexpr float kMinScale = 0.25f;
     static constexpr float kLossLimit = 0.03f;
     static constexpr float kRttRise = 150.f;  // ms over the best round trip
+    static constexpr float kMinRttCeiling = 180.f;  // never treat low-latency LAN blips (< 180 ms) as congestion
 
     Pacer();
     // Your own figure's full rate (the [ghost] hz setting), the cap in bytes a second (0: none).

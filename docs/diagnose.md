@@ -27,7 +27,7 @@ im Ringpuffer:
 | **Ereignisse (`Ev`)** | `Profile`, `World`, `Probe`/`ProbeEcho`, `Notice`, `Role`, `Pause`, `Motion`, `SyncCheck` (Anzahl + Bytes) |
 | **Steuerung (`Ctrl`)** | `Hello`, `Welcome`, `Refuse`, `Data`, `Bye`, `Ping`, `Pong` |
 | **Kanal & S1.8-Budget** | Pakete/s, Bytes/s, RTT, Jitter, Verlust, Neu gesendet, Verworfen, `statesHeld`, `statesDropped`, `stateBps`, `pacerScale` |
-| **Playout & Leistung** | Frames je `Sample` (`Interp` / `Extrap` / `Held` / `Early`), Puppenfehler XY/Z (Mittel & Spitze), Sprünge (`snaps`), Frame-Tick-Zeit (µs Mittel & Spitze gegen das 1-ms-Budget aus S12.5) |
+| **Playout & Leistung** | Frames je `Sample` (`Interp` / `Extrap` / `Held` / `Early`), Puppenfehler XY/Z (Mittel & Spitze), Sprünge (`snaps`), Frame-Tick-Zeit (µs Mittel & Spitze inkl. Live-Phasenaufschlüsselung `shared / send / ctrl / poll / draw / flush` und `FrameBudgetGovernor`-Status gegen das `< 1,0 ms`-Budget aus S12.5) |
 
 - **CSV-Log in Datei (schaltbar):** In `mods\Luz\LuzLink\netlog-YYYYMMDD-HHMMSS.csv`, gepuffert (Flush alle 5 s,
   höchstens 10 Dateien behalten). Einstellbar über den Diagnose-Tab oder `settings\LuzLink.ini` `[diag] netlog=0|1`.

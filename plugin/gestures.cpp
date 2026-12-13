@@ -55,6 +55,7 @@ bool GestureReader::handsUp(uint32_t now) {
     if (handsPed == p && timeDiff(now, handsAt) < 3000) {
         TASK::UPDATE_TASK_HANDS_UP_DURATION(p, 0);
         handsPed = {};
+        lastReadMs = 0;
         return true;
     }
     if (!PLAYER::IS_PLAYER_CONTROL_ON(activeLocalPlayerId()) || !PED::IS_PED_ON_FOOT(p) ||
@@ -67,16 +68,33 @@ bool GestureReader::handsUp(uint32_t now) {
     TASK::TASK_HANDS_UP(p, 3000, Entity{}, -1, 0);
     handsAt = now;
     handsPed = p;
+    lastReadMs = 0;
     return true;
 }
 
 Animation GestureReader::read(const PedState& ped) {
-    localObject = {};
-    Animation a;
-    const Entity p = activeLocalPed();
-    if (!ground(ped.move) || !p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) ||
-        PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId())) {
+    const auto& lf = localFrame();
+    const Entity p = lf.valid ? lf.me : activeLocalPed();
+    const bool validPed = lf.valid ? lf.meValid : (p.valid() && ENTITY::DOES_ENTITY_EXIST(p));
+    if (!ground(ped.move) || !validPed) {
         handsPed = {};
+        localObject = {};
+        cachedLocalObject = {};
+        cachedAnim = {};
+        lastReadMs = 0;
+        return {};
+    }
+    if (lastReadMs != 0 && timeDiff(ped.timeMs, lastReadMs) < 150) {
+        localObject = cachedLocalObject;
+        return cachedAnim;
+    }
+    lastReadMs = ped.timeMs ? ped.timeMs : 1u;
+    localObject = {};
+    cachedLocalObject = {};
+    Animation a;
+    if (PLAYER::IS_PLAYER_FREE_AIMING(activeLocalPlayerId())) {
+        handsPed = {};
+        cachedAnim = {};
         return a;
     }
     const bool phoneTask = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE) != FALSE;
@@ -90,6 +108,7 @@ Animation GestureReader::read(const PedState& ped) {
 
     if (handsPed == p && timeDiff(ped.timeMs, handsAt) < 3000) {
         a.pose = Pose::Hands;
+        cachedAnim = a;
         return a;
     }
     handsPed = {};
@@ -100,6 +119,7 @@ Animation GestureReader::read(const PedState& ped) {
         a.clip = c.clip;
         const float phase = ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(p, c.dict, c.clip);
         if (phase >= 0 && phase <= 1) a.phase = static_cast<uint16_t>(phase * 65535.f);
+        cachedAnim = a;
         return a;
     }
     if (phoneTask || phoneAct) {
@@ -119,11 +139,11 @@ Animation GestureReader::read(const PedState& ped) {
         a.key = static_cast<uint32_t>(chosen);
     } else if (scenarioAct) {
         const Entity point = TASK::_GET_SCENARIO_POINT_PED_IS_USING(p, FALSE);
-        if (!point.valid()) return {};
+        if (!point.valid()) { cachedAnim = {}; return {}; }
         a.pose = Pose::Scenario;
         a.key = static_cast<uint32_t>(TASK::_GET_SCENARIO_POINT_TYPE_PED_IS_USING(p));
         a.point = fromGame(TASK::_GET_SCENARIO_POINT_COORDS(point, TRUE));
-        if (!a.key || !(length(a.point - ped.pos) < 3.f)) return {};
+        if (!a.key || !(length(a.point - ped.pos) < 3.f)) { cachedAnim = {}; return {}; }
     } else {
         uint32_t itemId = 0;
         if (doorAct) {
@@ -133,6 +153,7 @@ Animation GestureReader::read(const PedState& ped) {
             a.key = ecs::canUsePedIntelligence(p) ? TASK::GET_ITEM_INTERACTION_STATE(p) : 0u;
             itemId = TASK::GET_ITEM_INTERACTION_ITEM_ID(p, FALSE);
         } else {
+            cachedAnim = {};
             return {};
         }
         Entity obj = ecs::canUsePedIntelligence(p) ? PED::_GET_PED_INTERACTION_ENTITY(p) : Entity{};
@@ -158,6 +179,8 @@ Animation GestureReader::read(const PedState& ped) {
             logLine(b);
         }
     }
+    cachedLocalObject = localObject;
+    cachedAnim = a;
     return a;
 }
 

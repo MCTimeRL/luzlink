@@ -81,6 +81,8 @@ EvKind evKindOf(uint8_t evKind) {
     case Ev::Economy: return EvKind::Economy;
     case Ev::Presence: return EvKind::Presence;
     case Ev::Resync: return EvKind::Resync;
+    case Ev::Interaction: return EvKind::Interaction;
+    case Ev::MapUi: return EvKind::MapUi;
     default: return EvKind::Other;
     }
 }
@@ -102,7 +104,7 @@ const char* evKindName(EvKind k) {
     static const char* const names[] = {"Profile",   "World",     "Probe",  "ProbeEcho", "Notice", "Role",   "Pause",
                                         "Motion",    "SyncCheck", "Animation", "Entity", "Vitals", "Appearance",
                                         "Explosion", "Wanted",    "WorldProp", "WorldState", "VehicleAction", "Comms",
-                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Other"};
+                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Interaction", "MapUi", "Other"};
     const size_t i = static_cast<size_t>(k);
     return i < static_cast<size_t>(EvKind::Count) ? names[i] : "?";
 }
@@ -220,6 +222,9 @@ void TrafficLog::reset(uint32_t now) {
     errSumXY_ = 0;
     tickSamples_ = 0;
     tickSumUs_ = 0;
+    phaseSamples_ = 0;
+    phaseSumPoll_ = phaseSumCtrl_ = phaseSumShared_ = phaseSumWs_ = 0;
+    phaseSumSend_ = phaseSumDraw_ = phaseSumFlush_ = 0;
     prevResent_ = prevRejected_ = prevHeld_ = prevDropped_ = 0;
     havePrevStats_ = false;
     history_.clear();
@@ -297,6 +302,14 @@ void TrafficLog::onFrame(Sample sample, float errXY, float errZ, bool snapped, u
         pk.sendLocal = std::max(pk.sendLocal, phases->sendLocal);
         pk.draw = std::max(pk.draw, phases->draw);
         pk.flushNet = std::max(pk.flushNet, phases->flushNet);
+        phaseSamples_++;
+        phaseSumPoll_ += phases->pollNet;
+        phaseSumCtrl_ += phases->controllers;
+        phaseSumShared_ += phases->shared;
+        phaseSumWs_ += phases->worldState;
+        phaseSumSend_ += phases->sendLocal;
+        phaseSumDraw_ += phases->draw;
+        phaseSumFlush_ += phases->flushNet;
     }
 }
 
@@ -338,6 +351,16 @@ bool TrafficLog::advance(uint32_t now, const Link::Stats& stats, float pacerScal
     cur_.sync = sync;
     cur_.errAvgXY = errSamples_ ? static_cast<float>(errSumXY_ / errSamples_) : 0.f;
     cur_.tickAvgUs = tickSamples_ ? static_cast<uint32_t>(tickSumUs_ / tickSamples_) : 0;
+    if (phaseSamples_) {
+        cur_.tickAvgPhasesUs.total = cur_.tickAvgUs;
+        cur_.tickAvgPhasesUs.pollNet = static_cast<uint32_t>(phaseSumPoll_ / phaseSamples_);
+        cur_.tickAvgPhasesUs.controllers = static_cast<uint32_t>(phaseSumCtrl_ / phaseSamples_);
+        cur_.tickAvgPhasesUs.shared = static_cast<uint32_t>(phaseSumShared_ / phaseSamples_);
+        cur_.tickAvgPhasesUs.worldState = static_cast<uint32_t>(phaseSumWs_ / phaseSamples_);
+        cur_.tickAvgPhasesUs.sendLocal = static_cast<uint32_t>(phaseSumSend_ / phaseSamples_);
+        cur_.tickAvgPhasesUs.draw = static_cast<uint32_t>(phaseSumDraw_ / phaseSamples_);
+        cur_.tickAvgPhasesUs.flushNet = static_cast<uint32_t>(phaseSumFlush_ / phaseSamples_);
+    }
 
     if (history_.size() >= kHistory) history_.pop_front();
     cur_.path = path_;
@@ -348,6 +371,9 @@ bool TrafficLog::advance(uint32_t now, const Link::Stats& stats, float pacerScal
     errSumXY_ = 0;
     tickSamples_ = 0;
     tickSumUs_ = 0;
+    phaseSamples_ = 0;
+    phaseSumPoll_ = phaseSumCtrl_ = phaseSumShared_ = phaseSumWs_ = 0;
+    phaseSumSend_ = phaseSumDraw_ = phaseSumFlush_ = 0;
     windowAt_ = elapsed < 2000 ? windowAt_ + 1000 : now;
     return true;
 }
@@ -365,7 +391,7 @@ std::string TrafficLog::csvHeader() {
            "vitals_in,vitals_out,ev_vitals_in,ev_vitals_out,"
            "appear_in,appear_out,ev_appear_in,ev_appear_out,"
            "pop_in,pop_out,ev_wanted_in,ev_wanted_out,ev_worldprop_in,ev_worldprop_out,"
-           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out";
+           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out,ev_int_in,ev_int_out,ev_mapui_in,ev_mapui_out";
 }
 
 std::string TrafficLog::csvRow(const TrafficSec& s) {
@@ -418,7 +444,9 @@ std::string TrafficLog::csvRow(const TrafficSec& s) {
            "," + std::to_string(mO(MsgKind::StorySync)) + "," + std::to_string(eI(EvKind::Dialogue)) +
            "," + std::to_string(eO(EvKind::Dialogue)) + "," + std::to_string(eI(EvKind::Presence)) +
            "," + std::to_string(eO(EvKind::Presence)) + "," + std::to_string(eI(EvKind::Resync)) +
-           "," + std::to_string(eO(EvKind::Resync));
+           "," + std::to_string(eO(EvKind::Resync)) + "," + std::to_string(eI(EvKind::Interaction)) +
+           "," + std::to_string(eO(EvKind::Interaction)) + "," + std::to_string(eI(EvKind::MapUi)) +
+           "," + std::to_string(eO(EvKind::MapUi));
 }
 
 std::string TrafficLog::report(const std::string& header, const SyncReport& sync) const {

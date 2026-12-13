@@ -16,6 +16,7 @@
 #include "ui/cardlock.h"
 #include "ui/kit.h"
 #include "ui/overlay.h"
+#include "mapui.h"
 #include "view.h"
 
 namespace luzlink {
@@ -35,7 +36,10 @@ public:
     bool active() override;
     void tick(double t) override;
     void paint(luz::ui::Gfx& g, float w, float h, double t) override;
-    void onDeviceLost() override { kit_.drop(); }
+    void onDeviceLost() override {
+        kit_.drop();
+        luzGrad_.Reset();
+    }
     void onStop() override;
 
 private:
@@ -73,6 +77,14 @@ private:
         DiscordStatus, DiscordPrepareInvite, DiscordAcceptReq, DiscordDeclineReq, DiscordRegisterUri,
         DiagDiscord, DiscordEnabled, DiscordAllowJoin, DiscordAutoAccept, DiscordShowCharacter,
         DiscordShowActivity, DiscordShowPartner, DiscordStatusDisplay,
+        DiagInteraction, IntEnabled, IntStyle, IntHideTaunt, IntKeepPill, IntMaxRange, IntVehicleCtx,
+        IntCompanionOrders, IntGreetTest, IntCompanionToggle,
+        MapUiFollowPartner, MapUiAdoptPeerWp, DiagMapUi,
+        MapUiEnabled, MapUiIndepWp, MapUiPassengerAdopt, MapUiClickableDots, MapUiFollowWp, MapUiHideHud,
+        MapUiMinimapPill, MapUiHoverCard, MapUiPauseMapRe, MapUiDiagProbe,
+        PreflightSaveNotice, PreflightQuickSave, PreflightBackup, PreflightSwitchStatus,
+        PreflightWarnSetting, PreflightExpUnlock, PreflightExpRamSwitch, PreflightConfirm, PreflightCancel,
+        ReleaseNotes,
         Invite, Reply, MyCode, LanHost, Path, NetLan, NetUpnp, NetIpv6, DiagMeet  // S1.10
     };
     struct Row {
@@ -111,9 +123,17 @@ private:
     void paintField(luz::ui::Gfx& g, float right, float cy, const std::string& text, const std::wstring& empty,
                     bool chosen, bool hl, double t);
     void paintBar(luz::ui::Gfx& g, float right, float cy, float w, float v, D2D1_COLOR_F fill, bool hl);
-    void paintHud(luz::ui::Gfx& g, float w, float h, double t, float alpha);
+    void paintHud(luz::ui::Gfx& g, float w, float h, double t, double dt, float alpha);
     // S11.2/S11.3 full-screen switch filter, hop flash & alpha/fade transition veil (render thread only).
     void paintPresentation(luz::ui::Gfx& g, float w, float h);
+    // S14: Luz-HUD Bottom-Right interaction menu (full target-focus fade-in card & slim 1-line vehicle pill).
+    void paintInteractionAnchor(luz::ui::Gfx& g, float w, float h, float alpha, float slideAmt,
+                                const InteractionFrame& fr);
+    void paintLuzAccentBar(luz::ui::Gfx& g, float x0, float y0, float x1, float h, float alpha, bool danger = false);
+    // S16 (card_mapui.cpp): Render-thread Pause-Map SEH probe, Hover/1-Click overlay & Minimap Navi Pill (zero natives).
+    void tickMapUi(double t);
+    void paintPauseMapOverlay(luz::ui::Gfx& g, float w, float h, double t);
+    void paintMinimapNavPill(luz::ui::Gfx& g, float w, float h, float alpha);
     // Render-thread state close helper (never called from input threads).
     void close() {
         want_.store(false, std::memory_order_release);
@@ -155,6 +175,22 @@ private:
     std::wstring status_;
     luz::ui::Tone statusTone_ = luz::ui::Tone::Info;
     unsigned long long lookTime_ = 0;
+    // S16 render-thread pause-map probe & click state (zero game natives!).
+    game::MapUiProbe mapProbe_;
+    PauseMapProbeSnapshot mapProbeSnap_{};
+    MapHoverTarget mapHover_ = MapHoverTarget::None;
+    bool pauseMapHideHud_ = false;
+    bool mapLmbWasDown_ = false;
+    double nextMapProbe_ = 0.0;
+    double lastMapClickAt_ = -10.0;
+    double mapClickFeedbackAt_ = -10.0;
+    std::wstring mapClickFeedback_;
+    // Smooth fade/slide state for S14 Luz-HUD interaction menu & live zero-lag overhead partner tag.
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> luzGrad_;
+    float intMenuAmt_ = 0.f;
+    InteractionFrame lastIntFrame_{};
+    float tagAlpha_ = 0.f;
+    float lastTagX_ = 0.5f, lastTagY_ = 0.5f, lastTagMetres_ = 0.f;
 };
 
 }  // namespace luzlink

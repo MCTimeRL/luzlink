@@ -8,7 +8,9 @@
 #include <unordered_map>
 
 #include "game.h"
+#include "safe_ecs.h"
 #include "luzlink/entities.h"
+#include "luzlink/perf.h"
 #include "luzlink/population.h"
 #include "luzlink/worldprops.h"
 
@@ -39,7 +41,7 @@ public:
     void tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t renderTime,
               const PedState* peer, Entity puppet, bool suspended,
               const std::function<bool(Entity)>& bodyOwns = {}, bool shareCops = false,
-              bool autoVehTakeover = true);
+              bool autoVehTakeover = true, FrameBudgetGovernor* perf = nullptr);
 
     NetId adopt(Entity entity, Thing kind, uint32_t now,
                 EntityPriority priority = EntityPriority::Interacted, bool mission = false,
@@ -127,6 +129,11 @@ private:
         uint32_t nextDescPoll = 0;
         uint32_t nextTaskMs = 0;
         uint32_t retry = 0, sampled = 0, asked = 0;
+        uint32_t nextSlowFlags = 0;
+        uint32_t nextValidate = 0;
+        int8_t maxPassengers = -1;
+        bool isAnimal = false;
+        EntityFrame lastFrame{};
         Vec3 pos{};
     };
 
@@ -161,14 +168,16 @@ private:
     void releaseAllAmbient(Link& link);
     void tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, Entity me, Vec3 here, Vec3 peerPos, Entity car,
                          Entity puppet, Entity secondary, const std::function<bool(Entity)>& bodyOwns,
-                         int& adoptionsThisTick, int& heavyDescThisTick, int maxAdoptions, int maxHeavyDesc);
+                         int& adoptionsThisTick, int& heavyDescThisTick, int maxAdoptions, int maxHeavyDesc,
+                         uint8_t effectiveBudget);
     void tickGuestAmbientCleanup(uint32_t now, uint8_t ambPhase, Entity me, Vec3 here, Entity car, Entity puppet,
                                  Entity secondary, const std::function<bool(Entity)>& bodyOwns);
     bool isProtected(Entity e, Entity me, Entity puppet, Entity secondary,
                      const std::function<bool(Entity)>& bodyOwns) const;
     Description readDescription(Entity e, Thing kind, bool mission, bool allowHeavy = true) const;
     bool applyDescription(Entity e, const Description& d, std::string* methodOut) const;
-    EntityFrame readFrame(Entity e, Thing kind, uint32_t now) const;
+    EntityFrame readFrame(Entity e, Thing kind, uint32_t now, bool fullFlags = true,
+                          bool lightweightAmbient = false, Binding* cache = nullptr) const;
     void followEntity(Entity e, Thing kind, const Description& desc, const EntityFrame& f, Binding& b, uint32_t now,
                       bool localRidingOrEntering = false);
 
@@ -194,6 +203,12 @@ private:
     uint32_t nextAmbientScan_ = 0;
     uint8_t scanPhase_ = 0;
     uint8_t ambPhase_ = 0;
+    uint8_t scanPedCursor_ = 0;
+    uint8_t scanVehCursor_ = 0;
+    uint8_t ambPedCursor_ = 0;
+    uint8_t ambVehCursor_ = 0;
+    uint8_t guestCleanPedCursor_ = 0;
+    uint8_t guestCleanVehCursor_ = 0;
     uint32_t nextCapRefresh_ = 0;
     bool capsSuppressed_ = false;
     float appliedVehCap_ = 1.f;
@@ -204,7 +219,12 @@ private:
     bool missionFarActive_ = false;
     float missionFarRangeM_ = 250.f;
     uint16_t farMissionCount_ = 0;
+    NetId sampleCursor_ = 0;
+    uint32_t lastHeavyDescAt_ = 0;   // Strict 400 ms cooldown between heavy kit/mod readDescription calls
+    uint32_t lastApplyDescAt_ = 0;   // Strict 400 ms cooldown between heavy remote applyDescription calls
+    uint32_t tickCounter_ = 0;
     uint32_t nextMissionColPreload_ = 0;
+    ecs::SwissWorldScanner swissScanner_;
 };
 
 }  // namespace luzlink::game

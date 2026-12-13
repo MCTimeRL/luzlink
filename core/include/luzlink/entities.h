@@ -122,6 +122,8 @@ struct EntityConfig {
     uint32_t handoffHoldMs = 2000;     // sustained proximity before sending Ask
     uint32_t handoffCooldownMs = 5000; // cooldown after Ask/Give/Deny to avoid ping-pong
     uint8_t maxReliablePerTick = 8;    // burst pacing for Create/Update posts per publish()
+    float enterDist = 140.f;           // standard visibility enter distance (raised to 165 m for 150 m ambient radius)
+    float leaveDist = 150.f;           // standard visibility leave distance (raised to 180 m for 150 m ambient radius)
     float missionEnterDist = 140.f;    // S8.3: expanded up to 235 m while Host mission is active
     float missionLeaveDist = 150.f;    // S8.3: expanded up to 250 m while Host mission is active
 };
@@ -135,10 +137,14 @@ struct SharedThing {
     bool transferable = false;  // game policy, refreshed by the current owner
     bool pinned = false;        // host-pinned (e.g. kDescMission): Ask is always denied
     bool descDirty = false;     // owner has updated Description awaiting reliable Life::Update
-    uint32_t descVersion = 1;   // bumped on Create and Update so plugin re-applies appearance without respawn
+    uint32_t descVersion = 1;   // bumped on Create and Update so plugin re-plies appearance without respawn
     uint32_t epoch = 0, next = 0, lastFull = 0;
     uint32_t handoffSinceMs = 0;
     uint32_t handoffCooldownUntil = 0;
+    bool hasLastSent = false;
+    Vec3 lastSentPos{};
+    uint16_t lastSentSeats = 0;
+    uint8_t lastSentFlags = 0;
     std::vector<uint8_t> last;
 };
 
@@ -175,7 +181,7 @@ struct EntityStats {
 
 class EntitySync {
 public:
-    static constexpr size_t kPerSide = 128;
+    static constexpr size_t kPerSide = 256;
     static constexpr float kEnter = 140.f, kLeave = 150.f;
     explicit EntitySync(bool host = true) : host_(host) {}
 

@@ -487,8 +487,10 @@ void EntitySync::publish(Link& link, const Pacer& pacer, Vec3 peer, uint32_t now
         if (!s.mine) continue;
         const float distance = length(s.frame.pos - peer);
         const bool isMission = (s.desc.flags & kDescMission) != 0;
-        const float enterDist = isMission ? std::max(kEnter, cfg.missionEnterDist) : kEnter;
-        const float leaveDist = isMission ? std::max(kLeave, cfg.missionLeaveDist) : kLeave;
+        const float baseEnter = std::max(kEnter, cfg.enterDist);
+        const float baseLeave = std::max(std::max(kLeave, cfg.leaveDist), baseEnter + 10.f);
+        const float enterDist = isMission ? std::max(baseEnter, cfg.missionEnterDist) : baseEnter;
+        const float leaveDist = isMission ? std::max(baseLeave, cfg.missionLeaveDist) : baseLeave;
         if (!s.visible) {
             if (distance <= enterDist) {
                 if (reliableBudget == 0) continue;
@@ -498,6 +500,7 @@ void EntitySync::publish(Link& link, const Pacer& pacer, Vec3 peer, uint32_t now
                     s.descDirty = false;
                     s.next = 0;
                     s.last.clear();
+                    s.hasLastSent = false;
                     --reliableBudget;
                 }
             }
@@ -508,6 +511,7 @@ void EntitySync::publish(Link& link, const Pacer& pacer, Vec3 peer, uint32_t now
                 link.cancelState(key(id));
                 s.visible = false;
                 s.descDirty = false;
+                s.hasLastSent = false;
             }
             continue;
         }
@@ -519,19 +523,36 @@ void EntitySync::publish(Link& link, const Pacer& pacer, Vec3 peer, uint32_t now
             }
         }
         if (s.next && timeDiff(now, s.next) < 0) continue;
-        const bool driven = s.desc.kind == Thing::Vehicle && ((s.frame.seats & 1) || s.frame.tractor);
+        const bool isAmbient = s.priority == EntityPriority::Ambient;
+        const bool driven = !isAmbient && s.desc.kind == Thing::Vehicle && ((s.frame.seats & 1) || s.frame.tractor);
         const Channel channel = driven ? Channel::Vehicle : distance <= 50.f ? Channel::Near : Channel::Far;
-        const float hz = driven ? pacer.hz(channel) : std::max(pacer.hz(Channel::Far),
-                                                               Pacer::rateFor(distance) * pacer.scale());
-        const auto period = static_cast<uint32_t>(std::lround(1000.f / hz));
+        float hz = driven ? pacer.hz(channel)
+                          : std::max(pacer.hz(Channel::Far), Pacer::rateFor(distance) * pacer.scale());
+        if (isAmbient) {
+            // Distance-tiered ambient traffic cap lets 64-96 cars & peds fit comfortably in the UDP budget.
+            const float ambCap = distance <= 45.f ? 12.f : distance <= 95.f ? 6.f : 3.f;
+            hz = std::min(hz, ambCap);
+        }
+        const auto period = static_cast<uint32_t>(std::lround(1000.f / std::max(hz, 1.f)));
         s.next = s.next && now - s.next < period ? s.next + period : now + period;
+        const uint8_t curFlags = s.desc.kind == Thing::Vehicle ? s.frame.vehFlags : s.frame.pedFlags;
+        const bool stationaryAmbient =
+            isAmbient && s.hasLastSent && length(s.frame.vel) < 0.15f &&
+            length(s.frame.pos - s.lastSentPos) < 0.08f && curFlags == s.lastSentFlags &&
+            (s.desc.kind != Thing::Vehicle || s.frame.seats == s.lastSentSeats);
+        const uint32_t keepaliveMs = stationaryAmbient ? 2000u : 1000u;
+        if (stationaryAmbient && now - s.lastFull < keepaliveMs) continue;
         // Ignore the timestamp when comparing quantized values. Refresh even a parked car after loss.
         EntityMessage m{Life::Create, s.epoch, s.desc, s.frame};
         m.frame.timeMs = 0;
         auto signature = entityPacket(m, false);
-        if (signature == s.last && now - s.lastFull < 1000) continue;
+        if (signature == s.last && now - s.lastFull < keepaliveMs) continue;
         s.last = std::move(signature);
         s.lastFull = now;
+        s.hasLastSent = true;
+        s.lastSentPos = s.frame.pos;
+        s.lastSentSeats = s.frame.seats;
+        s.lastSentFlags = curFlags;
         m.frame.timeMs = now;
         link.send(entityPacket(m, false), priorityOf(channel), key(id));
     }

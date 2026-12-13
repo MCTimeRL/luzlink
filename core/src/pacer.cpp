@@ -39,7 +39,8 @@ void Pacer::reset() {
 
 void Pacer::observe(float loss, float rttMs, uint32_t now) {
     if (rttMs > 0) bestRtt_ = bestRtt_ <= 0 ? rttMs : std::min(bestRtt_ + 0.01f, rttMs);  // slowly forgets
-    congested_ = loss > kLossLimit || (bestRtt_ > 0 && rttMs > bestRtt_ + kRttRise);
+    const float rttCeiling = std::max(bestRtt_ + kRttRise, kMinRttCeiling);
+    congested_ = loss > kLossLimit || (bestRtt_ > 0 && rttMs > rttCeiling);
     if (congested_) {
         if (!lastCut_ || now - lastCut_ >= 1000) {
             scale_ = std::max(kMinScale, scale_ * 0.7f);

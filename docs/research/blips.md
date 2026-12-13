@@ -17,10 +17,12 @@ Alle Handler offline mit `python -I ..\luzhook\tools\native_handler.py` disassem
 | `HUD::DOES_BLIP_EXIST` | `0xBF7F4C4E327D05E8` | — | `(int) -> BOOL` |
 | `HUD::REMOVE_BLIP` | `0xB8555AB50D3C3625` | `0x044C2080` → `0x05E53300` | **Zeiger-ABI:** `Arg 0` zeigt auf eine Handle-Zelle (`uint64_t cell = handle; REMOVE_BLIP(&cell)`) |
 | `MAP::BLIP_ADD_MODIFIER` | `0x40E921D099D2C9B5` | → `0x044F8BA0` | `(int, Hash)`, null-sicher |
-| `MAP::_BLIP_SET_STYLE` | `0x67B53D6E12269B48` | → `0x05AAC6F0` | `(int, Hash)`, null-sicher |
+| `MAP::_BLIP_SET_STYLE` | `0x67B53D6E12269B48` | `0x044BC630` → `0x05AAC6F0` | `(int, Hash) -> BOOL`, null-sicher |
+| `HUD::SET_BLIP_SCALE` | `0x84D05DA82C78BBE9` | `0x044BCE30` → `0x044F7DB0` | `(int, float) -> BOOL`, null-sicher (`corroborated`) |
+| `HUD::SET_BLIP_SPRITE` | `0xF812ADA38B08B2CD` | `0x044C29C0` → `0x00C1BA00` → `0x013017A0` | `(int, Hash, BOOL)`, null-sicher (`corroborated`), **Achtung:** `0x013017A0` überschreibt `[rsi+0x20]` bei unbekanntem Hash mit `nullptr` → nur mit verifiziertem Sprite-Hash aufrufen (`[comms] blip_sprite=`)! |
 | `_BLIP_OVERRIDE_COLOUR` | `0xB8122E322D15FD34` | `0x044BC410` → `0x044F8A80` → `0x29E9CB0` | `(int blip, BOOL an, int farbe)`; speichert `(farbe << 32) \| 1`. Die Farbe ist ein Farbnamen-Hash. |
 
-**Styles** (im Spiel beobachtet, VISE): `1` und `0x1857A152` (`blip_style_objective`) zeichnen.
+**Styles (`OV-25`, 2026-12-13 korrigiert):** `0x1857A152` (`blip_style_objective`) wird in `[0x999AA00]` aufgelöst und sichtbar gezeichnet. Style **`1u`** erzeugt zwar per `BLIP_ADD_FOR_COORDS` ein Handle, schlägt aber im asynchronen Style-Lookup `0x02A57640 → 0x13CAC80([0x999AA00], 1u)` mit `nullptr` fehl (Blip bleibt unsichtbar!). Daher nutzt `comms.cpp` jetzt durchgängig `kPartnerStyle = 0x1857A152u` + `_BLIP_SET_STYLE` + `SET_BLIP_SCALE`.
 `0xFAAB68A9`, `0x19365607`, `0xC07FFF62`, `0x318C617C`, `0x9A7FB0BF`, `0x48C76438` liefern ein Handle, zeichnen aber nichts.
 
 **Farbnamen** (als Zeichenketten in der EXE): `COLOR_BLUE` `0x20D8288E`, `COLOR_ORANGE` `0x142600A0`,
@@ -31,17 +33,16 @@ Ob `_BLIP_OVERRIDE_COLOUR` den Punkt sichtbar umfärbt, ist **unbestätigt** (Sp
 (oder ist das Handle kurz darauf weg), fällt LuzLink für diese Verbindung auf den Koordinaten-Blip mit
 `SET_BLIP_COORDS` zurück.
 
-## 2. Name auf dem Blip: nicht möglich
+## 2. Name auf dem Blip & Buddy-Stil (Nachtrag 2026-12-13 mit `GxtTextHook`)
 
 | Native | Befund |
 |---|---|
 | `0x6D506409F43F5177` (`_BLIP_SET_TEXT`) | erwartet ein **verwaltetes RAGE-String-Objekt** (`[ptr+0x18]`, danach vtable-Aufruf), keinen C-String → **nicht aufrufen** (Absturzgefahr) |
-| `0xDDBB343E2839E45E` (`_SET_BLIP_LABEL_KEY`) | nimmt nur den Hash eines Text-Labels aus den Spieldaten |
+| **`0xDDBB343E2839E45E` (`_UNNAMED::_SET_BLIP_LABEL_KEY`)** | **Verifiziert (`044BC690` → `020F47F0` → `0C1B770`):** null-sicher, nimmt `(int blip, int gxtHash)`. Zusammen mit dem neuen **`GxtTextHook`** (`0x015047C0` + `0x0375D280` in `LuzHook.dll` & `LuzLink.asi`) lösen die synthetischen Hashes `0x7A4C0010` (Partnername, z. B. `"Jason (fakepeer)"`) und `0x7A4C0011` (`"Wegpunkt · Jason"`) sauber auf — damit verschwindet das frühere `"Objective"`-Label! |
 | `0xE43D4BA6F6C22A5C` (`SET_BLIP_NAME_TO_PLAYER_NAME`) | Spielerindex; nur Spieler `0` existiert |
 | `0x2DC925CBECF754D5` | liest nur das Blip-Argument |
 
-Es gibt kein `VAR_STRING`-Native. **Entscheidung:** Der Blip trägt die Rollenfarbe, der Name steht im
-Partner-HUD (S10.8), im Feed und auf dem Namensschild über der Figur.
+**Buddy-/Spieler-Stil (`[base + 0x999AA00]`):** Über die aus `0x013CAC80` verifizierte binäre Suche im sortierten 40-Byte-Style-Array (`count = *(uint16_t*)(base + 0x999AA08)`) prüft `plugin/comms.cpp` zur Laufzeit gefahrlos zuerst **`0x811F9939` (`blip_style_buddy`, aus `0x27FE46E`)**, `blip_style_mp_player`, `blip_style_player`, `blip_style_friendly` und fällt nur bei Nicht-Existenz auf `0x1857A152` (`blip_style_objective`) zurück. Zusätzlich wird `MAP::BLIP_ADD_MODIFIER` (`0x40E921D099D2C9B5`) neben `MAP::_BLIP_OVERRIDE_COLOUR` gesetzt.
 
 Ein Native für die Blickrichtung eines Blips wurde nicht gefunden. Den Richtungspfeil zeichnet deshalb das
 Partner-HUD (Peilung relativ zur Kamera).

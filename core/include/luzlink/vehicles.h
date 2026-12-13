@@ -15,6 +15,7 @@ constexpr int8_t kSeatMaxPassenger = 14;
 
 enum class BoardingStep { Start, Wait, Warp, Arrived };
 struct Boarding {
+    static constexpr uint32_t kTimeoutMs = 6000;  // OV-24: allow full walk + door-open on low sports cars
     NetId car = 0;
     int seat = kSeatNone;
     uint32_t started = 0;

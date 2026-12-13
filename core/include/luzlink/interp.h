@@ -125,11 +125,37 @@ public:
 
     bool ready() const { return have_; }
     uint32_t delay() const { return delay_; }
-    void setDelay(uint32_t ms) { delay_ = ms; }
-    void reset() { have_ = false; est_ = 0; }
+    void setDelay(uint32_t ms) { delay_ = ms; adaptAt_ = 0; }
+    // Smoothly adapts playout delay toward TARGET without sudden visual jumps (steps down at <= 4 ms/s,
+    // ramps up at <= 8 ms/s when jitter increases).
+    void adaptTarget(uint32_t targetMs, uint32_t nowMs, uint32_t minMs = 60, uint32_t maxMs = 200) {
+        targetMs = std::clamp(targetMs, minMs, maxMs);
+        if (targetMs == delay_) {
+            adaptAt_ = nowMs;
+            return;
+        }
+        if (!adaptAt_) {
+            adaptAt_ = nowMs;
+            return;
+        }
+        const int32_t dt = timeDiff(nowMs, adaptAt_);
+        if (targetMs > delay_) {
+            if (dt < 125) return;
+            const uint32_t steps = static_cast<uint32_t>(std::min<int32_t>(dt / 125, 4));
+            delay_ = std::min(targetMs, delay_ + steps);
+            adaptAt_ = nowMs;
+        } else {
+            if (dt < 250) return;
+            const uint32_t steps = static_cast<uint32_t>(std::min<int32_t>(dt / 250, 4));
+            delay_ = std::max(targetMs, delay_ > steps ? delay_ - steps : minMs);
+            adaptAt_ = nowMs;
+        }
+    }
+    void reset() { have_ = false; est_ = 0; adaptAt_ = 0; }
 
 private:
     uint32_t delay_;
+    uint32_t adaptAt_ = 0;
     double est_ = 0;
     bool have_ = false;
 };

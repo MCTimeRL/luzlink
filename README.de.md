@@ -14,7 +14,7 @@
 ![Spielversion](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.14.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)
+[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.15.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)
 
 [Features](#features) · [Screenshots](#screenshots) · [Schnellstart](#schnellstart) · [Steuerung](#steuerung) · [Versionen](#versionen) · [Mitmachen](#mitmachen) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.14.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Version und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
+> **LuzLink 0.15.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.15.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
 
 ---
 
@@ -115,7 +115,7 @@ Direktverbindung, AES-256-GCM-Verschlüsselung und ein sechsstelliger Code zum V
 
 ## ✨ Features
 
-Alles hier steckt in **0.14.0**. Die Markierung zeigt, wie weit ein Feature belegt ist:
+Alles hier steckt in **0.15.0**. Die Markierung zeigt, wie weit ein Feature belegt ist:
 
 | Zeichen | Bedeutung |
 |:---:|---|
@@ -129,7 +129,8 @@ Alles hier steckt in **0.14.0**. Die Markierung zeigt, wie weit ein Feature bele
 | | Feature |
 |:---:|---|
 | ✅ | Eigener verschlüsselter, zuverlässiger UDP-Kanal (AES-256-GCM), der Paketverlust wegsteckt |
-| ✅ | **F4-Koop-Karte** mit Sitzung, Verbindung, Diagnose und Einstellungen |
+| ✅ | **F4-Koop-Karte** mit Sitzung, Verbindung (inkl. **Versionshinweise / Release Notes im Menü**), Diagnose und Einstellungen |
+| ✅ | **Vorab-Checkliste** beim ersten Verbinden: Speicherhinweis, Schnellspeichern im Spiel, 1-Klick-Backup & 2-Stufen-Unlock |
 | ✅ | Versions- und Mod-Check beim Verbinden: Unterschiede werden benannt, statt abzustürzen |
 | ✅ | Pause-Erkennung: Der Partner sieht, dass du pausierst, und eine unterbrochene Sitzung lässt sich fortsetzen |
 | ✅ | Senderate, die sich an euren Upload anpasst |
@@ -150,7 +151,8 @@ Details: [Verbinden](docs/verbinden.md) · [Kanal](docs/kanal.md) · [Handshake]
 | ✅ | Jeder spielt eine der beiden Hauptfiguren, gewählt beim Beitritt |
 | ✅ | **Rollentausch**: nebeneinander **T** halten |
 | ✅ | Dein Partner geht, rennt und sprintet durch deine Welt |
-| ✅ | Namensschild über deinem Partner |
+| ✅ | **Null-Lag-Namensschild** über deinem Partner (Live-GPU-Kameraprojektion, 0,00 ms Skriptlast) |
+| 🧪 | **Ziel-Fokus-Menü (`S14`)**: Partner anvisieren (`RMB`/`LT`) für Rollentausch, Grüßen, `500 $`, Medkit, Revive, Fahrersitz & 1-Zeilen-Auto-Pille (unterdrückt Vanille-`TALK`/`TAUNT`, nativer GXT-Text-Hook) |
 | 🧪 | Springen, Klettern, Schwimmen, Tauchen, Deckung, Leitern und Ragdoll |
 | 🧪 | Gesten, Handy-Pose und Szenario-Animationen |
 | 🧪 | Kopfbewegung und Augenkontakt |
@@ -170,7 +172,7 @@ Details: [Rollen](docs/rollen.md) · [Eigene Figur](docs/figur.md) · [Bewegung]
 |:---:|---|
 | ✅ | Die Uhrzeit des Hosts |
 | 🧪 | Wetter |
-| 🧪 | Geteilte Fahrzeuge und Figuren mit genau einem Besitzer, Übergabe beim Einsteigen |
+| 🧪 | Geteilte Fahrzeuge und Figuren (**bis 256 Entities/Seite, 96 Ambient @ 150 m** via lockfreiem 16-Slice-Scanner) mit klarer Besitzübergabe |
 | 🧪 | Derselbe Verkehr und dieselben Passanten, wenn ihr nah beieinander seid |
 | 🧪 | Gemeinsame Fahndungssterne und Polizei ohne doppelte Streifen |
 | 🧪 | Türen und Tore |
@@ -275,12 +277,14 @@ Details: [Spielstandübertragung](docs/story.md) · [Story-Koop](docs/story-coop
 |:---:|---|
 | 🧪 | Jeder macht sein Ding: Innenräume und Nebenaktivitäten, während der andere etwas anderes tut |
 | 🧪 | Per Himmelskamera zum Partner fliegen |
-| 🧪 | Partnerpunkt und gemeinsamer Wegpunkt |
+| 🧪 | **Unabhängige Dual-Wegpunkte** für Host und Gast, gleichzeitig auf Karte und Minimap sichtbar |
+| 🧪 | **Beifahrer-Minimap-Navi**: Im Auto des Fahrers wird dessen GPS-Route mit Pille übernommen und beim Aussteigen dein eigenes Ziel wiederhergestellt |
+| 🧪 | **Klickbare Pause-Karte**: Klick auf den Partnerpunkt folgt live, Klick auf seinen Zielpunkt übernimmt die Route; HUD blendet auf der Karte sauber aus |
 | 🧪 | **3D-Pings** mit **B**; ein markiertes Auto behält den Marker beim Fahren. Doppelt drücken warnt vor Gefahr |
 | 🧪 | Pfeile am Bildschirmrand, wenn der Partner außer Sicht ist |
 | 🧪 | Textchat im Spiel mit **Y** |
 
-Details: [Karte, Pings und Chat](docs/comms.md) · [Innenräume und Aktivitäten](docs/presence.md)
+Details: [Karte, Pings und Chat](docs/comms.md) · [Karten-UI & Wegpunkte](docs/karte-ui.md) · [Fokus-Menü](docs/interaktionen.md) · [Innenräume und Aktivitäten](docs/presence.md)
 
 </details>
 
@@ -320,13 +324,10 @@ Details: [Diagnose](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulierte
 
 ### 🔭 Als Nächstes
 
-In Arbeit und **noch nicht im 0.14.0-Download**:
+In Planung / Entwicklung und **noch nicht im 0.15.0-Download**:
 
-- [ ] **Fokusmenü**: den Partner anvisieren und Schnellaktionen im Spielstil wählen
-- [ ] **Karten-Upgrade**: getrennte Wegpunkte, klickbarer Partnerpunkt, Beifahrer-Navi
-- [ ] **Vorab-Checkliste** mit Speicher-Hinweis und 1-Klick-Backup vor der ersten Sitzung
-- [ ] **Performance-Durchgang** für dichten Verkehr und Fixes für die bekannten Probleme
-- [ ] **Handy- und Handelsbrücke**: Geld und Ausrüstung übers Handy im Spiel schicken
+- [ ] **In-Game-Handy- & Cross-Save-Handelsbrücke (`S15`)**: Eigene Handy-App bzw. `BuckMe`-Partnerüberweisung für Geld, Waffen inkl. Aufsätzen/Munition und Koop-Ausrüstung zwischen getrennten Spielständen ([Konzept](docs/handy-bruecke.md) · [Voranalyse](docs/research/handy.md))
+- [ ] **Zwei-PC- & Begleiter-Abnahme (`FIX24`–`FIX27`, `IN14`, `UI16`, `PF01`)**: Nachtests aller neuen Features und Korrekturen im [Test-Tracker](docs/ingame-tests.md)
 
 <a name="schnellstart"></a>
 
@@ -336,12 +337,12 @@ In Arbeit und **noch nicht im 0.14.0-Download**:
 
 | Schritt | Wer | Was tun |
 |:---:|---|---|
-| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.14.0-win64.zip` entpacken und `Install-LuzLink.cmd` starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
-| **2** | Host | Story-Modus laden, **F4 → Sitzung**, hosten und den `LZ-`-Code privat senden |
+| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.15.0-win64.zip` entpacken und `Install-LuzLink.cmd` (oder `Update-LuzLink.cmd` zum Behalten von `LuzLink.ini` & Profilen) starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
+| **2** | Host | Story-Modus laden, **F4 → Sitzung**, hosten (Vorab-Speichercheck bestätigen) und den `LZ-`-Code privat senden |
 | **3** | Gast | **F4 → Sitzung → Beitreten**. Code einfügen oder im LAN den Host wählen. Erscheint ein `LR-`-Antwortcode, zurücksenden |
-| **4** | Beide | Die **sechs Ziffern** im Sprachchat vergleichen, im freien Spiel treffen, ein geparktes Auto markieren |
+| **4** | Beide | Die **sechs Ziffern** im Sprachchat vergleichen, im freien Spiel treffen, Fokus-Menü (`RMB`/`LT`) testen und ein geparktes Auto markieren (`B`) |
 
-Der Installer kann Adminrechte anfragen, um eine Firewall-Regel für die UDP-Ports 27314–27339 im privaten Netz anzulegen.
+Der Installer kann Adminrechte anfragen, um eine Firewall-Regel für die UDP-Ports 27314–27340 im privaten Netz anzulegen.
 
 <a name="steuerung"></a>
 
@@ -372,23 +373,24 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 
 | Version | Datum | Höhepunkte |
 |---|---|---|
-| **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** · aktuell | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
+| **[0.15.0](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)** · aktuell | 13.12.2026 | Ziel-Fokus-Menü (`S14`) + GXT-Hook & Null-Lag-Kopfschild, Karten-UI (`S16` Dual-Wegpunkte & klickbarer Dot), Vorab-Checkliste, 256-Entity-Perf + Fixes `OV-24..27`, Release Notes im F4-Menü |
+| **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13.12.2026 | Erster öffentlicher Release Candidate: verschlüsselter Kanal, Rollen, gemeinsame Welt, Gesten, Vitalwerte |
 
-[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.14.0](https://github.com/acuteflower/luzlink/releases/download/v0.14.0/SHA256SUMS.txt)
+[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.15.0](https://github.com/acuteflower/luzlink/releases/download/v0.15.0/SHA256SUMS.txt)
 
 <a name="bekannte-probleme"></a>
 
-### ⚠️ Bekannte Probleme in 0.14.0
+### ⚠️ Bekannte Probleme & offene Nachtests (`0.15.0`)
 
-Gefunden in einem lokalen Test mit simuliertem Partner. Die Nachtests sind offen, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Gefunden in früheren `0.14.0`-Tests mit simuliertem Partner. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`) stecken ab `0.15.0` im Paket** (`FIX26` lief lokal 10 Minuten ohne `PROF slow tick`); die offiziellen Nachtests mit aktuellem Begleiter und auf zwei PCs sind noch offen, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Problem |
-|---|---|
-| FIX24 | Der Beifahrer kann an der offenen Autotür stehen bleiben |
-| FIX25 | Der Partnerpunkt kann auf der Karte fehlen |
-| FIX26 | Die Frame-Zeit steigt bei dichtem Verkehr |
-| FIX27 | **Wiederbeleben kann die Steuerung blockieren.** Nur mit gesichertem Spielstand testen |
+| ID | Stand in `0.15.0` | Kurzfassung |
+|---|---|---|
+| FIX24 | Fix gebaut (Nachtest offen) | `6000 ms`-Einstiegsfenster & Sitzprüfung nach Türöffnen |
+| FIX25 | Fix gebaut (Nachtest offen) | Blip-Style auf verifiziertes `0x1857A152` umgestellt |
+| FIX26 | `0` Slow-Ticks im 10-Min-Lokallauf (24/24- & 2-PC-Test offen) | `FrameBudgetGovernor`, lockfreier `SwissWorldScanner`, `VirtualQuery` entfernt |
+| FIX27 | Fix gebaut (Nachtest offen) | **`BeingRevived`-Timeout & `downSeq_++` gegen Steuerungs-Lock.** Weiterhin mit gesichertem Spielstand testen, bis der Nachtest bestätigt ist |
 
 <a name="testen"></a>
 

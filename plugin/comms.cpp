@@ -9,6 +9,8 @@
 #include <cwchar>
 #include <vector>
 
+#include "gxt_hook.h"
+
 namespace luzlink::game {
 namespace {
 
@@ -19,6 +21,11 @@ constexpr uint64_t kGetBlipFromEntity = 0x4292902F92D3BE57ull;
 constexpr uint64_t kSetBlipCoords = 0x1DC2B631B0098B0Aull;
 constexpr uint64_t kDoesBlipExist = 0xBF7F4C4E327D05E8ull;
 constexpr uint64_t kRemoveBlip = 0xB8555AB50D3C3625ull;
+constexpr uint64_t kBlipSetStyle = 0x67B53D6E12269B48ull;
+constexpr uint64_t kBlipAddModifier = 0x40E921D099D2C9B5ull;
+constexpr uint64_t kSetBlipSprite = 0xF812ADA38B08B2CDull;
+constexpr uint64_t kSetBlipScale = 0x84D05DA82C78BBE9ull;
+constexpr uint64_t kSetBlipLabelKey = 0xDDBB343E2839E45Eull;
 constexpr uint64_t kOverrideColour = 0xB8122E322D15FD34ull;
 constexpr uint64_t kIsWaypointActive = 0x3954A11BDFD4E440ull;
 constexpr uint64_t kGetWaypointCoords = 0x3C0878C4D64CF2F8ull;
@@ -93,12 +100,87 @@ void playPingChime(bool danger) {
     PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
-constexpr Hash kPartnerStyle = 1u;           // drawn (VISE)
-constexpr Hash kMarkerStyle = 0x1857A152u;   // blip_style_objective: drawn, a different dot
-constexpr Hash kEntityKey = 0x4C5A4C4Bu;     // our key on the puppet (BLIP_ADD_FOR_ENTITY / GET_BLIP_FROM_ENTITY)
-constexpr int kColourJason = 0x20D8288E;     // COLOR_BLUE
-constexpr int kColourLucia = 0x142600A0;     // COLOR_ORANGE
+// OV-25 + Buddy/Player style verification (docs/research/blips.md):
+// Verify candidate blip styles directly against GTA VI 1.0.2.1's sorted style table [base+0x999AA00] (stride 0x28,
+// count = *(uint16_t*)(base+0x999AA08), verified from 0x013CAC80) before applying, so the blip is NEVER invisible!
+constexpr uint32_t kBuild1021 = 1794606036u;
+constexpr uintptr_t kRvaBlipStyleTable = 0x999AA00u;
+constexpr uintptr_t kRvaBlipStyleCount = 0x999AA08u;
+constexpr Hash kStyleBuddy = 0x811F9939u;        // blip_style_buddy (GTA VI built-in partner/buddy style, 0x27FE46E)
+constexpr Hash kStyleObjective = 0x1857A152u;    // blip_style_objective (guaranteed fallback)
+constexpr Hash kMarkerStyle = 0x1857A152u;       // partner waypoint marker
+constexpr Hash kEntityKey = 0x4C5A4C4Bu;         // our key on the puppet (BLIP_ADD_FOR_ENTITY / GET_BLIP_FROM_ENTITY)
+constexpr int kColourJason = 0x20D8288E;         // COLOR_BLUE
+constexpr int kColourLucia = 0x142600A0;         // COLOR_ORANGE
+constexpr uint32_t kSynthGxtPartnerBlip = 0x7A4C0010u;
+constexpr uint32_t kSynthGxtPartnerWp = 0x7A4C0011u;
 constexpr uint32_t kWaypointEveryMs = 250;
+
+uint32_t joaatLowerComms(const char* s) {
+    uint32_t h = 0;
+    for (; s && *s; ++s) {
+        unsigned char c = static_cast<unsigned char>(*s);
+        if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');
+        h += c;
+        h += (h << 10);
+        h ^= (h >> 6);
+    }
+    h += (h << 3);
+    h ^= (h >> 11);
+    h += (h << 15);
+    return h;
+}
+
+bool blipStyleExistsSeh(uint32_t styleHash) {
+    if (getGameVersion() != kBuild1021) return false;
+    auto* base = static_cast<const uint8_t*>(getGameBase());
+    if (!base) return false;
+    __try {
+        const uint16_t count = *reinterpret_cast<const uint16_t*>(base + kRvaBlipStyleCount);
+        const uintptr_t arr = *reinterpret_cast<const uintptr_t*>(base + kRvaBlipStyleTable);
+        if (count == 0 || count > 4096u || arr < 0x10000ull || arr >= 0x00007FFFFFFFFFFFull) return false;
+        // Binary search matching 0x013CAC80 (0x28-byte entries sorted by uint32_t hash at +0).
+        uint32_t lo = 0, hi = count;
+        while (lo < hi) {
+            const uint32_t mid = lo + (hi - lo) / 2u;
+            const uint32_t key = *reinterpret_cast<const uint32_t*>(arr + static_cast<uintptr_t>(mid) * 0x28u);
+            if (key < styleHash) lo = mid + 1u;
+            else hi = mid;
+        }
+        if (lo < count) {
+            const uint32_t key = *reinterpret_cast<const uint32_t*>(arr + static_cast<uintptr_t>(lo) * 0x28u);
+            return key == styleHash;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return false;
+}
+
+Hash resolvePartnerStyle() {
+    static Hash cached = 0;
+    if (cached != 0) return cached;
+    const Hash candidates[] = {
+        kStyleBuddy,
+        joaatLowerComms("blip_style_mp_player"),
+        joaatLowerComms("blip_style_player"),
+        joaatLowerComms("blip_style_friendly"),
+        joaatLowerComms("blip_style_companion"),
+        kStyleObjective,
+    };
+    for (Hash h : candidates) {
+        if (blipStyleExistsSeh(h)) {
+            cached = h;
+            char msg[128];
+            std::snprintf(msg, sizeof(msg), "LuzLink: comms (S10): verified partner blip style 0x%08X in [0x999AA00]",
+                          static_cast<unsigned>(cached));
+            logLine(msg);
+            return cached;
+        }
+    }
+    cached = kStyleObjective;
+    return cached;
+}
 
 bool exists(Entity e) { return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) != FALSE; }
 bool blipExists(int h) { return h != 0 && (!nativeExists(kDoesBlipExist) || HUD::DOES_BLIP_EXIST(h) != FALSE); }
@@ -119,6 +201,13 @@ void PartnerComms::load(const std::wstring& iniPath) {
     cfg_.blip = readIni(ini_, L"comms", L"blip", 1) != 0;
     cfg_.blipEntity = readIni(ini_, L"comms", L"blip_entity", 1) != 0;
     cfg_.colour = readIni(ini_, L"comms", L"blip_colour", 1) != 0;
+    {
+        wchar_t spBuf[32] = {};
+        if (!ini_.empty()) GetPrivateProfileStringW(L"comms", L"blip_sprite", L"0", spBuf, 32, ini_.c_str());
+        cfg_.blipSprite = static_cast<uint32_t>(std::wcstoul(spBuf, nullptr, 0));
+        const int scalePct = std::clamp(readIni(ini_, L"comms", L"blip_scale", 115), 50, 200);
+        cfg_.blipScale = static_cast<float>(scalePct) / 100.f;
+    }
     cfg_.waypoint = static_cast<WaypointMode>(std::clamp(readIni(ini_, L"comms", L"waypoint", 1), 0, 2));
     cfg_.chat = readIni(ini_, L"comms", L"chat", 1) != 0;
     cfg_.chatKey = std::clamp(readIni(ini_, L"comms", L"chat_key", 'Y'), 8, 254);
@@ -234,6 +323,8 @@ void PartnerComms::newPeer() {
     peerPing_ = {};
     localPingSender_.clear();
     peerPingSender_.clear();
+    extPeerWpActive_ = false;
+    extPeerWpPos_ = {};
 }
 
 void PartnerComms::reset() {
@@ -366,8 +457,47 @@ bool PartnerComms::placePing(Link& link, const SharedWorld& shared, const std::s
 }
 
 void PartnerComms::paintBlip(int handle) const {
-    if (!cfg_.colour || !handle || peerLead_ == Lead::None || !nativeExists(kOverrideColour)) return;
-    MAP::_BLIP_OVERRIDE_COLOUR(handle, TRUE, peerLead_ == Lead::Jason ? kColourJason : kColourLucia);
+    if (!cfg_.colour || !handle || peerLead_ == Lead::None) return;
+    const int col = (peerLead_ == Lead::Jason) ? kColourJason : kColourLucia;
+    if (nativeExists(kOverrideColour)) MAP::_BLIP_OVERRIDE_COLOUR(handle, TRUE, col);
+    if (nativeExists(kBlipAddModifier)) MAP::BLIP_ADD_MODIFIER(handle, static_cast<Hash>(col));
+}
+
+void PartnerComms::styleBlip(int handle, Hash style, float scale, bool allowSprite, uint32_t labelGxtHash) const {
+    if (!handle) return;
+    if (nativeExists(kBlipSetStyle)) MAP::_BLIP_SET_STYLE(handle, style);
+    // Only invoke SET_BLIP_SPRITE when a non-zero verified hash is configured: 0x13017A0 overwrites [rsi+0x20]
+    // with nullptr on unknown hashes, which would hide the blip's built-in sprite.
+    if (allowSprite && cfg_.blipSprite != 0 && nativeExists(kSetBlipSprite))
+        HUD::SET_BLIP_SPRITE(handle, cfg_.blipSprite, TRUE);
+    if (nativeExists(kSetBlipScale)) HUD::SET_BLIP_SCALE(handle, std::clamp(scale, 0.5f, 2.0f));
+    if (labelGxtHash != 0 && nativeExists(kSetBlipLabelKey)) {
+        _UNNAMED::_SET_BLIP_LABEL_KEY(handle, static_cast<int>(labelGxtHash));
+    }
+    paintBlip(handle);
+}
+
+void PartnerComms::updateBlipLabels(const CommsPeer& peer) {
+    if (!peer.connected) return;
+    if (!GxtTextHook::active()) GxtTextHook::init();
+    if (!GxtTextHook::active()) return;
+
+    const char* leadTxt = peer.lead == Lead::Jason ? "Jason" : peer.lead == Lead::Lucia ? "Lucia" : "";
+    std::string blipLabel;
+    if (leadTxt[0] && !peer.name.empty() && _stricmp(leadTxt, peer.name.c_str()) != 0) {
+        blipLabel = std::string(leadTxt) + " (" + peer.name + ")";
+    } else if (!peer.name.empty()) {
+        blipLabel = peer.name;
+    } else if (leadTxt[0]) {
+        blipLabel = leadTxt;
+    } else {
+        blipLabel = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN) ? "Mitspieler" : "Partner";
+    }
+    const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    const std::string wpLabel = (de ? "Wegpunkt · " : "Waypoint · ") + blipLabel;
+
+    GxtTextHook::setHash(kSynthGxtPartnerBlip, blipLabel.c_str());
+    GxtTextHook::setHash(kSynthGxtPartnerWp, wpLabel.c_str());
 }
 
 void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) {
@@ -388,10 +518,17 @@ void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) 
     const BlipDecision d = planner_.plan(in);
     const int before[3] = {entityBlip_, coordBlip_, markerBlip_};
 
-    if (paintedLead_ != peerLead_) {  // the lead changed (swap): colour what is there
+    const Hash partnerStyle = resolvePartnerStyle();
+    updateBlipLabels(peer);
+    if (paintedLead_ != peerLead_) {  // the lead changed (swap): colour & re-label what is there
         paintBlip(entityBlip_);
         paintBlip(coordBlip_);
         paintBlip(markerBlip_);
+        if (nativeExists(kSetBlipLabelKey)) {
+            if (entityBlip_) _UNNAMED::_SET_BLIP_LABEL_KEY(entityBlip_, static_cast<int>(kSynthGxtPartnerBlip));
+            if (coordBlip_) _UNNAMED::_SET_BLIP_LABEL_KEY(coordBlip_, static_cast<int>(kSynthGxtPartnerBlip));
+            if (markerBlip_) _UNNAMED::_SET_BLIP_LABEL_KEY(markerBlip_, static_cast<int>(kSynthGxtPartnerWp));
+        }
         paintedLead_ = peerLead_;
     }
 
@@ -408,7 +545,7 @@ void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) 
         }
         if (!entityBlip_ && !planner_.entityFailed()) {
             if (nativeExists(kBlipAddForEntity))
-                entityBlip_ = MAP::BLIP_ADD_FOR_ENTITY(kPartnerStyle, peer.puppet, kEntityKey, 0, Vector3{}, FALSE);
+                entityBlip_ = MAP::BLIP_ADD_FOR_ENTITY(partnerStyle, peer.puppet, kEntityKey, 0, Vector3{}, FALSE);
             if (!blipExists(entityBlip_)) {
                 entityBlip_ = 0;
                 planner_.noteEntityFailed();
@@ -416,7 +553,7 @@ void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) 
             } else {
                 blipPuppet_ = peer.puppet;
                 verifyEntity_ = true;
-                paintBlip(entityBlip_);
+                styleBlip(entityBlip_, partnerStyle, cfg_.blipScale, true, kSynthGxtPartnerBlip);
             }
         }
         if (entityBlip_) remove(coordBlip_);
@@ -426,8 +563,8 @@ void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) 
             else if (nativeExists(kSetBlipCoords)) HUD::SET_BLIP_COORDS(coordBlip_, toGame(d.pos));
         }
         if (!coordBlip_ && static_cast<int32_t>(now - coordRetryAt_) >= 0 && nativeExists(kBlipAddForCoords)) {
-            coordBlip_ = MAP::BLIP_ADD_FOR_COORDS(kPartnerStyle, toGame(d.pos));
-            paintBlip(coordBlip_);
+            coordBlip_ = MAP::BLIP_ADD_FOR_COORDS(partnerStyle, toGame(d.pos));
+            if (coordBlip_) styleBlip(coordBlip_, partnerStyle, cfg_.blipScale, true, kSynthGxtPartnerBlip);
             if (!coordBlip_) coordRetryAt_ = now + 2000;
         }
         if (coordBlip_) remove(entityBlip_);
@@ -440,17 +577,24 @@ void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) 
         remember();
         if (logs_ < 40) {
             logs_++;
-            char line[128];
-            std::snprintf(line, sizeof(line), "LuzLink: comms (S10): partner blip -> %s (entity %d, coord %d)",
-                          entityBlip_ ? "figure" : coordBlip_ ? "coordinate" : "none", entityBlip_, coordBlip_);
+            char line[192];
+            std::snprintf(line, sizeof(line),
+                          "LuzLink: comms (S10): partner blip -> %s (entity %d, coord %d, style 0x%08X, scale %.2f, sprite 0x%08X, colour %d)",
+                          entityBlip_ ? "figure" : coordBlip_ ? "coordinate" : "none", entityBlip_, coordBlip_,
+                          static_cast<unsigned>(partnerStyle), cfg_.blipScale, static_cast<unsigned>(cfg_.blipSprite),
+                          cfg_.colour ? 1 : 0);
             logLine(line);
         }
     }
 }
 
 void PartnerComms::tickWaypoint(Link& link, const CommsPeer& peer, Vec3 localPos, uint32_t now) {
-    waypoint_.configure(cfg_.waypoint, peer.host);
-    if (static_cast<int32_t>(now - nextWaypointAt_) >= 0 && nativeExists(kIsWaypointActive) &&
+    // S16.1: When independent dual waypoints are enabled, never overwrite the local player's own waypoint
+    // on foot — render the partner's waypoint as a distinct coloured blip instead (S16.2 handles passenger adopt).
+    const WaypointMode effectiveMode =
+        (independentWp_ && cfg_.waypoint == WaypointMode::Adopt) ? WaypointMode::Marker : cfg_.waypoint;
+    waypoint_.configure(effectiveMode, peer.host);
+    if (!suppressWpEcho_ && static_cast<int32_t>(now - nextWaypointAt_) >= 0 && nativeExists(kIsWaypointActive) &&
         nativeExists(kGetWaypointCoords)) {
         nextWaypointAt_ = now + kWaypointEveryMs;
         WaypointSample s;
@@ -464,17 +608,21 @@ void PartnerComms::tickWaypoint(Link& link, const CommsPeer& peer, Vec3 localPos
         }
     }
 
-    const bool wanted = waypoint_.mode() == WaypointMode::Marker && waypoint_.peerHasWaypoint();
+    const bool havePeerWp = waypoint_.peerHasWaypoint() || extPeerWpActive_;
+    const Vec3 at = extPeerWpActive_ ? extPeerWpPos_ : waypoint_.peerWaypoint().pos;
+    const bool wanted = (waypoint_.mode() == WaypointMode::Marker ||
+                         (independentWp_ && cfg_.waypoint != WaypointMode::Off)) &&
+                        havePeerWp;
     const int before = markerBlip_;
     if (!wanted) {
         remove(markerBlip_);
     } else {
-        const Vec3 at = waypoint_.peerWaypoint().pos;
         if (markerBlip_ && !blipExists(markerBlip_)) markerBlip_ = 0;
         if (!markerBlip_ && nativeExists(kBlipAddForCoords)) {
             markerBlip_ = MAP::BLIP_ADD_FOR_COORDS(kMarkerStyle, toGame(at));
             markerPos_ = at;
-            paintBlip(markerBlip_);
+            // Distinct scale (0.85) vs partner dot (1.15) so both dots are clearly distinguishable on map/minimap.
+            if (markerBlip_) styleBlip(markerBlip_, kMarkerStyle, 0.85f, false, kSynthGxtPartnerWp);
         } else if (markerBlip_ && length(at - markerPos_) > 0.5f && nativeExists(kSetBlipCoords)) {
             HUD::SET_BLIP_COORDS(markerBlip_, toGame(at));
             markerPos_ = at;
@@ -504,8 +652,9 @@ void PartnerComms::tick(Link& link, const CommsPeer& peer, const SharedWorld& sh
     inVehicle_ = peer.inVehicle;
     far_ = peer.farZone;
     distanceM_ = havePos_ ? length(peer.pos - localPos) : -1.f;
-    waypointDistanceM_ =
-        waypoint_.peerHasWaypoint() ? lengthXY(waypoint_.peerWaypoint().pos - localPos) : -1.f;
+    const bool havePeerWp = waypoint_.peerHasWaypoint() || extPeerWpActive_;
+    const Vec3 peerWpPos = extPeerWpActive_ ? extPeerWpPos_ : waypoint_.peerWaypoint().pos;
+    waypointDistanceM_ = havePeerWp ? lengthXY(peerWpPos - localPos) : -1.f;
 
     float camYaw = 0.f;
     const bool needYaw = havePos_ || channel_.localPing().active || channel_.peerPing().active;
@@ -559,7 +708,7 @@ PartnerComms::Info PartnerComms::info(uint32_t) const {
     i.blip = blipMode();
     i.entityFailed = planner_.entityFailed();
     i.markerShown = markerBlip_ != 0;
-    i.peerWaypoint = waypoint_.peerHasWaypoint();
+    i.peerWaypoint = waypoint_.peerHasWaypoint() || extPeerWpActive_;
     i.waypointDistanceM = waypointDistanceM_;
     i.localPing = localPing_;
     i.peerPing = peerPing_;
