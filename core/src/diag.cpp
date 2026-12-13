@@ -83,6 +83,7 @@ EvKind evKindOf(uint8_t evKind) {
     case Ev::Resync: return EvKind::Resync;
     case Ev::Interaction: return EvKind::Interaction;
     case Ev::MapUi: return EvKind::MapUi;
+    case Ev::PhoneTrade: return EvKind::PhoneTrade;
     default: return EvKind::Other;
     }
 }
@@ -104,7 +105,7 @@ const char* evKindName(EvKind k) {
     static const char* const names[] = {"Profile",   "World",     "Probe",  "ProbeEcho", "Notice", "Role",   "Pause",
                                         "Motion",    "SyncCheck", "Animation", "Entity", "Vitals", "Appearance",
                                         "Explosion", "Wanted",    "WorldProp", "WorldState", "VehicleAction", "Comms",
-                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Interaction", "MapUi", "Other"};
+                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Interaction", "MapUi", "PhoneTrade", "Other"};
     const size_t i = static_cast<size_t>(k);
     return i < static_cast<size_t>(EvKind::Count) ? names[i] : "?";
 }
@@ -391,7 +392,7 @@ std::string TrafficLog::csvHeader() {
            "vitals_in,vitals_out,ev_vitals_in,ev_vitals_out,"
            "appear_in,appear_out,ev_appear_in,ev_appear_out,"
            "pop_in,pop_out,ev_wanted_in,ev_wanted_out,ev_worldprop_in,ev_worldprop_out,"
-           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out,ev_int_in,ev_int_out,ev_mapui_in,ev_mapui_out";
+           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out,ev_int_in,ev_int_out,ev_mapui_in,ev_mapui_out,ev_phonetrade_in,ev_phonetrade_out";
 }
 
 std::string TrafficLog::csvRow(const TrafficSec& s) {
@@ -446,7 +447,8 @@ std::string TrafficLog::csvRow(const TrafficSec& s) {
            "," + std::to_string(eO(EvKind::Presence)) + "," + std::to_string(eI(EvKind::Resync)) +
            "," + std::to_string(eO(EvKind::Resync)) + "," + std::to_string(eI(EvKind::Interaction)) +
            "," + std::to_string(eO(EvKind::Interaction)) + "," + std::to_string(eI(EvKind::MapUi)) +
-           "," + std::to_string(eO(EvKind::MapUi));
+           "," + std::to_string(eO(EvKind::MapUi)) + "," + std::to_string(eI(EvKind::PhoneTrade)) +
+           "," + std::to_string(eO(EvKind::PhoneTrade));
 }
 
 std::string TrafficLog::report(const std::string& header, const SyncReport& sync) const {

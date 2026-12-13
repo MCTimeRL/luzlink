@@ -1242,11 +1242,18 @@ void Puppet::setCombat(const CombatState& c, bool drivebySync, uint32_t* driveby
     if (wantReload && !reloading_ && (!lastReloadAt_ || timeDiff(now, lastReloadAt_) >= 1200)) {
         constexpr uint64_t kMakePedReload = 0x008104EC861E1AEEull;
         constexpr uint64_t kSetAmmoInClip = 0x29A34B68232D56CBull;
+        constexpr uint64_t kGetCurWeaponGuid = 0xC498B5E24B6DE1D7ull;
         constexpr uint64_t kSetInfAmmo = 0x293DE5FCF74F740Bull;
         if (nativeExists(kMakePedReload)) {
             WEAPON::SET_PED_INFINITE_AMMO_CLIP(ped_, FALSE);
             if (nativeExists(kSetInfAmmo)) WEAPON::SET_PED_INFINITE_AMMO(ped_, TRUE, c.weapon);
-            if (nativeExists(kSetAmmoInClip)) WEAPON::SET_AMMO_IN_CLIP(ped_, c.weapon, 0);
+            // S15 ABI fix: WEAPON::SET_AMMO_IN_CLIP takes (Entity ped, const Guid* weaponGuid16B, int ammo) — NOT Hash!
+            if (nativeExists(kSetAmmoInClip) && nativeExists(kGetCurWeaponGuid)) {
+                alignas(16) uint8_t weapGuid[16] = {};
+                if (lh::invoke<BOOL>(kGetCurWeaponGuid, ped_, reinterpret_cast<Any>(weapGuid)) != FALSE) {
+                    lh::invoke<BOOL>(kSetAmmoInClip, ped_, reinterpret_cast<Any>(weapGuid), 0);
+                }
+            }
             WEAPON::MAKE_PED_RELOAD(ped_);
             reloading_ = true;
             lastReloadAt_ = now;

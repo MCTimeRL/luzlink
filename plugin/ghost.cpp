@@ -154,6 +154,7 @@ void Ghost::load(const std::wstring& home) {
     presentation_.load(ini_);
     interaction_.load(ini_, german());
     mapUi_.load(ini_, german());
+    phoneTrade_.load(dir_, ini_, german());
     preflight_.load(home, ini_);
     worldProps_.setCashHook([this](uint32_t itemHash, uint32_t amount, Vec3 pos) {
         economy_.onPickupCashGrant(itemHash, amount, pos, game::nowMs());
@@ -198,6 +199,8 @@ void Ghost::stop() {
     appearance_.reset();
     interaction_.onLeave();
     mapUi_.reset();
+    phoneTrade_.onDisconnect(game::activeLocalPed(), game::nowMs(),
+                             [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
     if (source_ == Source::Net) {
         std::lock_guard<std::recursive_mutex> lock(netLock_);
         netActive_.store(false, std::memory_order_release);
@@ -977,6 +980,23 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
         mapUi_.onEvent(msg, link_, now,
                        [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
         traffic_.note(now, "mapui (S16): rx Ev::MapUi");
+        break;
+    }
+    case Ev::PhoneTrade: {  // S15: In-Game Smartphone BuckMe / Pocket / Weapon+Mods / Ammo escrow bridge
+        const auto& lf = game::localFrame();
+        Vec3 pPos{};
+        const bool havePeer = peerPosition(pPos, nullptr);
+        const float distM = (lf.meValid && havePeer) ? length(pPos - lf.myPos) : -1.f;
+        const bool sameVeh = vehCtrl_.info().sameVehicle;
+        phoneTrade_.onEvent(
+            msg,
+            [this](std::vector<uint8_t> pkt) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+            },
+            lf.meValid ? lf.me : game::activeLocalPed(), distM, sameVeh, now,
+            [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+        traffic_.note(now, "phonetrade (S15): rx Ev::PhoneTrade");
         break;
     }
     default: break;
@@ -2506,6 +2526,21 @@ std::string Ghost::saveDiagSnapshot(const DiscordStats* discord) {
                       ms.eventsRecv, ms.rateLimited, ms.badPackets);
         header += mub;
     }
+    {
+        const auto& pt = phoneTrade_.view();
+        const auto& ps = phoneTrade_.stats();
+        char ptb[280];
+        std::snprintf(ptb, sizeof(ptb),
+                      "PhoneTrade (S15): on=%d tiles=%d buckMe=%d lm=%d | phone=%d home=%d bmApp=%d appOpen=%d | "
+                      "bank=%lld pocket=%lld | out=%u/%u in=%u/%u rb=%u to=%u fb=%u dup=%u bad=%u rec=%u\n",
+                      pt.enabled ? 1 : 0, pt.nativeTiles ? 1 : 0, pt.buckMePrompt ? 1 : 0,
+                      pt.luzMenuAvailable ? 1 : 0, pt.phoneActive ? 1 : 0, pt.homeScreenActive ? 1 : 0,
+                      pt.buckMeActive ? 1 : 0, pt.appOpen ? 1 : 0, static_cast<long long>(pt.bankCash),
+                      static_cast<long long>(pt.pocketCash), ps.offersSent, ps.commitsOut, ps.offersRecv, ps.commitsIn,
+                      ps.rollbacks, ps.timeouts, ps.pocketFallbacks, ps.duplicatesBlocked, ps.badPackets,
+                      ps.ledgerRecoveries);
+        header += ptb;
+    }
     header += "Upload cap: " + (uploadKb_ ? std::to_string(uploadKb_) + " kB/s" : std::string("off")) +
               "  |  Pacer: " + std::to_string(static_cast<int>(pacer_.scale() * 100)) + "%  |  SimLine: " +
               (simLine_ > 0 ? kNetProfiles[simLine_].name : "off") + "\n";
@@ -2836,6 +2871,9 @@ void Ghost::reset() {
     appearance_.reset();
     interaction_.onLeave();
     mapUi_.newPeer();
+    phoneTrade_.onDisconnect(game::activeLocalPed(), game::nowMs(),
+                             [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+    phoneTrade_.newPeer(static_cast<uint64_t>(GetTickCount64()) ^ (static_cast<uint64_t>(linkGen_) << 24) ^ 0x5150ull);
     worldSaid_ = false;
     lastWeather_ = 0;
     probing_ = false;
@@ -3833,6 +3871,30 @@ void Ghost::tick() {
         status_.interactionFrame = interaction_.frame();
         status_.interactionStats = interaction_.stats();
     }
+    // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (runs OUTSIDE netLock_ — safe for giveWeapon!).
+    {
+        const auto& lf = game::localFrame();
+        Vec3 pPos{};
+        const bool havePeer = (source_ == Source::Net && link_.state() == Link::State::Connected) &&
+                              peerPosition(pPos, nullptr);
+        game::PhoneTradeFiberContext pctx{};
+        pctx.connected = (source_ == Source::Net && link_.state() == Link::State::Connected);
+        pctx.localValid = lf.meValid;
+        pctx.me = lf.me;
+        pctx.localPos = lf.myPos;
+        pctx.sameVehicle = vehCtrl_.info().sameVehicle;
+        pctx.partnerValid = havePeer;
+        pctx.partnerDistM = (lf.meValid && havePeer) ? length(pPos - lf.myPos) : -1.f;
+        pctx.f4CardOpen = intCardOpen_;
+        pctx.chatOpen = intChatOpen_;
+        phoneTrade_.tick(
+            [this](std::vector<uint8_t> pkt) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+            },
+            pctx, now, [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+        status_.phoneTrade = phoneTrade_.view();
+    }
     probeTick(now);
     mark("probeTick");
     feedFile(now);
@@ -4247,6 +4309,113 @@ void Ghost::stopMapUiFollow(bool clearWaypoint) {
     std::lock_guard<std::recursive_mutex> lock(netLock_);
     mapUi_.stopFollowPartner(link_, clearWaypoint, now,
                              [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::setPhoneTradeEnabled(bool on) { phoneTrade_.setEnabled(on); }
+void Ghost::setPhoneTradeNativeTiles(bool on) { phoneTrade_.setNativeTiles(on); }
+void Ghost::setPhoneTradeBuckMePrompt(bool on) { phoneTrade_.setBuckMePrompt(on); }
+void Ghost::setPhoneTradeLuzMenuTile(bool on) { phoneTrade_.setLuzMenuTile(on); }
+void Ghost::setPhoneTradeMaxDist(float distM) { phoneTrade_.setMaxHandoverDist(distM); }
+void Ghost::setPhoneTradeEscrowTimeout(uint32_t sec) { phoneTrade_.setEscrowTimeoutSec(sec); }
+void Ghost::setPhoneTradeMaxCash(uint32_t maxCash) { phoneTrade_.setMaxCashTx(maxCash); }
+void Ghost::setPhoneTradeZeroBankFallback(bool on) { phoneTrade_.setZeroBankFallback(on); }
+
+void Ghost::openPhoneTradeApp(uint8_t tab) {
+    phoneTrade_.openApp(tab, game::activeLocalPed(), game::nowMs());
+}
+
+void Ghost::closePhoneTradeApp() { phoneTrade_.closeApp(); }
+
+void Ghost::togglePhoneTradeApp(uint8_t tab) {
+    phoneTrade_.toggleApp(tab, game::activeLocalPed(), game::nowMs());
+}
+
+void Ghost::setPhoneTradeTab(uint8_t tab) { phoneTrade_.setActiveTab(tab); }
+
+void Ghost::togglePhoneLuzMenu() {
+    phoneTrade_.toggleLuzMenu([this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::phoneTradeSendCash(bool buckMeBank, uint32_t amount, const std::string& note) {
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    Vec3 pPos{};
+    const bool connected = (source_ == Source::Net && link_.state() == Link::State::Connected);
+    const bool havePeer = connected && peerPosition(pPos, nullptr);
+    const float distM = (lf.meValid && havePeer) ? length(pPos - lf.myPos) : -1.f;
+    phoneTrade_.sendCash(
+        [this](std::vector<uint8_t> pkt) {
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
+            if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+        },
+        connected, lf.meValid ? lf.me : game::activeLocalPed(), buckMeBank, amount, note, distM,
+        vehCtrl_.info().sameVehicle, now, [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::phoneTradeSendWeapon(uint32_t weaponHash) {
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    Vec3 pPos{};
+    const bool connected = (source_ == Source::Net && link_.state() == Link::State::Connected);
+    const bool havePeer = connected && peerPosition(pPos, nullptr);
+    const float distM = (lf.meValid && havePeer) ? length(pPos - lf.myPos) : -1.f;
+    phoneTrade_.sendWeapon(
+        [this](std::vector<uint8_t> pkt) {
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
+            if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+        },
+        connected, lf.meValid ? lf.me : game::activeLocalPed(), weaponHash, distM, vehCtrl_.info().sameVehicle, now,
+        [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::phoneTradeSendAmmo(uint32_t ammoTypeHash, uint16_t count) {
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    Vec3 pPos{};
+    const bool connected = (source_ == Source::Net && link_.state() == Link::State::Connected);
+    const bool havePeer = connected && peerPosition(pPos, nullptr);
+    const float distM = (lf.meValid && havePeer) ? length(pPos - lf.myPos) : -1.f;
+    phoneTrade_.sendAmmo(
+        [this](std::vector<uint8_t> pkt) {
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
+            if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+        },
+        connected, lf.meValid ? lf.me : game::activeLocalPed(), ammoTypeHash, count, distM, vehCtrl_.info().sameVehicle,
+        now, [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::phoneTradeAcceptOffer(uint64_t txId) {
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    phoneTrade_.acceptOffer(
+        [this](std::vector<uint8_t> pkt) {
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
+            if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+        },
+        lf.meValid ? lf.me : game::activeLocalPed(), txId, now,
+        [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::phoneTradeDeclineOffer(uint64_t txId) {
+    const uint32_t now = game::nowMs();
+    phoneTrade_.declineOffer(
+        [this](std::vector<uint8_t> pkt) {
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
+            if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+        },
+        txId, now, [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
+}
+
+void Ghost::phoneTradeCancelOutgoing(uint64_t txId) {
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    phoneTrade_.cancelOutgoing(
+        [this](std::vector<uint8_t> pkt) {
+            std::lock_guard<std::recursive_mutex> lock(netLock_);
+            if (link_.state() == Link::State::Connected) link_.post(std::move(pkt));
+        },
+        lf.meValid ? lf.me : game::activeLocalPed(), txId, now,
+        [this](const std::string& text, bool pop, int tone) { say(text, pop, tone); });
 }
 
 }  // namespace luzlink

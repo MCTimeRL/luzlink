@@ -37,7 +37,7 @@ The player pages are in English and German. The subsystem documents are written 
 
 ## Interface
 
-[Map, pings and chat](comms.md) · [Map UI and dual waypoints (S16)](karte-ui.md) · [Target-focus menu (S14)](interaktionen.md) · [Presentation](praesentation.md) · [Phone trading bridge (S15 planned)](handy-bruecke.md)
+[Map, pings and chat](comms.md) · [Map UI and dual waypoints (S16)](karte-ui.md) · [Target-focus menu (S14)](interaktionen.md) · [Phone & cross-save trading bridge (S15)](handy-bruecke.md) · [Presentation](praesentation.md)
 
 ## Project
 

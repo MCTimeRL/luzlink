@@ -14,7 +14,7 @@
 ![Spielversion](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.15.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)
+[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.16.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)
 
 [Features](#features) · [Screenshots](#screenshots) · [Schnellstart](#schnellstart) · [Steuerung](#steuerung) · [Versionen](#versionen) · [Mitmachen](#mitmachen) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.15.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.15.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
+> **LuzLink 0.16.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.16.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
 
 ---
 
@@ -115,7 +115,7 @@ Direktverbindung, AES-256-GCM-Verschlüsselung und ein sechsstelliger Code zum V
 
 ## ✨ Features
 
-Alles hier steckt in **0.15.0**. Die Markierung zeigt, wie weit ein Feature belegt ist:
+Alles hier steckt in **0.16.0**. Die Markierung zeigt, wie weit ein Feature belegt ist:
 
 | Zeichen | Bedeutung |
 |:---:|---|
@@ -237,14 +237,16 @@ Details: [Kampf](docs/kampf.md) · [Schaden](docs/schaden.md) · [Niederschlag](
 | 🧪 | Geiseln, die die Hände heben, sich ducken, fliehen oder sich wehren |
 | 🧪 | Beute **50/50** oder „Finder behält alles“ |
 | 🧪 | Gemeinsamer Alarm, Flucht und Versteck |
-| 🧪 | Geld an den Partner überweisen |
+| 🧪 | Geld überweisen – inkl. kartenweitem **`BuckMe Koop`-Konto (`$0`-Konto-Fallback)** & Bar-Übergabe direkt über die **In-Game-Handy-App (`S15`)** |
+| 🧪 | **Cross-Save-Waffen-, Aufsatz- & Munitions-Handel (`S15`)**: Treuhand im Handy mit Bestätigung, bis zu 12 Waffen-Aufsätze, Anti-Dupe-Ring, Timeout-/Disconnect-Rollback & CRC32-Crash-Recovery-Ledger |
+| 🧪 | **Handy-Kacheln & Menüs (`S15`)**: LuzLink- & LuzMenu-App-Kacheln direkt im Smartphone-Display und violettes `BuckMe`-Schnellbanner |
 | 🧪 | Eigenes Koop-Profil für den Gast, sein Story-Geld bleibt unangetastet |
 | 🧪 | Acht Koop-Items wie Snacks, Medkits und Westen zum Benutzen und Weitergeben |
 | 🧪 | Läden, Waffen-Aufsätze und Werkstatt zum Reparieren und Waschen |
 | 🧪 | Geteilte Unterkünfte mit Einladungen und **Garage mit vier Stellplätzen** |
 | 🧪 | Sechs Spielstunden schlafen, wenn beide zustimmen |
 
-Details: [Überfälle](docs/ueberfaelle.md) · [Wirtschaft](docs/wirtschaft.md) · [Läden und Garage](docs/laeden.md)
+Details: [Überfälle](docs/ueberfaelle.md) · [Wirtschaft](docs/wirtschaft.md) · [Läden und Garage](docs/laeden.md) · [Handy-Handelsbrücke (`S15`)](docs/handy-bruecke.md)
 
 </details>
 
@@ -322,12 +324,12 @@ Details: [Diagnose](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulierte
 
 </details>
 
-### 🔭 Als Nächstes
+### 🔭 Live-Testfokus
 
-In Planung / Entwicklung und **noch nicht im 0.15.0-Download**:
+Steckt ab **`0.16.0`** komplett im Paket und wartet auf die gemeinsame Spielprobe ([Ablauf in live-tests.md](docs/live-tests.md)):
 
-- [ ] **In-Game-Handy- & Cross-Save-Handelsbrücke (`S15`)**: Eigene Handy-App bzw. `BuckMe`-Partnerüberweisung für Geld, Waffen inkl. Aufsätzen/Munition und Koop-Ausrüstung zwischen getrennten Spielständen ([Konzept](docs/handy-bruecke.md) · [Voranalyse](docs/research/handy.md))
-- [ ] **Zwei-PC- & Begleiter-Abnahme (`FIX24`–`FIX27`, `IN14`, `UI16`, `PF01`)**: Nachtests aller neuen Features und Korrekturen im [Test-Tracker](docs/ingame-tests.md)
+- [ ] **In-Game-Handy- & Cross-Save-Handelsbrücke (`PT15-01`–`PT15-06`, Port `27340`)**: `BuckMe Koop`, `$0`-Fallback, Bar-Übergabe, Waffen-/Aufsatz-/Munitions-Treuhand, Rollback und `LuzLink`/`LuzMenu`-Kacheln im Spiel prüfen ([Konzept](docs/handy-bruecke.md) · [Analyse](docs/research/handy.md))
+- [ ] **Zwei-PC- & Begleiter-Abnahme (`FIX24`–`FIX27`, `IN14-01..06`, `UI16-01..07`, `PF01`)**: Nachtests aller Features und Korrekturen im [Test-Tracker](docs/ingame-tests.md)
 
 <a name="schnellstart"></a>
 
@@ -337,7 +339,7 @@ In Planung / Entwicklung und **noch nicht im 0.15.0-Download**:
 
 | Schritt | Wer | Was tun |
 |:---:|---|---|
-| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.15.0-win64.zip` entpacken und `Install-LuzLink.cmd` (oder `Update-LuzLink.cmd` zum Behalten von `LuzLink.ini` & Profilen) starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
+| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.16.0-win64.zip` entpacken und `Install-LuzLink.cmd` (oder `Update-LuzLink.cmd` zum Behalten von `LuzLink.ini` & Profilen) starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
 | **2** | Host | Story-Modus laden, **F4 → Sitzung**, hosten (Vorab-Speichercheck bestätigen) und den `LZ-`-Code privat senden |
 | **3** | Gast | **F4 → Sitzung → Beitreten**. Code einfügen oder im LAN den Host wählen. Erscheint ein `LR-`-Antwortcode, zurücksenden |
 | **4** | Beide | Die **sechs Ziffern** im Sprachchat vergleichen, im freien Spiel treffen, Fokus-Menü (`RMB`/`LT`) testen und ein geparktes Auto markieren (`B`) |
@@ -373,19 +375,20 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 
 | Version | Datum | Höhepunkte |
 |---|---|---|
-| **[0.15.0](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)** · aktuell | 13.12.2026 | Ziel-Fokus-Menü (`S14`) + GXT-Hook & Null-Lag-Kopfschild, Karten-UI (`S16` Dual-Wegpunkte & klickbarer Dot), Vorab-Checkliste, 256-Entity-Perf + Fixes `OV-24..27`, Release Notes im F4-Menü |
+| **[0.16.0](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)** · aktuell | 13.12.2026 | In-Game-Handy-App, `BuckMe Koop` & Cross-Save-Konto-/Bar-/Waffen+12-Aufsatz-/Munitions-Treuhand (`S15`), `6.797` YSC-RVAs + 2 ABI-Fixes, aktualisierte `LuzHook.dll` & F4-Release-Notes |
+| **[0.15.0](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)** | 13.12.2026 | Ziel-Fokus-Menü (`S14`) + GXT-Hook & Null-Lag-Kopfschild, Karten-UI (`S16` Dual-Wegpunkte & klickbarer Dot), Vorab-Checkliste, 256-Entity-Perf + Fixes `OV-24..27`, Release Notes im F4-Menü |
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13.12.2026 | Erster öffentlicher Release Candidate: verschlüsselter Kanal, Rollen, gemeinsame Welt, Gesten, Vitalwerte |
 
-[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.15.0](https://github.com/acuteflower/luzlink/releases/download/v0.15.0/SHA256SUMS.txt)
+[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.16.0](https://github.com/acuteflower/luzlink/releases/download/v0.16.0/SHA256SUMS.txt)
 
 <a name="bekannte-probleme"></a>
 
-### ⚠️ Bekannte Probleme & offene Nachtests (`0.15.0`)
+### ⚠️ Bekannte Probleme & offene Nachtests (`0.16.0`)
 
-Gefunden in früheren `0.14.0`-Tests mit simuliertem Partner. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`) stecken ab `0.15.0` im Paket** (`FIX26` lief lokal 10 Minuten ohne `PROF slow tick`); die offiziellen Nachtests mit aktuellem Begleiter und auf zwei PCs sind noch offen, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Gefunden in früheren `0.14.0`-Tests mit simuliertem Partner. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`) stecken ab `0.15.0` & `0.16.0` im Paket** (`FIX26` lief lokal 10 Minuten ohne `PROF slow tick`; `0.16.0` behebt zusätzlich zwei `1.0.2.1`-Waffen-GUID/Clip-ABI-Fehler); die offiziellen 2-PC-Nachtests und `PT15`-Tests stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Stand in `0.15.0` | Kurzfassung |
+| ID | Stand in `0.16.0` | Kurzfassung |
 |---|---|---|
 | FIX24 | Fix gebaut (Nachtest offen) | `6000 ms`-Einstiegsfenster & Sitzprüfung nach Türöffnen |
 | FIX25 | Fix gebaut (Nachtest offen) | Blip-Style auf verifiziertes `0x1857A152` umgestellt |

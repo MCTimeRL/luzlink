@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "luzlink/appearance.h"
+#include "luzlink/phonetrade.h"
 #include "luzlink/crypto.h"
 #include "luzlink/compat.h"
 #include "luzlink/connect.h"
@@ -2910,6 +2911,352 @@ static void testHighDensitySharedPerf() {
     }
 }
 
+static void testPhoneTrade() {
+    // 1. Wire codec round-trip for every op & kind (Ev::PhoneTrade = 34).
+    {
+        PhoneTradeEvent e1{};
+        e1.op = PhoneTradeOp::Offer;
+        e1.kind = PhoneTradeKind::BuckMeBank;
+        e1.flags = kPhoneFlagInstant;
+        e1.txId = 0x1122334455667788ull;
+        e1.cashAmount = 125000u;
+        e1.note = "Beute-Anteil für Lucia!";
+        auto w1 = encodeEvent(e1);
+        CHECK(!w1.empty() && w1.size() <= kPhoneTradeWireMaxBytes);
+        CHECK(w1[0] == static_cast<uint8_t>(Msg::Event) && w1[1] == static_cast<uint8_t>(Ev::PhoneTrade));
+        PhoneTradeEvent d1{};
+        CHECK(decodeEvent(w1, d1));
+        CHECK(d1 == e1);
+
+        PhoneTradeEvent e2{};
+        e2.op = PhoneTradeOp::Offer;
+        e2.kind = PhoneTradeKind::Weapon;
+        e2.flags = kPhoneFlagSameVehicle;
+        e2.txId = 0xAABBCCDD00000042ull;
+        e2.weapon.weaponHash = 0x63701876u;
+        e2.weapon.ammoTypeHash = 0x743D4F54u;
+        e2.weapon.reserveAmmo = 120u;
+        e2.weapon.clipAmmo = 15u;
+        e2.weapon.tintIndex = 3u;
+        e2.weapon.attachments = {0x11111111u, 0x22222222u, 0x33333333u, 0x44444444u};
+        e2.note = "Duke 1922";
+        auto w2 = encodeEvent(e2);
+        CHECK(!w2.empty() && w2.size() <= kPhoneTradeWireMaxBytes);
+        PhoneTradeEvent d2{};
+        CHECK(decodeEvent(w2, d2) && d2 == e2);
+
+        PhoneTradeEvent e3{};
+        e3.op = PhoneTradeOp::Offer;
+        e3.kind = PhoneTradeKind::Ammo;
+        e3.txId = 77u;
+        e3.ammoTypeHash = 0xD05319F0u;
+        e3.ammoCount = 240u;
+        auto w3 = encodeEvent(e3);
+        PhoneTradeEvent d3{};
+        CHECK(decodeEvent(w3, d3) && d3 == e3);
+
+        PhoneTradeEvent e4{};
+        e4.op = PhoneTradeOp::Accept;
+        e4.kind = PhoneTradeKind::BuckMeBank;
+        e4.flags = kPhoneFlagPocketFallback;
+        e4.txId = e1.txId;
+        PhoneTradeEvent d4{};
+        CHECK(decodeEvent(encodeEvent(e4), d4) && d4 == e4);
+
+        PhoneTradeEvent e5{};
+        e5.op = PhoneTradeOp::Decline;
+        e5.kind = PhoneTradeKind::Weapon;
+        e5.reason = PhoneTradeReason::UserDeclined;
+        e5.txId = e2.txId;
+        PhoneTradeEvent d5{};
+        CHECK(decodeEvent(encodeEvent(e5), d5) && d5 == e5);
+
+        PhoneTradeEvent e6{};
+        e6.op = PhoneTradeOp::Cancel;
+        e6.kind = PhoneTradeKind::Ammo;
+        e6.reason = PhoneTradeReason::Timeout;
+        e6.txId = e3.txId;
+        PhoneTradeEvent d6{};
+        CHECK(decodeEvent(encodeEvent(e6), d6) && d6 == e6);
+
+        PhoneTradeEvent e7{};
+        e7.op = PhoneTradeOp::StatusSync;
+        e7.flags = kPhoneFlagPhoneOpen | kPhoneFlagBuckMeOpen;
+        PhoneTradeEvent d7{};
+        CHECK(decodeEvent(encodeEvent(e7), d7) && d7 == e7);
+    }
+
+    // 2. Exhaustive junk, truncation, trailing bytes & malformed payload rejection.
+    {
+        PhoneTradeEvent okEv{};
+        okEv.op = PhoneTradeOp::Offer;
+        okEv.kind = PhoneTradeKind::Weapon;
+        okEv.txId = 999u;
+        okEv.weapon.weaponHash = 0x63701876u;
+        okEv.weapon.attachments = {0x1111u, 0x2222u};
+        okEv.note = "ok";
+        const auto good = encodeEvent(okEv);
+        PhoneTradeEvent out{};
+        for (size_t cut = 0; cut < good.size(); ++cut) {
+            std::vector<uint8_t> trunc(good.begin(), good.begin() + static_cast<ptrdiff_t>(cut));
+            CHECK(!decodeEvent(trunc, out));
+        }
+        auto extra = good;
+        extra.push_back(0x00);
+        CHECK(!decodeEvent(extra, out));
+
+        auto badEv = good;
+        badEv[1] = static_cast<uint8_t>(Ev::MapUi);
+        CHECK(!decodeEvent(badEv, out));
+
+        auto badOp = good;
+        badOp[2] = 9u;
+        CHECK(!decodeEvent(badOp, out));
+
+        auto badFlags = good;
+        badFlags[5] = 0xE0u;
+        CHECK(!decodeEvent(badFlags, out));
+
+        auto zeroTx = good;
+        for (int i = 6; i < 14; ++i) zeroTx[i] = 0;
+        CHECK(!decodeEvent(zeroTx, out));
+
+        // Corrupt cash overflow (> kPhoneTradeMaxCashCap).
+        PhoneTradeEvent cashBad{};
+        cashBad.op = PhoneTradeOp::Offer;
+        cashBad.kind = PhoneTradeKind::BuckMeBank;
+        cashBad.txId = 5u;
+        cashBad.cashAmount = kPhoneTradeMaxCashCap + 1u;
+        auto cbBytes = encodeEvent(cashBad);
+        CHECK(!decodeEvent(cbBytes, out));
+
+        // Corrupt weapon attachments > kPhoneTradeMaxAttachments.
+        std::vector<uint8_t> tooManyMods = {
+            static_cast<uint8_t>(Msg::Event), static_cast<uint8_t>(Ev::PhoneTrade),
+            static_cast<uint8_t>(PhoneTradeOp::Offer), static_cast<uint8_t>(PhoneTradeKind::Weapon), 0u, 0u,
+            1, 0, 0, 0, 0, 0, 0, 0,  // txId = 1
+            0x76, 0x18, 0x70, 0x63,  // weaponHash
+            0, 0, 0, 0,              // ammoTypeHash
+            10, 0, 5, 0, 0,          // reserve, clip, tint
+            13u,                     // 13 attachments (> 12)
+        };
+        for (int i = 0; i < 13 * 4; ++i) tooManyMods.push_back(1u);
+        tooManyMods.push_back(0u);  // noteLen=0
+        CHECK(!decodeEvent(tooManyMods, out));
+
+        // Control chars rejected in raw note.
+        PhoneTradeEvent ctrlNote{};
+        ctrlNote.op = PhoneTradeOp::Offer;
+        ctrlNote.kind = PhoneTradeKind::PocketCash;
+        ctrlNote.txId = 10u;
+        ctrlNote.cashAmount = 100u;
+        ctrlNote.note = "clean";
+        auto cn = encodeEvent(ctrlNote);
+        cn[cn.size() - 2] = 0x07u;  // inject BEL control byte
+        CHECK(!decodeEvent(cn, out));
+
+        // sanitizePhoneNote strips control chars & caps to 48 bytes.
+        const std::string dirty = "Hi\x01\r\nWelt " + std::string(80, 'A');
+        const std::string clean = sanitizePhoneNote(dirty);
+        CHECK(clean.size() <= kPhoneTradeMaxNoteBytes);
+        CHECK(clean.find('\x01') == std::string::npos && clean.find('\r') == std::string::npos);
+    }
+
+    // 3. Persistent CRC32 Escrow Ledger encode/decode, tamper detection & crash recovery.
+    {
+        EscrowEntry e1{};
+        e1.txId = 0xCAFE0001ull;
+        e1.kind = PhoneTradeKind::Weapon;
+        e1.state = EscrowState::InFlight;
+        e1.createdAtMs = 12345u;
+        e1.weapon.weaponHash = 0x63701876u;
+        e1.weapon.ammoTypeHash = 0x743D4F54u;
+        e1.weapon.clipAmmo = 12u;
+        e1.weapon.reserveAmmo = 60u;
+        e1.weapon.attachments = {0xAAA1u, 0xBBB2u};
+        e1.note = "crash test";
+
+        EscrowEntry e2{};
+        e2.txId = 0xCAFE0002ull;
+        e2.kind = PhoneTradeKind::BuckMeBank;
+        e2.state = EscrowState::InFlight;
+        e2.cashAmount = 5000u;
+
+        const auto blob = encodeEscrowLedger({e1, e2});
+        std::vector<EscrowEntry> dec;
+        CHECK(decodeEscrowLedger(blob, dec));
+        CHECK(dec.size() == 2u && dec[0].txId == e1.txId && dec[0].weapon == e1.weapon && dec[1].cashAmount == 5000u);
+
+        // Single-bit flip must fail CRC32 check.
+        auto tampered = blob;
+        tampered[12] ^= 0x04u;
+        CHECK(!decodeEscrowLedger(tampered, dec));
+
+        // Crash recovery turns both InFlight entries into sender rollback actions.
+        PhoneTradeEngine recEng;
+        recEng.reset(42);
+        const auto rollbacks = recEng.recoverFromLedger(blob, 50000u);
+        CHECK(rollbacks.size() == 2u);
+        CHECK(rollbacks[0].type == PhoneTradeAction::Type::RollbackOutgoingWeapon &&
+              rollbacks[0].weapon == e1.weapon);
+        CHECK(rollbacks[1].type == PhoneTradeAction::Type::RollbackOutgoingCash &&
+              rollbacks[1].cashAmount == 5000u);
+        CHECK(recEng.stats().ledgerRecoveries == 2u);
+        CHECK(recEng.ledgerDirty());
+    }
+
+    // 4. Full 2-peer PhoneTradeEngine lifecycle (BuckMe map-wide, $0 fallback, Pocket distance,
+    //    Weapon Accept, Weapon Decline, Cancel, Timeout, Disconnect, Anti-Dupe & Rate Limit).
+    {
+        PhoneTradeEngine host, guest;
+        host.reset(0x1001);
+        guest.reset(0x2002);
+        uint32_t now = 10000u;
+
+        // 4a. BuckMe map-wide (1500 m apart -> allowed!) + $0 fresh-save pocket fallback.
+        PhoneTradeRequest bmReq{};
+        bmReq.kind = PhoneTradeKind::BuckMeBank;
+        bmReq.cashAmount = 2500u;
+        bmReq.note = "Heist cut";
+        PhoneTradeReason rsn = PhoneTradeReason::None;
+        const uint64_t txBm = host.beginOutgoing(now, bmReq, 1500.f, false, &rsn);
+        CHECK(txBm != 0 && rsn == PhoneTradeReason::None);
+        PhoneTradeEvent bmOffer{};
+        CHECK(host.markOutgoingDebited(txBm, now, false, bmOffer));
+        CHECK(host.outgoingEscrows().size() == 1u);
+
+        std::vector<PhoneTradeEvent> replies;
+        std::vector<PhoneTradeAction> actions;
+        guest.onRemoteEvent(now + 10, bmOffer, 1500.f, false, replies, actions);
+        CHECK(actions.size() == 1u && actions[0].type == PhoneTradeAction::Type::ApplyIncomingCash &&
+              actions[0].cashAmount == 2500u);
+        PhoneTradeEvent bmAcc{};
+        CHECK(guest.completeIncomingApply(txBm, now + 15, true, true /*pocketFallback*/, PhoneTradeReason::None, bmAcc));
+        CHECK(bmAcc.op == PhoneTradeOp::Accept && (bmAcc.flags & kPhoneFlagPocketFallback) != 0);
+        CHECK(guest.stats().pocketFallbacks == 1u);
+
+        // Anti-dupe: replaying bmOffer must NOT produce a second ApplyIncomingCash!
+        replies.clear();
+        actions.clear();
+        guest.onRemoteEvent(now + 20, bmOffer, 1500.f, false, replies, actions);
+        CHECK(actions.empty());
+        CHECK(replies.size() == 1u && replies[0].op == PhoneTradeOp::Accept &&
+              (replies[0].flags & kPhoneFlagPocketFallback) != 0);
+        CHECK(guest.stats().duplicatesBlocked == 1u);
+
+        // Host receives Accept -> commits escrow!
+        replies.clear();
+        actions.clear();
+        host.onRemoteEvent(now + 25, bmAcc, 1500.f, false, replies, actions);
+        CHECK(host.outgoingEscrows().empty());
+        CHECK(host.stats().commitsOut == 1u && host.stats().pocketFallbacks == 1u);
+
+        // 4b. PocketCash distance rule: 12 m blocked, sameVehicle allowed, 3 m allowed, 0 m = everywhere.
+        now += 700;
+        PhoneTradeRequest pcReq{};
+        pcReq.kind = PhoneTradeKind::PocketCash;
+        pcReq.cashAmount = 500u;
+        CHECK(host.beginOutgoing(now, pcReq, 12.f, false, &rsn) == 0 && rsn == PhoneTradeReason::TooFar);
+        const uint64_t txVeh = host.beginOutgoing(now, pcReq, 12.f, true, &rsn);
+        CHECK(txVeh != 0);
+        host.abortOutgoingDebit(txVeh);
+        CHECK(phoneTradeDistanceOk(PhoneTradeKind::PocketCash, 0.f, 9999.f, false));
+
+        // 4c. Weapon + attachments: receiver must accept; then second weapon declined -> rollback.
+        now += 700;
+        PhoneTradeRequest wReq{};
+        wReq.kind = PhoneTradeKind::Weapon;
+        wReq.weapon.weaponHash = 0x63701876u;
+        wReq.weapon.ammoTypeHash = 0x743D4F54u;
+        wReq.weapon.clipAmmo = 15u;
+        wReq.weapon.reserveAmmo = 90u;
+        wReq.weapon.attachments = {0x11u, 0x22u, 0x33u};
+        const uint64_t txW1 = host.beginOutgoing(now, wReq, 3.0f, false, &rsn);
+        CHECK(txW1 != 0);
+        PhoneTradeEvent w1Offer{};
+        CHECK(host.markOutgoingDebited(txW1, now, false, w1Offer));
+        replies.clear();
+        actions.clear();
+        guest.onRemoteEvent(now + 10, w1Offer, 3.0f, false, replies, actions);
+        CHECK(actions.empty());  // MUST wait for receiver confirmation!
+        CHECK(guest.incomingOffers().size() == 1u);
+        PhoneTradeAction applyW1{};
+        CHECK(guest.beginAcceptIncoming(txW1, now + 20, applyW1, &rsn));
+        CHECK(applyW1.type == PhoneTradeAction::Type::ApplyIncomingWeapon && applyW1.weapon == wReq.weapon);
+        PhoneTradeEvent w1Acc{};
+        CHECK(guest.completeIncomingApply(txW1, now + 40, true, false, PhoneTradeReason::None, w1Acc));
+        host.onRemoteEvent(now + 50, w1Acc, 3.0f, false, replies, actions);
+        CHECK(host.outgoingEscrows().empty() && host.stats().commitsOut == 2u);
+
+        // Decline -> rollback on sender.
+        now += 700;
+        const uint64_t txW2 = host.beginOutgoing(now, wReq, 2.5f, false, &rsn);
+        CHECK(txW2 != 0);
+        PhoneTradeEvent w2Offer{};
+        CHECK(host.markOutgoingDebited(txW2, now, false, w2Offer));
+        guest.onRemoteEvent(now + 10, w2Offer, 2.5f, false, replies, actions);
+        PhoneTradeEvent w2Dec{};
+        CHECK(guest.declineIncoming(txW2, now + 20, w2Dec));
+        replies.clear();
+        actions.clear();
+        host.onRemoteEvent(now + 30, w2Dec, 2.5f, false, replies, actions);
+        CHECK(actions.size() == 1u && actions[0].type == PhoneTradeAction::Type::RollbackOutgoingWeapon);
+        CHECK(host.outgoingEscrows().empty() && host.stats().rollbacks == 1u);
+
+        // 4d. Escrow timeout rollback (advance past 45 s).
+        now += 700;
+        const uint64_t txTo = host.beginOutgoing(now, wReq, 2.0f, false, &rsn);
+        PhoneTradeEvent toOffer{};
+        CHECK(host.markOutgoingDebited(txTo, now, false, toOffer));
+        std::vector<PhoneTradeEvent> toWire;
+        std::vector<PhoneTradeAction> toRb;
+        host.tick(now + 46000u, toWire, toRb);
+        CHECK(toWire.size() == 1u && toWire[0].op == PhoneTradeOp::Cancel &&
+              toWire[0].reason == PhoneTradeReason::Timeout);
+        CHECK(toRb.size() == 1u && toRb[0].type == PhoneTradeAction::Type::RollbackOutgoingWeapon);
+        CHECK(host.stats().timeouts == 1u && host.stats().rollbacks == 2u);
+
+        // 4e. Disconnect rollback.
+        now += 47000u;
+        PhoneTradeRequest aReq{};
+        aReq.kind = PhoneTradeKind::Ammo;
+        aReq.ammoTypeHash = 0x743D4F54u;
+        aReq.ammoCount = 60u;
+        const uint64_t txDc = host.beginOutgoing(now, aReq, 2.0f, false, &rsn);
+        PhoneTradeEvent dcOffer{};
+        CHECK(host.markOutgoingDebited(txDc, now, false, dcOffer));
+        std::vector<PhoneTradeAction> dcRb;
+        host.onDisconnect(now + 100, dcRb);
+        CHECK(dcRb.size() == 1u && dcRb[0].type == PhoneTradeAction::Type::RollbackOutgoingAmmo &&
+              dcRb[0].ammoCount == 60u);
+        CHECK(host.outgoingEscrows().empty());
+
+        // 4f. Rate limit (< 500 ms gap blocked).
+        now += 1000;
+        const uint64_t txR1 = host.beginOutgoing(now, bmReq, 10.f, false, &rsn);
+        CHECK(txR1 != 0);
+        host.abortOutgoingDebit(txR1);
+        CHECK(host.beginOutgoing(now + 100, bmReq, 10.f, false, &rsn) == 0 && rsn == PhoneTradeReason::RateLimited);
+    }
+
+    // 5. S1.9 TrafficLog CSV header & Ev::PhoneTrade (34) counters.
+    {
+        CHECK(TrafficLog::csvHeader().find("ev_phonetrade_in,ev_phonetrade_out") != std::string::npos);
+        TrafficLog log;
+        log.reset(1000);
+        PhoneTradeEvent ev{};
+        ev.op = PhoneTradeOp::StatusSync;
+        ev.flags = kPhoneFlagPhoneOpen;
+        const auto pkt = encodeEvent(ev);
+        log.onEvent(true, static_cast<uint8_t>(Ev::PhoneTrade), pkt.size());
+        log.onEvent(false, static_cast<uint8_t>(Ev::PhoneTrade), pkt.size());
+        Link::Stats ls{};
+        CHECK(log.advance(2100, ls, 1.f, SyncLevel::Ok));
+        CHECK(log.latest().evOut[static_cast<size_t>(EvKind::PhoneTrade)].count == 1u);
+        CHECK(log.latest().evIn[static_cast<size_t>(EvKind::PhoneTrade)].count == 1u);
+    }
+}
+
 int main() {
     testPerfBudget();
     testPreflight();
@@ -2924,6 +3271,7 @@ int main() {
     testDiscord();
     testInteraction();
     testMapUi();
+    testPhoneTrade();
     testPresentation();
     testS25S28S81S85();
     testCompanion();

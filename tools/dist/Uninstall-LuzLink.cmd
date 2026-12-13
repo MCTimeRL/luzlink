@@ -21,7 +21,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $cmd = (Get-ItemProperty ($_.PSPath + '\shell\open\command') -ErrorAction SilentlyContinue).'(default)';" ^
   "  if ($cmd -and $cmd -like '*discord-launch.ps1*') { Remove-Item $_.PSPath -Recurse -Force; Write-Host ('Discord-URI entfernt: ' + $_.PSChildName) }" ^
   "};" ^
-  "$ruleName = 'LuzLink Co-op UDP (27314-27339)';" ^
+  "$ruleName = 'LuzLink Co-op UDP (27314-27340)';" ^
   "$fwCmd = \"Get-NetFirewallRule -DisplayName '$ruleName' -ErrorAction SilentlyContinue | Remove-NetFirewallRule\";" ^
   "try { Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command',$fwCmd); Write-Host ('Firewall-Regel entfernt: ' + $ruleName) } catch { Write-Host 'Hinweis: Firewall-Regel manuell entfernen falls noetig.' -ForegroundColor Yellow }" ^
   "Write-Host ''; Write-Host 'LuzLink sauber entfernt. Deine Spielstaende und Sicherungen (mods\_before-luzhook-*) blieben unangetastet.' -ForegroundColor Green"

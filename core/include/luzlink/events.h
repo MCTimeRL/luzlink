@@ -45,6 +45,7 @@ enum class Ev : uint8_t {
     WorldState = 31,          // S3.9: host-to-guest runtime world state: IPLs, interior entity sets & story digest (worldstate.h)
     Interaction = 32,         // S14: target-focus interactions (Greet, Ack, CompanionHold, ActionHint; interaction.h)
     MapUi = 33,               // S16: dual waypoints, passenger nav, follow notify & pause-map UI (mapui.h)
+    PhoneTrade = 34,          // S15: smartphone BuckMe/cash/weapon/ammo escrow trade bridge (phonetrade.h)
 };
 
 struct ProfileEvent {

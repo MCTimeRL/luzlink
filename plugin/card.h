@@ -82,6 +82,9 @@ private:
         MapUiFollowPartner, MapUiAdoptPeerWp, DiagMapUi,
         MapUiEnabled, MapUiIndepWp, MapUiPassengerAdopt, MapUiClickableDots, MapUiFollowWp, MapUiHideHud,
         MapUiMinimapPill, MapUiHoverCard, MapUiPauseMapRe, MapUiDiagProbe,
+        PhoneTradeOpen, DiagPhoneTrade, PhoneTradeEnabled, PhoneTradeNativeTiles, PhoneTradeBuckMePrompt,
+        PhoneTradeLuzMenuTile, PhoneTradeMaxDist, PhoneTradeEscrowTimeout, PhoneTradeMaxCash,
+        PhoneTradeZeroBankFallback,
         PreflightSaveNotice, PreflightQuickSave, PreflightBackup, PreflightSwitchStatus,
         PreflightWarnSetting, PreflightExpUnlock, PreflightExpRamSwitch, PreflightConfirm, PreflightCancel,
         ReleaseNotes,
@@ -134,6 +137,10 @@ private:
     void tickMapUi(double t);
     void paintPauseMapOverlay(luz::ui::Gfx& g, float w, float h, double t);
     void paintMinimapNavPill(luz::ui::Gfx& g, float w, float h, float alpha);
+    // S15 (card_phonetrade.cpp): In-phone Homescreen tiles, BuckMe banner & 3-tab luzui Smartphone App (zero natives).
+    void tickPhoneTrade(double t);
+    void phoneKeyPressed(const Key& k);
+    void paintPhoneTrade(luz::ui::Gfx& g, float w, float h, double t);
     // Render-thread state close helper (never called from input threads).
     void close() {
         want_.store(false, std::memory_order_release);
@@ -155,6 +162,7 @@ private:
     std::atomic<bool> fxActive_{false};
     std::atomic<bool> chatWant_{false};
     std::atomic<bool> chatResetPending_{false};
+    std::atomic<bool> phoneUiActive_{false};
     std::atomic<float> amount_{0.f}, hudShown_{0.f};
     std::mutex keysLock_;
     std::vector<Key> keys_;
@@ -191,6 +199,23 @@ private:
     InteractionFrame lastIntFrame_{};
     float tagAlpha_ = 0.f;
     float lastTagX_ = 0.5f, lastTagY_ = 0.5f, lastTagMetres_ = 0.f;
+    // S15 render-thread smartphone app UI state (zero game natives!).
+    uint8_t phoneTab_ = 0;          // 0 BuckMe Co-op, 1 Weapons & Ammo, 2 Partner & Menus
+    bool phoneUseBank_ = true;      // Tab 0: true = BuckMe checking (map-wide), false = Pocket cash (near-range)
+    int phoneAmountIdx_ = 2;        // Tab 0: index into preset cash amounts ($100..$50,000)
+    int phoneNoteIdx_ = 0;          // Tab 0: quick memo preset
+    int phoneTab0Row_ = 0;          // Tab 0 focus: 0 channel, 1 amount, 2 memo, 3 send
+    int phoneTab1Sel_ = 0;          // Tab 1 focus: incoming offers -> outgoing escrows -> local weapons -> local ammo
+    int phoneTab2Sel_ = 0;          // Tab 2 focus: 0 F4, 1 LuzMenu, 2 Fly, 3 Swap, 4 Close
+    bool phoneLmbWasDown_ = false;
+    double lastPhoneClickAt_ = -10.0;
+    float phoneAnimAmt_ = 0.f;
+    D2D1_RECT_F phoneRectTileLuzLink_{};
+    D2D1_RECT_F phoneRectTileLuzMenu_{};
+    D2D1_RECT_F phoneRectBuckMeBanner_{};
+    D2D1_RECT_F phoneRectTabs_[3]{};
+    D2D1_RECT_F phoneRectPrimaryBtn_{};
+    D2D1_RECT_F phoneRectSecondaryBtn_{};
 };
 
 }  // namespace luzlink

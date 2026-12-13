@@ -1,5 +1,44 @@
 # Changelog
 
+## LuzLink 0.16.0 · S15 In-Game-Handy-App, `BuckMe Koop`, Cross-Save-Handelsbrücke & 1.0.2.1-ABI-Fixes (Protokoll 5, 2026-12-13)
+
+- **Version & Release-Doku im Spiel & Repo (`0.16.0`, `kLinkVersion = 0x001000`):**
+  - Versionssprung von `0.15.0` auf **`0.16.0`** über `compat.h` (`0x001000`), `core/src/discord.cpp` (`v0.16`), `plugin/main.cpp`, `plugin/card.cpp` (`kVersion = L"0.16.0"` + aktualisierte F4-`K::ReleaseNotes`), `manifests/LuzLink.luz.json` (`18` Seiten, `436` `i18n.de`-Keys), `tests/resync.inc` & `tests/preflight.inc`, `tools/package.ps1`, `tools/dist/Install-LuzLink.cmd` / `Update-LuzLink.cmd`, `tools/release.py` und [`.github/release-notes/v0.16.0.md`](.github/release-notes/v0.16.0.md).
+  - **CI-Kompatibilität (`plugin/phonetrade.cpp`):** `WEAPON::GET_PED_WEAPON_GUID_AT_ATTACH_POINT` & `WEAPON::SET_AMMO_IN_CLIP` über `lh::invoke<BOOL>(...)` direkt per korrigiertem 16-Byte-`Guid*`-ABI aufgerufen (`GetProcAddress` für alle neuen `LuzHook`-/`LuzMenu`-Exporte), sodass der GitHub-Actions-Build auch gegen `acuteflower/luz` `main` sauber baut.
+- **Vollabnahme auf finalem Release-Build (`build/`, MSVC Release, inkl. neu gebautem `..\luzhook\build\Release`):**
+  - `..\luzhook\build\Release`: `selftest.exe`, `reloadtest.exe` & `luz/coretest.exe` alle **`PASS`** (`LuzHook.dll` `2.203.136` B inkl. S15-Exporten & `textOverride*`).
+  - `LuzLink` `coretest.exe`: **`8.330 passed, 0 failed`** (`2.204.672` B).
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.280.832` B), `pass manifest` (`18` Seiten, `436` `i18n.de`-Keys) — `all passed`**.
+  - `tools/audit-natives.py --strict-abi`: **`474` Unique Hashes über `82` Plugin-Dateien (`1.443` Call-Sites + `445` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **2-Prozess-UDP-Suiten (`tools/test-*.py` gegen `build`, `fakepeer.exe` `1.174.016` B, `34` Suiten):** Erstlauf `33 / 34` bestanden (`test-phonetrade.py` Clean LAN + 30 % Loss `ALL PASSED`; `test-damage.py` mit einmaligem Timing-Rennen in `damage_npc_and_ff_lan`), im unmittelbaren Nachlauf **`test-damage.py` komplett `ALL PASSED`** (damit alle `34` Suiten bestätigt).
+  - **Verteilpakete (`tools/package.ps1 -Version 0.16.0 -BuildDir build`, inkl. gebündelter `LuzHook.dll` `2.203.136` B):**
+    - `LuzLink-v0.16.0-win64.zip` (`~2,66 MB`, SHA-256 in `SHA256SUMS.txt` auf GitHub Release `v0.16.0`)
+    - `LuzLink-v0.16.0-component-win64.zip` (`1.872.783` B · SHA-256 `8126ae4e3e75647707ec6ff92abb4c426af9543bfb989e8d65296b09f2ac3b5d`)
+    - `LuzLink.asi` (`4.280.832` B · SHA-256 `318a3da3d9f5ba22aa455f547cc91bf312045d96e88de0999b26cf4c5365e205`)
+
+### Enthaltene Säule-15-Entwicklung (`0.16.0`)
+
+### S15 · In-Game-Handy, `BuckMe`-Koop, Cross-Save-Handelsbrücke & LuzLink/LuzMenu im Handy (`build/s15` + `..\luzhook\build\s15`, 2026-12-13)
+
+- **Phase-1-Tiefenanalyse & RAGE-9-YSC-Entschlüsselung (`1.0.2.1`, Build `1794606036`):**
+  ([`docs/research/handy.md`](docs/research/handy.md), [`docs/research/ysc-natives-1.0.2.1.md`](docs/research/ysc-natives-1.0.2.1.md), [`docs/research/ysc-confirmed-natives-1.0.2.1.json`](docs/research/ysc-confirmed-natives-1.0.2.1.json)):
+  - Vollständige Entschlüsselung aller `746/746` `.ysc`-Skripte (`story000_script.rpf` + `script.rpf`) inkl. RAGE-9-VM-v89-Opcode-/Operanden-Chiffre und Extraktion von **`6.797` YSC-bestätigten Native-RVAs** (`0` Abweichungen zur DB).
+  - Nachweis der `fwui`-DataBinding-Swiss-Table `g_uiBindingRoots` (`game+0x09E24948`: `UiHomeScreenApp` `0x5AF9E133`, `UiPaymentApp` / BuckMe `0xAFA5C049`, `UiCellphoneApplicationBase` `0xDBC891B6`) sowie der getrennten `currency_cash`-Container `bank_checking` (`0x33D93B8C`) vs. `pocket` (`0x7B78A969`).
+- **Companion-Fixes & Exporte in `LuzHook` + `LuzMenu` (`..\luzhook\build\s15`):**
+  - **Zwei echte 1.0.2.1-ABI-Bugs behoben** (`natives-1794606036.json`, `sdk/inc/natives.h`, `src/native_table.inc` + Live-Crash-Fix in [`plugin/game.cpp`](plugin/game.cpp)): `WEAPON::SET_AMMO_IN_CLIP` (`0x29A34B68232D56CB`, erwartet 16-Byte-`Guid*` statt 32-Bit-Hash) und `WEAPON::GET_PED_WEAPON_GUID_AT_ATTACH_POINT` (`0xA71ADD9A96D61DDE`, Arg 1 = 64-Bit-`outGuid*`, Arg 2 = `int attachPoint`). Alle S15-Natives auf `verified-high` hochgestuft.
+  - Neue O(1)-Exporte in `LuzHook.dll` (`src/cash.cpp`, `sdk/inc/main.h`): `getStoryCashSplit`, `setStoryCashSlot`, `addStoryCashSlot`, `getUiBindingRoot`, `isUiBindingRootActive` (rein lesend unter SEH, 0 `VirtualQuery` in Ticks, `selftest.exe` `6/6` Patterns `PASS`).
+  - Optionale dynamische Exporte in `LuzMenu.asi` (`luz/src/plugin/luzmenu.cpp`): `luzMenuIsOpen`, `luzMenuToggle`, `luzMenuSetOpen` (von `LuzLink.asi` rein optional über `GetProcAddress` aufgerufen).
+- **S15.1–S15.6 Protokoll, Anti-Dupe-Escrow & Hybrid-C+D-Smartphone-App (`Ev::PhoneTrade = 34`, Port `27340`, `[phonetrade]`):**
+  ([`core/include/luzlink/phonetrade.h`](core/include/luzlink/phonetrade.h), [`core/src/phonetrade.cpp`](core/src/phonetrade.cpp), [`plugin/phonetrade.h`](plugin/phonetrade.h), [`plugin/phonetrade.cpp`](plugin/phonetrade.cpp), [`plugin/card_phonetrade.cpp`](plugin/card_phonetrade.cpp), [`core/include/luzlink/diag.h`](core/include/luzlink/diag.h), [`core/src/diag.cpp`](core/src/diag.cpp), [`manifests/LuzLink.luz.json`](manifests/LuzLink.luz.json), [`tools/fakepeer.cpp`](tools/fakepeer.cpp), [`tools/test-phonetrade.py`](tools/test-phonetrade.py), [`tools/dist/Uninstall-LuzLink.cmd`](tools/dist/Uninstall-LuzLink.cmd)):
+  - **2-Kachel-Handy-Dock (`LuzLink` mit rotem Live-Badge + `LuzMenu`)**, violettes **`BuckMe Koop`-Schnellbanner** im nativen `BuckMe` sowie **3-Tab-`luzui`-Smartphone-App** (*BuckMe*, *Waffen & Munition*, *Partner & Menüs* inkl. `F4` & `LuzMenu` `F2`) mit sauberer `blockGameInput`-Sperre.
+  - **Geld-, Waffen-, Aufsatz- & Munitions-Handel:** Kartenweites `BuckMe` mit automatischem `$0`-Konto→Bargeld-Fallback, Nahbereichs-Bargeld & -Waffen (`6 m` oder gleiches Fahrzeug, `0 m` = überall), vollständige Aufsatz-Übertragung über `_INVENTORY_GET_INVENTORY_ITEM_CHILD` + `_ADD_WEAPON_OBJECT_COMPONENTS`, 2-Tick-Grant außerhalb `netLock_`, 256er-Anti-Dupe-Ring, Timeout-/Decline-/Disconnect-Rollback und persistentes CRC32-Crash-Recovery-Ledger (`phonetrade_ledger.bin`).
+  - **Firewall-Konsistenz:** `Uninstall-LuzLink.cmd` auf `27314-27340` angeglichen (passend zu `Install-LuzLink.cmd`).
+- **Verifikation (`build/s15`, isoliert nach `S12.9`, kein Live-Überschreiben):**
+  - `..\luzhook\build\s15\Release\selftest.exe`: **`PASS`** (`6 of 6 engine patterns resolved`, `6820` Natives).
+  - `tools/test.ps1 -BuildDir build/s15`: **`pass coretest` (`8.330 passed, 0 failed`), `pass LuzLink.asi`, `pass manifest` (`18` Seiten, `436` `i18n.de`-Schlüssel, `0` fehlend) — `all passed`**.
+  - `python -I tools/test-phonetrade.py build/s15`: **Clean LAN + 30 % Loss / 30 ms Lag (`ev_phonetrade_in/out` CSV) — `ALL PASSED`** (sowie `test-mapui.py build/s15` `ALL PASSED`).
+  - `python -I tools/audit-natives.py --strict-abi`: **`474` Unique Hashes (`82` Dateien) · `0` Unresolved, `0` Blacklist, `0` Source ABI Warnings**.
+
 ## LuzLink 0.15.0 · Fokus-Menü, Karten-UI, Vorab-Checkliste, 256-Entity-Performance & Release-Doku im F4-Menü (Protokoll 5, 2026-12-13)
 
 - **Version & Release-Doku im Spiel & Repo (`0.15.0`, `kLinkVersion = 0x000F00`):**

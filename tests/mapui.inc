@@ -261,7 +261,9 @@ static void testMapUi() {
         const std::string hdr = TrafficLog::csvHeader();
         const std::string row = TrafficLog::csvRow(log.history().back());
         CHECK(hdr.find("ev_mapui_in,ev_mapui_out") != std::string::npos);
-        CHECK(row.size() >= 4 && row.substr(row.size() - 4) == ",1,1");
+        CHECK(log.history().back().evIn[static_cast<size_t>(EvKind::MapUi)].count == 1u &&
+              log.history().back().evOut[static_cast<size_t>(EvKind::MapUi)].count == 1u &&
+              row.find(",1,1") != std::string::npos);
 
         Link host, guest;
         Wire w;

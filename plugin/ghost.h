@@ -24,6 +24,7 @@
 #include "gestures.h"
 #include "interaction.h"
 #include "mapui.h"
+#include "phonetrade.h"
 #include "meeting.h"
 #include "mission.h"
 #include "storycoop.h"
@@ -311,6 +312,26 @@ public:
     void triggerMapUiFollowPartner(bool fromMapDot);
     void triggerMapUiAdoptPeerWp(bool fromMapDot);
     void stopMapUiFollow(bool clearWaypoint = false);
+    // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (Ev::PhoneTrade = 34).
+    void setPhoneTradeEnabled(bool on);
+    void setPhoneTradeNativeTiles(bool on);
+    void setPhoneTradeBuckMePrompt(bool on);
+    void setPhoneTradeLuzMenuTile(bool on);
+    void setPhoneTradeMaxDist(float distM);
+    void setPhoneTradeEscrowTimeout(uint32_t sec);
+    void setPhoneTradeMaxCash(uint32_t maxCash);
+    void setPhoneTradeZeroBankFallback(bool on);
+    void openPhoneTradeApp(uint8_t tab);
+    void closePhoneTradeApp();
+    void togglePhoneTradeApp(uint8_t tab);
+    void setPhoneTradeTab(uint8_t tab);
+    void togglePhoneLuzMenu();
+    void phoneTradeSendCash(bool buckMeBank, uint32_t amount, const std::string& note);
+    void phoneTradeSendWeapon(uint32_t weaponHash);
+    void phoneTradeSendAmmo(uint32_t ammoTypeHash, uint16_t count);
+    void phoneTradeAcceptOffer(uint64_t txId);
+    void phoneTradeDeclineOffer(uint64_t txId);
+    void phoneTradeCancelOutgoing(uint64_t txId);
     bool resumeOn() const { return resumeOn_; }
     const std::string& name() const { return name_; }
     void setPort(uint16_t port);
@@ -444,6 +465,8 @@ public:
         MapUiConfig mapUiCfg;
         MapUiHudState mapUiHud;
         MapUiStats mapUiStats;
+        // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (Ev::PhoneTrade = 34).
+        PhoneTradeView phoneTrade{};
         // Pre-connect save reminder, Jason/Lucia switch readiness & two-tier experimental unlock.
         PreflightSnapshot preflight{};
         uint8_t peerCoopFlags = 0;
@@ -678,6 +701,8 @@ private:
     bool hasMapProbe_ = false;
     PauseMapProbeSnapshot mapProbe_{};
     MapHoverTarget mapHover_ = MapHoverTarget::None;
+    // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (Ev::PhoneTrade = 34).
+    game::PhoneTradeController phoneTrade_;
 };
 
 }  // namespace luzlink

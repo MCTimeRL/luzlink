@@ -10,7 +10,7 @@
 namespace luzlink {
 
 // LuzLink's own version, major << 16 | minor << 8 | patch, as LuzHook writes its own.
-constexpr uint32_t kLinkVersion = 0x000F00;  // 0.15.0: S14 Focus Menu & Zero-Lag HUD, S16 Map UI, Preflight Safety & OV-24..27 Perf
+constexpr uint32_t kLinkVersion = 0x001000;  // 0.16.0: S15 In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge
 
 std::string versionText(uint32_t v);  // "0.7.0"; "?" for 0
 

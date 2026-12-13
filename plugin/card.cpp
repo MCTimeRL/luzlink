@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.15.0";
+constexpr wchar_t kVersion[] = L"0.16.0";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -141,7 +141,8 @@ bool Card::active() {
            hud_.load(std::memory_order_acquire) ||
            hudShown_.load(std::memory_order_relaxed) > 0.f ||
            fxActive_.load(std::memory_order_acquire) ||
-           chatWant_.load(std::memory_order_acquire);
+           chatWant_.load(std::memory_order_acquire) ||
+           phoneUiActive_.load(std::memory_order_acquire);
 }
 
 void Card::onStop() {
@@ -149,10 +150,14 @@ void Card::onStop() {
     hud_.store(false, std::memory_order_release);
     fxActive_.store(false, std::memory_order_release);
     chatWant_.store(false, std::memory_order_release);
+    phoneUiActive_.store(false, std::memory_order_release);
     if (bridge_) {
         bridge_->open.store(false, std::memory_order_release);
         bridge_->chatOpen.store(false, std::memory_order_release);
         bridge_->chatReady.store(false, std::memory_order_release);
+        bridge_->phoneAppOpen.store(false, std::memory_order_release);
+        bridge_->phoneDockActive.store(false, std::memory_order_release);
+        bridge_->buckMePromptActive.store(false, std::memory_order_release);
     }
 }
 
@@ -499,6 +504,11 @@ std::vector<Card::Row> Card::rows() const {
                                L"Übernimmt das unabhängige Ziel deines Partners als deine GPS-Route, ohne seines zu überschreiben. Auch per 1-Klick auf seinen Ziel-Punkt in der Pause-Karte."));
                     }
                 }
+                if (view_->phoneTrade.enabled) {
+                    add(K::PhoneTradeOpen, tr(L"Open LuzLink Smartphone App (S15)", L"LuzLink Handy-App öffnen (S15)"),
+                        tr(L"Opens the 3-tab in-phone app directly (BuckMe Co-op bank & cash transfers, weapons with attachments & ammo escrow, plus quick LuzMenu/F4 shortcuts).",
+                           L"Öffnet die 3-Tab-Handy-App direkt (BuckMe-Koop-Überweisungen & Bargeld, Waffen inkl. Aufsätzen & Munition mit Treuhand sowie Schnellzugriff auf LuzMenu/F4)."));
+                }
                 if (view_->vehSameVehicle || view_->vehSwapPhase != SwapPhase::Idle) {
                     add(K::DriverSwap,
                         view_->vehSwapPhase == SwapPhase::IncomingAsk
@@ -708,9 +718,9 @@ std::vector<Card::Row> Card::rows() const {
                  L"between builds. A different one is refused.",
                  L"Beide Spiele brauchen denselben Build (dasselbe VODKA-Update): Code und Adressen des Spiels "
                  L"unterscheiden sich zwischen Builds. Ein anderer wird abgewiesen."},
-                {L"Major and minor version must match (0.15.x with 0.15.x): they decide what LuzLink sends and does. A "
+                {L"Major and minor version must match (0.16.x with 0.16.x): they decide what LuzLink sends and does. A "
                  L"different patch only shows here.",
-                 L"Haupt- und Nebenversion müssen gleich sein (0.15.x mit 0.15.x): Sie bestimmen, was LuzLink sendet und "
+                 L"Haupt- und Nebenversion müssen gleich sein (0.16.x mit 0.16.x): Sie bestimmen, was LuzLink sendet und "
                  L"tut. Ein anderer Patch steht nur hier."},
                 {L"The hook under LuzLink. Different versions still connect; if something acts up, update both.",
                  L"Der Hook unter LuzLink. Andere Versionen verbinden sich trotzdem; zickt etwas, beide aktualisieren."},
@@ -752,9 +762,9 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.15.0)", L"Versionshinweise (0.15.0)"),
-            tr(L"Highlights of LuzLink 0.15.0 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.15.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        add(K::ReleaseNotes, tr(L"Release notes (0.16.0)", L"Versionshinweise (0.16.0)"),
+            tr(L"Highlights of LuzLink 0.16.0 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.16.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
     } else if (tab_ == 2) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
@@ -923,6 +933,9 @@ std::vector<Card::Row> Card::rows() const {
         add(K::DiagMapUi, tr(L"Map UI & dual waypoints (S16)", L"Karten-UI & Wegpunkte (S16)"),
             tr(L"Independent dual waypoints, lossless passenger minimap adoption, passive SEH g_pauseMap probe (+0x490/+0x4BC/+0x430) and Ev::MapUi (33).",
                L"Unabhängige Dual-Wegpunkte, verlustfreie Beifahrer-Minimap-Übernahme, passive SEH-g_pauseMap-Sonde (+0x490/+0x4BC/+0x430) und Ev::MapUi (33)."));
+        add(K::DiagPhoneTrade, tr(L"Phone trade & BuckMe (S15)", L"Handy-Handel & BuckMe (S15)"),
+            tr(L"Live smartphone/BuckMe state (g_uiBindingRoots), O(1) bank_checking vs pocket balances, atomic escrow counters and Ev::PhoneTrade (34).",
+               L"Live-Handy-/BuckMe-Status (g_uiBindingRoots), O(1)-Konto/Bargeld-Split, atomare Treuhand-Zähler und Ev::PhoneTrade (34)."));
         add(K::Header, tr(L"Tools", L"Werkzeuge"), L"");
         add(K::DiagNetLog, tr(L"Net log (CSV)", L"Netz-Log (CSV)"),
             tr(L"Writes one CSV line per second with all packet types and sync stats to mods\\Luz\\LuzLink\\"
@@ -1349,6 +1362,31 @@ std::vector<Card::Row> Card::rows() const {
         add(K::MapUiDiagProbe, tr(L"Pause-map F15 probe log (S16)", L"Pause-Karten-F15-Diagnoselog (S16)"),
             tr(L"Logs g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration.",
                L"Protokolliert g_pauseMap-Zustandswechsel (+0x490/+0x4BC/+0x430) mit <= 4 Hz in LuzHook.log zur Kalibrierung."));
+        add(K::Header, tr(L"Phone trade & BuckMe (S15)", L"Handy-Handel & BuckMe (S15)"), L"");
+        add(K::PhoneTradeEnabled, tr(L"Phone trade & BuckMe Co-op (S15)", L"Handy-Handel & BuckMe-Koop (S15)"),
+            tr(L"Master switch for the in-phone LuzLink app, BuckMe checking transfers, cross-save weapon/ammo escrow and LuzMenu tile.",
+               L"Hauptschalter für die LuzLink-Handy-App, BuckMe-Überweisungen, Cross-Save-Waffen-/Munitions-Handel und LuzMenu-Kachel."));
+        add(K::PhoneTradeNativeTiles, tr(L"In-phone homescreen tiles (S15)", L"Handy-Startbildschirm-Kacheln (S15)"),
+            tr(L"Shows LuzLink (with live unread badge) and LuzMenu icon tiles directly on the open smartphone display. Off = sleek 1-line prompt.",
+               L"Zeigt LuzLink (mit rotem Benachrichtigungs-Badge) und LuzMenu direkt auf dem offenen Handy-Display. Aus = schlichter Einzeiler-Hinweis."));
+        add(K::PhoneTradeBuckMePrompt, tr(L"BuckMe Co-op quick banner (S15)", L"BuckMe Koop-Schnellbanner (S15)"),
+            tr(L"Shows a purple Co-op Transfer banner inside native BuckMe (UiPaymentApp) to jump straight to BuckMe Co-op.",
+               L"Zeigt im nativen BuckMe (UiPaymentApp) ein violettes Koop-Banner für den Direktsprung zur Partner-Überweisung."));
+        add(K::PhoneTradeLuzMenuTile, tr(L"LuzMenu phone tile (S15)", L"LuzMenu-Kachel im Handy (S15)"),
+            tr(L"Displays a second LuzMenu icon tile on the phone homescreen whenever LuzMenu.asi is loaded.",
+               L"Blendet eine zweite LuzMenu-App-Kachel auf dem Handy ein, sobald LuzMenu.asi geladen ist."));
+        add(K::PhoneTradeMaxDist, tr(L"Handover max distance (S15)", L"Übergabe-Reichweite (Bar/Waffen) (S15)"),
+            tr(L"Max distance for Pocket Cash, Weapons & Ammo (default 6 m or same vehicle; 0 m = everywhere). BuckMe is always map-wide.",
+               L"Max. Distanz für Bargeld, Waffen & Munition (Standard 6 m oder gleiches Auto; 0 m = überall). BuckMe ist immer kartenweit."));
+        add(K::PhoneTradeEscrowTimeout, tr(L"Escrow timeout (S15)", L"Treuhand-Timeout (S15)"),
+            tr(L"Seconds before an unaccepted weapon/ammo offer automatically rolls back to the sender (default 45 s).",
+               L"Sekunden, nach denen ein nicht angenommenes Waffen-/Munitions-Angebot automatisch an den Sender zurückgebucht wird (Standard 45 s)."));
+        add(K::PhoneTradeMaxCash, tr(L"Max cash per transfer (S15)", L"Max. Betrag pro Überweisung (S15)"),
+            tr(L"Safety cap per BuckMe or Pocket transfer (default $1,000,000).",
+               L"Sicherheitslimit pro BuckMe- oder Bargeld-Überweisung (Standard 1.000.000 $)."));
+        add(K::PhoneTradeZeroBankFallback, tr(L"$0 bank -> pocket fallback (S15)", L"$0-Konto -> Bargeld-Fallback (S15)"),
+            tr(L"If the receiver has a fresh $0 save without a bank_checking entry, automatically routes BuckMe credits into pocket cash so no money is lost.",
+               L"Leitet BuckMe-Gutschriften bei frischen $0-Spielständen ohne bank_checking-Eintrag automatisch ins Bargeld um, damit nichts verloren geht."));
     }
     return r;
 }
@@ -2084,6 +2122,34 @@ std::wstring Card::rowValue(const Row& r) const {
         if (ms.badPackets > 0) s += tr(L" · bad ", L" · def ") + std::to_wstring(ms.badPackets);
         return s;
     }
+    case K::PhoneTradeOpen:
+        return view_->phoneTrade.unreadBadgeCount > 0
+            ? (std::to_wstring(view_->phoneTrade.unreadBadgeCount) + tr(L" new", L" neu"))
+            : tr(L"open", L"öffnen");
+    case K::PhoneTradeEnabled: return view_->phoneTrade.enabled ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PhoneTradeNativeTiles: return view_->phoneTrade.nativeTiles ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PhoneTradeBuckMePrompt: return view_->phoneTrade.buckMePrompt ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PhoneTradeLuzMenuTile: return view_->phoneTrade.luzMenuTile ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::PhoneTradeMaxDist:
+        return view_->phoneTrade.maxHandoverDistM <= 0.f
+            ? tr(L"everywhere (0 m)", L"überall (0 m)")
+            : (std::to_wstring(static_cast<int>(view_->phoneTrade.maxHandoverDistM + 0.5f)) + L" m");
+    case K::PhoneTradeEscrowTimeout:
+        return std::to_wstring(view_->phoneTrade.escrowTimeoutSec) + L" s";
+    case K::PhoneTradeMaxCash:
+        return L"$" + std::to_wstring(view_->phoneTrade.maxCashTx);
+    case K::PhoneTradeZeroBankFallback:
+        return view_->phoneTrade.allowZeroBankPocketFallback ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::DiagPhoneTrade: {
+        const auto& pt = view_->phoneTrade;
+        std::wstring s = pt.buckMeActive ? L"BuckMe" : (pt.phoneActive ? tr(L"phone", L"Handy") : tr(L"idle", L"bereit"));
+        s += L" · $" + std::to_wstring(pt.bankCash) + L" / $" + std::to_wstring(pt.pocketCash);
+        s += tr(L" · tx ", L" · Tx ") + std::to_wstring(pt.stats.commitsOut) + L"/" +
+             std::to_wstring(pt.stats.commitsIn);
+        if (pt.stats.rollbacks > 0) s += tr(L" · rb ", L" · Rück ") + std::to_wstring(pt.stats.rollbacks);
+        if (pt.stats.badPackets > 0) s += tr(L" · bad ", L" · def ") + std::to_wstring(pt.stats.badPackets);
+        return s;
+    }
     case K::DiagSimLine: {
         static const wchar_t* const enNames[] = {L"off", L"LAN", L"DSL", L"far", L"poor"};
         static const wchar_t* const deNames[] = {L"aus", L"LAN", L"DSL", L"Fern", L"Schlecht"};
@@ -2464,6 +2530,35 @@ void Card::activate(const Row& r, double t) {
     case K::MapUiHoverCard: bridge_->push({Cmd::MapUiHoverCard, "", view_->mapUiCfg.hoverCard ? 0 : 1}); return;
     case K::MapUiPauseMapRe: bridge_->push({Cmd::MapUiPauseMapRe, "", view_->mapUiCfg.pauseMapRe ? 0 : 1}); return;
     case K::MapUiDiagProbe: bridge_->push({Cmd::MapUiDiagProbe, "", view_->mapUiCfg.diagProbe ? 0 : 1}); return;
+    case K::PhoneTradeOpen:
+        close();
+        bridge_->push({Cmd::PhoneTradeOpenApp, "", view_->phoneTrade.incomingOffers.empty() ? 0 : 1});
+        return;
+    case K::PhoneTradeEnabled: bridge_->push({Cmd::PhoneTradeEnabled, "", view_->phoneTrade.enabled ? 0 : 1}); return;
+    case K::PhoneTradeNativeTiles: bridge_->push({Cmd::PhoneTradeNativeTiles, "", view_->phoneTrade.nativeTiles ? 0 : 1}); return;
+    case K::PhoneTradeBuckMePrompt: bridge_->push({Cmd::PhoneTradeBuckMePrompt, "", view_->phoneTrade.buckMePrompt ? 0 : 1}); return;
+    case K::PhoneTradeLuzMenuTile: bridge_->push({Cmd::PhoneTradeLuzMenuTile, "", view_->phoneTrade.luzMenuTile ? 0 : 1}); return;
+    case K::PhoneTradeMaxDist: {
+        const int cur = static_cast<int>(view_->phoneTrade.maxHandoverDistM + 0.5f);
+        const int next = (cur <= 0) ? 6 : (cur < 15) ? 15 : (cur < 50) ? 50 : 0;
+        bridge_->push({Cmd::PhoneTradeMaxDist, "", next});
+        return;
+    }
+    case K::PhoneTradeEscrowTimeout: {
+        const uint32_t cur = view_->phoneTrade.escrowTimeoutSec;
+        const int next = (cur < 30) ? 30 : (cur < 45) ? 45 : (cur < 90) ? 90 : (cur < 180) ? 180 : 15;
+        bridge_->push({Cmd::PhoneTradeEscrowTimeout, "", next});
+        return;
+    }
+    case K::PhoneTradeMaxCash: {
+        const uint32_t cur = view_->phoneTrade.maxCashTx;
+        const int next = (cur < 50000) ? 50000 : (cur < 250000) ? 250000 : (cur < 1000000) ? 1000000 : (cur < 5000000) ? 5000000 : 10000;
+        bridge_->push({Cmd::PhoneTradeMaxCash, "", next});
+        return;
+    }
+    case K::PhoneTradeZeroBankFallback:
+        bridge_->push({Cmd::PhoneTradeZeroBankFallback, "", view_->phoneTrade.allowZeroBankPocketFallback ? 0 : 1});
+        return;
     case K::PreflightSaveNotice: return;
     case K::PreflightSwitchStatus: return;
     case K::PreflightQuickSave:
@@ -2495,8 +2590,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.15.0")) {
-            say(tr(L"Copied release URL for v0.15.0", L"Release-Link zu v0.15.0 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.16.0")) {
+            say(tr(L"Copied release URL for v0.16.0", L"Release-Link zu v0.16.0 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -2594,7 +2689,10 @@ void Card::onKey(const Key& k, double t) {
             r.k == K::MapUiEnabled || r.k == K::MapUiIndepWp || r.k == K::MapUiPassengerAdopt ||
             r.k == K::MapUiClickableDots || r.k == K::MapUiFollowWp || r.k == K::MapUiHideHud ||
             r.k == K::MapUiMinimapPill || r.k == K::MapUiHoverCard || r.k == K::MapUiPauseMapRe ||
-            r.k == K::MapUiDiagProbe)
+            r.k == K::MapUiDiagProbe || r.k == K::PhoneTradeEnabled || r.k == K::PhoneTradeNativeTiles ||
+            r.k == K::PhoneTradeBuckMePrompt || r.k == K::PhoneTradeLuzMenuTile ||
+            r.k == K::PhoneTradeMaxDist || r.k == K::PhoneTradeEscrowTimeout || r.k == K::PhoneTradeMaxCash ||
+            r.k == K::PhoneTradeZeroBankFallback)
             activate(r, t);
         else if (r.k == K::IntStyle) {
             const int next = (std::clamp<int>(static_cast<int>(view_->intCfg.style), 0, 2) + (left ? 2 : 1)) % 3;
@@ -2652,6 +2750,7 @@ void Card::tick(double t) {
     }
     if (auto next = bridge_->view()) view_ = std::move(next);
     tickMapUi(t);
+    tickPhoneTrade(t);
     if (chatResetPending_.exchange(false, std::memory_order_acq_rel)) {
         chatFresh_ = true;
         chat_.clear();
@@ -2690,6 +2789,7 @@ void Card::tick(double t) {
     for (const auto& k : keys) {
         if (isOpen_) onKey(k, t);
         else if (chatWant_.load(std::memory_order_acquire)) chatKeyPressed(k);
+        else if (view_->phoneTrade.appOpen) phoneKeyPressed(k);
     }
     // Rows come and go with the session: the choice stays on a row that can be chosen.
     auto rs = rows();
@@ -2730,6 +2830,7 @@ void Card::paint(Gfx& g, float w, float h, double t) {
         }
         paintPauseMapOverlay(g, w, h, t);
     }
+    paintPhoneTrade(g, w, h, t);
     if (amt > 0) paintCard(g, w, h, t, motion ? dt : 5.0);
 }
 
@@ -4131,19 +4232,19 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.15.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.15.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.16.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.16.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• S14 Focus Menu & HUD: aim at partner (RMB/LT) for swap, greet, cash/medkit, revive & 1-line car pill; native GXT text hook + TALK/TAUNT suppression + zero-lag GPU nametags.\n"
-                L"• S16 Map & Waypoints: separate waypoints, passenger minimap adoption pill, clickable partner/waypoint dots, buddy map blip with partner name & HUD baseline fix.\n"
-                L"• Pre-flight Checklist: session save notice, quicksave, 1-click backup & safe 2-stage unlock.\n"
-                L"• Perf & Fixes (OV-24..27): 256-entity / 96-ambient 16-slice scanner, 0 slow-ticks locally, boarding, blip style & revive timeout guards.\n"
-                L"• Verified offline: 8,221 checks, 33 UDP suites, 464 native hashes (0 faults). Retests on 2 PCs remain open.",
-                L"• S14 Fokus-Menü & HUD: Partner anvisieren (RMB/LT) für Tausch, Gruß, Geld/Medkit, Revive & 1-Zeilen-Auto-Pille; nativer GXT-Text-Hook + TALK/TAUNT-Ersetzung + Null-Lag-Kopfschild.\n"
-                L"• S16 Karte & Wegpunkte: getrennte Wegpunkte, Beifahrer-Navi-Pille, klickbarer Partner-/Ziel-Dot, Buddy-Blip mit echtem Namen & HUD-Baseline-Fix.\n"
-                L"• Vorab-Checkliste: Speicherhinweis, Schnellspeichern, 1-Klick-Backup & sicherer 2-Stufen-Unlock.\n"
-                L"• Performance & Fixes (OV-24..27): 256-Entity-/96-Ambient-Scanner, 0 Slow-Ticks im Lokaltest, Einstieg, Blip & Revive-Schutz.\n"
-                L"• Offline geprüft: 8.221 Checks, 33 UDP-Suiten, 464 Natives (0 Fehler). 2-PC-Nachtests stehen in docs/ingame-tests.md.");
+                L"• S15 Phone & Trade Bridge (NEW): in-phone LuzLink + LuzMenu tiles, native BuckMe Co-op banner, cross-save bank/cash/weapon+12-attachment/ammo escrow, CRC32 crash-recovery ledger & 2 1.0.2.1 ABI fixes (6,797 YSC RVAs).\n"
+                L"• S14 Focus Menu & HUD: aim at partner (RMB/LT) for swap, greet, cash/medkit, revive & 1-line car pill; native GXT hook + zero-lag GPU nametags.\n"
+                L"• S16 Map & Waypoints: separate waypoints, passenger minimap adoption pill, clickable partner/waypoint dots, buddy map blip & HUD baseline fix.\n"
+                L"• Pre-flight, Perf & Fixes (OV-24..27): save checklist & safe 2-stage unlock, 256-entity/96-ambient scanner, boarding, blip & revive timeout guards.\n"
+                L"• Verified offline: 8,330 checks, 34 UDP suites, 474 native hashes (0 faults). Live 2-PC & PT15 tests in docs/live-tests.md.",
+                L"• S15 Handy- & Handelsbrücke (NEU): LuzLink- & LuzMenu-Kacheln im Handy, violettes BuckMe-Koop-Banner, Cross-Save-Konto-/Bar-/Waffen+12-Aufsatz-/Munitions-Escrow, CRC32-Ledger & 2 ABI-Fixes (6.797 YSC-RVAs).\n"
+                L"• S14 Fokus-Menü & HUD: Partner anvisieren (RMB/LT) für Tausch, Gruß, Geld/Medkit, Revive & 1-Zeilen-Auto-Pille; nativer GXT-Hook + Null-Lag-Kopfschild.\n"
+                L"• S16 Karte & Wegpunkte: getrennte Wegpunkte, Beifahrer-Navi-Pille, klickbarer Partner-/Ziel-Dot, Buddy-Blip & HUD-Baseline-Fix.\n"
+                L"• Vorab-Checkliste, Perf & Fixes (OV-24..27): Speicherhinweis/Unlock, 256-Entity-Scanner, Einstiegs-, Blip- & Revive-Schutz.\n"
+                L"• Offline geprüft: 8.330 Checks, 34 UDP-Suiten, 474 Natives (0 Fehler). Live- & PT15-Tests in docs/live-tests.md.");
             break;
         case K::Join:
         case K::Last:

@@ -6,6 +6,17 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.16.0 · In-game phone app, BuckMe Co-op & cross-save trade bridge
+
+**Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)
+
+- 📱 **In-game smartphone dock & 3-tab app (`S15`, `Ev::PhoneTrade = 34`, port `27340`)**: `LuzLink` (live badge) and `LuzMenu` tiles directly on the smartphone homescreen, purple **`BuckMe Co-op`** quick banner in native `BuckMe`, plus 3 app tabs (*BuckMe*, *Weapons & Ammo*, *Partner & Menus*) with clean game input lock
+- 💳 **Cross-save money, weapon, attachment & ammo escrow**: map-wide `BuckMe` bank transfers with `$0` bank-to-pocket fallback (`zero_bank_pocket_fallback=1`), close-range cash & full holstered/sling weapons (up to 12 attachments + clip/reserve ammo) with 256-entry anti-dupe ring, `45 s` timeout/disconnect rollback & CRC32 persistent recovery ledger (`phonetrade_ledger.bin`)
+- 🔬 **`1.0.2.1` YSC decryption & ABI fixes**: `746/746` `.ysc` scripts decoded (`6,797` RVA-confirmed natives), `SET_AMMO_IN_CLIP` (`0x29A34B68232D56CB`) & `GET_PED_WEAPON_GUID_AT_ATTACH_POINT` (`0xA71ADD9A96D61DDE`) 16-byte `Guid*` ABI fixed, bundled `LuzHook.dll` (`2.203.136` B) O(1) cash/binding exports & CI-safe runtime resolution (`GetProcAddress` / `lh::invoke`)
+- 📜 **In-menu release notes**: updated **F4 → Connection → Release notes (`0.16.0`)** & `18`-page Luz manifest (`436` `i18n.de` keys)
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.15.0 · Focus menu, map upgrades, safety pre-flight and high-density performance
 
 **Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)

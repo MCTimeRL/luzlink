@@ -128,7 +128,24 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
         card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl);
         return;
     }
+    if (g_bridge.phoneAppOpen.load(std::memory_order_acquire)) {  // S15: smartphone app takes every key while open
+        const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+        card->key(key, ctrl ? 0 : typed(key, scan, true), ctrl);
+        return;
+    }
     if (wasDownBefore) return;
+    if (!shift && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+        if (key == 'L' && (g_bridge.phoneDockActive.load(std::memory_order_acquire) ||
+                           g_bridge.buckMePromptActive.load(std::memory_order_acquire))) {
+            g_bridge.push({luzlink::Cmd::PhoneTradeOpenApp, "", 0});
+            return;
+        }
+        if (key == 'M' && g_bridge.phoneDockActive.load(std::memory_order_acquire) &&
+            g_bridge.phoneLuzMenuAvail.load(std::memory_order_acquire)) {
+            g_bridge.push({luzlink::Cmd::PhoneTradeToggleLuzMenu, "", 0});
+            return;
+        }
+    }
     if (key == g_bridge.chatKey && g_bridge.chatReady && !shift && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
         !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
         s_opener = key;
@@ -249,7 +266,7 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.15.0, protocol 5: S1-S14, S16, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
+    logLine("LuzLink: loaded (0.16.0, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
             "F11 line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
@@ -490,6 +507,49 @@ void scriptBody() {
             case Cmd::MapUiFollowPartner: ghost.triggerMapUiFollowPartner(c.value != 0); break;
             case Cmd::MapUiAdoptPeerWp: ghost.triggerMapUiAdoptPeerWp(c.value != 0); break;
             case Cmd::MapUiStopFollow: ghost.stopMapUiFollow(c.value != 0); break;
+            case Cmd::PhoneTradeEnabled: ghost.setPhoneTradeEnabled(c.value != 0); break;
+            case Cmd::PhoneTradeNativeTiles: ghost.setPhoneTradeNativeTiles(c.value != 0); break;
+            case Cmd::PhoneTradeBuckMePrompt: ghost.setPhoneTradeBuckMePrompt(c.value != 0); break;
+            case Cmd::PhoneTradeLuzMenuTile: ghost.setPhoneTradeLuzMenuTile(c.value != 0); break;
+            case Cmd::PhoneTradeMaxDist: ghost.setPhoneTradeMaxDist(static_cast<float>(c.value)); break;
+            case Cmd::PhoneTradeEscrowTimeout: ghost.setPhoneTradeEscrowTimeout(static_cast<uint32_t>(c.value)); break;
+            case Cmd::PhoneTradeMaxCash: ghost.setPhoneTradeMaxCash(static_cast<uint32_t>(c.value)); break;
+            case Cmd::PhoneTradeZeroBankFallback: ghost.setPhoneTradeZeroBankFallback(c.value != 0); break;
+            case Cmd::PhoneTradeOpenApp: ghost.openPhoneTradeApp(static_cast<uint8_t>(std::clamp(c.value, 0, 2))); break;
+            case Cmd::PhoneTradeCloseApp: ghost.closePhoneTradeApp(); break;
+            case Cmd::PhoneTradeSetTab: ghost.setPhoneTradeTab(static_cast<uint8_t>(std::clamp(c.value, 0, 2))); break;
+            case Cmd::PhoneTradeToggleLuzMenu: ghost.togglePhoneLuzMenu(); break;
+            case Cmd::PhoneTradeSendBuckMe:
+                ghost.phoneTradeSendCash(true, static_cast<uint32_t>(std::max(0, c.value)), c.text);
+                break;
+            case Cmd::PhoneTradeSendPocket:
+                ghost.phoneTradeSendCash(false, static_cast<uint32_t>(std::max(0, c.value)), c.text);
+                break;
+            case Cmd::PhoneTradeSendWeapon: {
+                const uint32_t h = static_cast<uint32_t>(std::strtoull(c.text.c_str(), nullptr, 10));
+                if (h != 0) ghost.phoneTradeSendWeapon(h);
+                break;
+            }
+            case Cmd::PhoneTradeSendAmmo: {
+                const uint32_t h = static_cast<uint32_t>(std::strtoull(c.text.c_str(), nullptr, 10));
+                if (h != 0 && c.value > 0) ghost.phoneTradeSendAmmo(h, static_cast<uint16_t>(c.value));
+                break;
+            }
+            case Cmd::PhoneTradeAcceptOffer: {
+                const uint64_t txId = std::strtoull(c.text.c_str(), nullptr, 10);
+                if (txId != 0) ghost.phoneTradeAcceptOffer(txId);
+                break;
+            }
+            case Cmd::PhoneTradeDeclineOffer: {
+                const uint64_t txId = std::strtoull(c.text.c_str(), nullptr, 10);
+                if (txId != 0) ghost.phoneTradeDeclineOffer(txId);
+                break;
+            }
+            case Cmd::PhoneTradeCancelOutgoing: {
+                const uint64_t txId = std::strtoull(c.text.c_str(), nullptr, 10);
+                if (txId != 0) ghost.phoneTradeCancelOutgoing(txId);
+                break;
+            }
             case Cmd::Name: ghost.setName(c.text); break;
             case Cmd::Port: ghost.setPort(static_cast<uint16_t>(c.value)); break;
             case Cmd::Panel:
@@ -531,6 +591,24 @@ void scriptBody() {
         if (ghost.status().downed.peerNearRevivable) blockGameKey('E');  // S5.8: beside downed partner E revives
         ghost.tick();
         g_bridge.interactionActive.store(ghost.status().interactionFrame.visible, std::memory_order_release);
+        {
+            const auto& pt = ghost.status().phoneTrade;
+            const bool appNow = pt.enabled && pt.appOpen;
+            const bool buckNow = pt.enabled && !appNow && pt.buckMeActive && pt.buckMePrompt;
+            const bool dockNow = pt.enabled && !appNow && !buckNow && pt.phoneActive;
+            g_bridge.phoneAppOpen.store(appNow, std::memory_order_release);
+            g_bridge.buckMePromptActive.store(buckNow, std::memory_order_release);
+            g_bridge.phoneDockActive.store(dockNow, std::memory_order_release);
+            g_bridge.phoneLuzMenuAvail.store(pt.luzMenuTile && pt.luzMenuAvailable, std::memory_order_release);
+            if (!g_bridge.open && !g_bridge.chatOpen) {
+                if (appNow) {
+                    blockGameInput(LH_BLOCK_KEYBOARD | LH_BLOCK_PAD_NAV | LH_BLOCK_MOUSE);
+                } else if (dockNow || buckNow) {
+                    blockGameKey('L');
+                    if (dockNow && pt.luzMenuTile && pt.luzMenuAvailable) blockGameKey('M');
+                }
+            }
+        }
         g_tickAt = GetTickCount64();
         g_bridge.lastFiberTickMs.store(g_tickAt.load(std::memory_order_relaxed), std::memory_order_release);
         // S13.5 / S1.7: cold-start Discord pending-discord-join.txt takes priority over last-session resume once in world.
@@ -936,6 +1014,7 @@ void scriptBody() {
     v.mapUiCfg = s.mapUiCfg;
     v.mapUiHud = s.mapUiHud;
     v.mapUiStats = s.mapUiStats;
+    v.phoneTrade = s.phoneTrade;
     v.myHandsUp = s.myHandsUp;
     v.resume = ghost.resumeOn();
     v.panel = panel;

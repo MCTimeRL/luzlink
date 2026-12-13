@@ -6,6 +6,17 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.16.0 · In-Game-Handy-App, `BuckMe Koop` & Cross-Save-Handelsbrücke
+
+**Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)
+
+- 📱 **In-Game-Handy-Dock & 3-Tab-App (`S15`, `Ev::PhoneTrade = 34`, Port `27340`)**: Kacheln für **LuzLink** (mit rotem Benachrichtigungs-Badge) & **LuzMenu** direkt im Handy-Display, violettes **`BuckMe Koop`**-Schnellbanner im nativen `BuckMe` sowie 3-Tab-Smartphone-App (*BuckMe*, *Waffen & Munition*, *Partner & Menüs* mit `F4`/`LuzMenu`-Schnellstart) und sauberer Eingabesperre
+- 💳 **Cross-Save-Geld-, Waffen-, Aufsatz- & Munitions-Treuhand**: kartenweite `BuckMe`-Überweisungen mit automatischem `$0`-Konto→Bargeld-Fallback, Nahbereichs-Bargeld & vollständige Holster-/Slings-Waffen (bis zu 12 Aufsätze + Clip-/Reserve-Munition), 256er-Anti-Dupe-Ring, `45 s`-Timeout-/Disconnect-Rollback & CRC32-Recovery-Ledger (`phonetrade_ledger.bin`)
+- 🔬 **`1.0.2.1`-YSC-Entschlüsselung & ABI-Fixes**: `746/746` `.ysc`-Skripte entschlüsselt (`6.797` RVA-bestätigte Natives), 16-Byte-`Guid*`-ABI-Fixes für `SET_AMMO_IN_CLIP` (`0x29A34B68232D56CB`) & `GET_PED_WEAPON_GUID_AT_ATTACH_POINT` (`0xA71ADD9A96D61DDE`), gebündelte `LuzHook.dll` (`2.203.136` B) mit O(1)-Cash/Binding-Exporten & CI-sicherer Laufzeitauflösung (`GetProcAddress` / `lh::invoke`)
+- 📜 **Release-Infos im Menü**: aktualisierte **F4 → Verbindung → Versionshinweise (`0.16.0`)** & `18`-Seiten-Luz-Manifest (`436` `i18n.de`-Schlüssel)
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.15.0 · Fokus-Menü, Karten-Upgrades, Vorab-Checkliste & High-Density-Performance
 
 **Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)

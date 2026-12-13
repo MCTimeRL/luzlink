@@ -51,7 +51,7 @@ enum class EvKind : uint8_t {
     Downed,
     Robbery,
     Economy,
-    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync, Interaction, MapUi,
+    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync, Interaction, MapUi, PhoneTrade,
     Other,
     Count
 };

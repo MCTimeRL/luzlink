@@ -46,6 +46,7 @@
 #include "luzlink/discord_pipe.h"
 #include "luzlink/interaction.h"
 #include "luzlink/mapui.h"
+#include "luzlink/phonetrade.h"
 #include "luzlink/shops.h"
 #include "luzlink/storycoop.h"
 #include "luzlink/presence.h"
@@ -473,6 +474,7 @@ int main(int argc, char** argv) {
     const bool resyncScenario = (scenario == "resync");
     const bool interactionScenario = (scenario == "interaction");
     const bool mapuiScenario = (scenario == "mapui");
+    const bool phoneTradeScenario = (scenario == "phonetrade");
     const bool companionMode = (scenario == "companion") || (scenario.empty() && file.empty() && !stand && !explicitEcho);
     if (scenario == "echo") explicitEcho = true;
     const char* modeLabel = !scenario.empty() ? scenario.c_str() : stand ? "stand" : !file.empty() ? "play" : explicitEcho ? "echo" : "companion";
@@ -832,6 +834,11 @@ int main(int argc, char** argv) {
     Vec3 mapUiLocalWpPos{};
     bool mapUiSameVeh = false;
     Vec3 mapUiPeerPos{100.f, 200.f, 30.f};
+    PhoneTradeEngine phoneTradeCtrl;
+    phoneTradeCtrl.reset(listen ? 0x51500001ull : 0x51500002ull);
+    uint32_t phoneTradeStart = 0, phoneTradeTickAt = 0;
+    int phoneTradeStep = 0;
+    std::vector<uint8_t> phoneTradeDupPkt;
     companion.configure(compCfg);
     uint32_t compTickAt = 0;
     uint32_t compDriverStart = 0;
@@ -1472,6 +1479,50 @@ int main(int argc, char** argv) {
                     } else {
                         mapUiCtrl.noteBadPacket();
                         if (verbose || mapuiScenario) std::printf("mapui <- BAD packet rejected\n");
+                    }
+                    continue;
+                }
+                if (eventKind(d.data) == static_cast<uint8_t>(Ev::PhoneTrade)) {
+                    PhoneTradeEvent ptEv;
+                    if (decodeEvent(d.data, ptEv)) {
+                        std::vector<PhoneTradeEvent> replies;
+                        std::vector<PhoneTradeAction> actions;
+                        phoneTradeCtrl.onRemoteEvent(now, ptEv, 3.0f, false, replies, actions);
+                        for (const auto& r : replies) link.post(encodeEvent(r));
+                        for (const auto& a : actions) {
+                            if (a.type == PhoneTradeAction::Type::ApplyIncomingCash) {
+                                const bool simulateZeroBankFallback = (a.kind == PhoneTradeKind::BuckMeBank);
+                                PhoneTradeEvent ack{};
+                                if (phoneTradeCtrl.completeIncomingApply(a.txId, now, true, simulateZeroBankFallback,
+                                                                         PhoneTradeReason::None, ack)) {
+                                    link.post(encodeEvent(ack));
+                                }
+                            }
+                        }
+                        // For Weapon / Ammo offers on Guest, accept Weapon1 & Ammo, decline Weapon2 (0x9FCAD864).
+                        if (!listen && ptEv.op == PhoneTradeOp::Offer &&
+                            (ptEv.kind == PhoneTradeKind::Weapon || ptEv.kind == PhoneTradeKind::Ammo)) {
+                            if (ptEv.kind == PhoneTradeKind::Weapon && ptEv.weapon.weaponHash == 0x9FCAD864u) {
+                                PhoneTradeEvent dec{};
+                                if (phoneTradeCtrl.declineIncoming(ptEv.txId, now, dec)) link.post(encodeEvent(dec));
+                            } else {
+                                PhoneTradeAction accAct{};
+                                if (phoneTradeCtrl.beginAcceptIncoming(ptEv.txId, now, accAct)) {
+                                    PhoneTradeEvent acc{};
+                                    if (phoneTradeCtrl.completeIncomingApply(ptEv.txId, now, true, false,
+                                                                             PhoneTradeReason::None, acc)) {
+                                        link.post(encodeEvent(acc));
+                                    }
+                                }
+                            }
+                        }
+                        if (verbose || phoneTradeScenario)
+                            std::printf("phonetrade <- op=%s kind=%s tx=%llu flags=0x%02X\n",
+                                        phoneTradeOpName(ptEv.op), phoneTradeKindName(ptEv.kind, false),
+                                        static_cast<unsigned long long>(ptEv.txId), unsigned(ptEv.flags));
+                    } else {
+                        phoneTradeCtrl.noteBadPacket();
+                        if (verbose || phoneTradeScenario) std::printf("phonetrade <- BAD packet rejected\n");
                     }
                     continue;
                 }
@@ -4201,6 +4252,98 @@ int main(int argc, char** argv) {
             encode(ps, wp);
             link.send(wp.bytes());
         }
+        // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (Ev::PhoneTrade = 34, port 27340).
+        if (phoneTradeScenario && link.state() == Link::State::Connected && now - phoneTradeTickAt >= 50) {
+            phoneTradeTickAt = now;
+            if (phoneTradeStart == 0) phoneTradeStart = now ? now : 1u;
+            const uint32_t el = now - phoneTradeStart;
+
+            if (listen) {
+                auto sendOffer = [&](const PhoneTradeRequest& req, float distM, bool saveDup) {
+                    const uint64_t tx = phoneTradeCtrl.beginOutgoing(now, req, distM, false);
+                    if (tx == 0) return;
+                    PhoneTradeEvent off{};
+                    if (phoneTradeCtrl.markOutgoingDebited(tx, now, false, off)) {
+                        auto pkt = encodeEvent(off);
+                        if (saveDup) phoneTradeDupPkt = pkt;
+                        link.post(std::move(pkt));
+                    }
+                };
+                if (phoneTradeStep == 0 && el >= 350) {
+                    phoneTradeStep = 1;
+                    PhoneTradeRequest req{};
+                    req.kind = PhoneTradeKind::BuckMeBank;
+                    req.cashAmount = 2500u;
+                    req.note = "Beute-Anteil";
+                    sendOffer(req, 1200.f, true);  // Map-wide BuckMe!
+                } else if (phoneTradeStep == 1 && el >= 1100 && !phoneTradeDupPkt.empty()) {
+                    phoneTradeStep = 2;
+                    link.post(phoneTradeDupPkt);  // Duplicate txId anti-dupe test!
+                } else if (phoneTradeStep == 2 && el >= 1650) {
+                    phoneTradeStep = 3;
+                    PhoneTradeRequest req{};
+                    req.kind = PhoneTradeKind::PocketCash;
+                    req.cashAmount = 500u;
+                    req.note = "Bar";
+                    sendOffer(req, 3.0f, false);
+                } else if (phoneTradeStep == 3 && el >= 2250) {
+                    phoneTradeStep = 4;
+                    PhoneTradeRequest req{};
+                    req.kind = PhoneTradeKind::Weapon;
+                    req.weapon.weaponHash = 0x63701876u;
+                    req.weapon.ammoTypeHash = 0x743D4F54u;
+                    req.weapon.clipAmmo = 15u;
+                    req.weapon.reserveAmmo = 90u;
+                    req.weapon.attachments = {0x1111u, 0x2222u, 0x3333u};
+                    req.note = "Duke 1922";
+                    sendOffer(req, 3.0f, false);
+                } else if (phoneTradeStep == 4 && el >= 2950) {
+                    phoneTradeStep = 5;
+                    PhoneTradeRequest req{};
+                    req.kind = PhoneTradeKind::Weapon;
+                    req.weapon.weaponHash = 0x9FCAD864u;
+                    req.weapon.ammoTypeHash = 0x743D4F54u;
+                    req.weapon.clipAmmo = 12u;
+                    req.weapon.reserveAmmo = 48u;
+                    req.weapon.attachments = {0x4444u};
+                    sendOffer(req, 3.0f, false);  // Guest declines -> rollback!
+                } else if (phoneTradeStep == 5 && el >= 3650) {
+                    phoneTradeStep = 6;
+                    PhoneTradeRequest req{};
+                    req.kind = PhoneTradeKind::Ammo;
+                    req.ammoTypeHash = 0x743D4F54u;
+                    req.ammoCount = 30u;
+                    sendOffer(req, 3.0f, false);
+                }
+            } else {
+                if (phoneTradeStep == 0 && el >= 700) {
+                    phoneTradeStep = 1;
+                    PhoneTradeEvent st{};
+                    st.op = PhoneTradeOp::StatusSync;
+                    st.flags = kPhoneFlagPhoneOpen | kPhoneFlagBuckMeOpen;
+                    link.post(encodeEvent(st));
+                    // Deliberate corrupt Ev::PhoneTrade frame (invalid op=9, reserved flags=0xFF).
+                    std::vector<uint8_t> corrupt = {static_cast<uint8_t>(Msg::Event),
+                                                    static_cast<uint8_t>(Ev::PhoneTrade),
+                                                    9u, 1u, 0u, 0xFFu, 0, 0, 0, 0, 0, 0, 0, 0};
+                    link.post(corrupt);
+                }
+            }
+
+            std::vector<PhoneTradeEvent> ptWire;
+            std::vector<PhoneTradeAction> ptRb;
+            phoneTradeCtrl.tick(now, ptWire, ptRb);
+            for (const auto& ev : ptWire) link.post(encodeEvent(ev));
+
+            PedState ps;
+            ps.timeMs = now;
+            ps.pos = listen ? Vec3{100.f, 200.f, 30.f} : Vec3{103.f, 200.f, 30.f};
+            ps.move = Move::Still;
+            sync.recordSelf(ps.timeMs, ps.pos);
+            Writer wp;
+            encode(ps, wp);
+            link.send(wp.bytes());
+        }
         // S12.6* Automated desync self-healing scenario (Ev::Resync = 26) for tools/test-resync.py.
         if (resyncScenario && link.state() == Link::State::Connected && now - resyncTickAt >= 50) {
             resyncTickAt = now;
@@ -4582,6 +4725,14 @@ int main(int argc, char** argv) {
                     ms.eventsSent, ms.eventsRecv, ms.ownWpChanges, ms.peerWpChanges, ms.passengerAdopts,
                     ms.passengerRestores, ms.followStarts, ms.followUpdates, ms.dotClicksPartner,
                     ms.dotClicksWaypoint, ms.badPackets);
+    }
+    if (phoneTradeScenario) {
+        const auto ps = phoneTradeCtrl.stats();
+        std::printf("PHONETRADE_SUMMARY ev_tx=%u ev_rx=%u off_tx=%u off_rx=%u com_tx=%u com_rx=%u "
+                    "dec_tx=%u dec_rx=%u rb=%u fb=%u dup=%u bad=%u\n",
+                    ps.eventsOut, ps.eventsIn, ps.offersSent, ps.offersRecv, ps.commitsOut, ps.commitsIn,
+                    ps.declinesOut, ps.declinesIn, ps.rollbacks, ps.pocketFallbacks, ps.duplicatesBlocked,
+                    ps.badPackets);
     }
     if (netlogFp) {
         std::fflush(netlogFp);

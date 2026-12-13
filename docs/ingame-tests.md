@@ -1,12 +1,12 @@
-# LuzLink 0.15.0 · Ingame-Tests zum Mitmachen
+# LuzLink 0.16.0 · Ingame-Tests zum Mitmachen
 
 **[Ergebnis melden](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)** · [Offene Testberichte](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+is%3Aopen+%22%5BPlaytest%5D%22+in%3Atitle) · [Detailprotokoll](live-tests.md) · [Masterplan](masterplan.md) · [Build-Prüfung](release-checks.md)
 
 **English** · Pick one test below. Every linked ID opens the original procedure and expected result in German. Report in English or German. Include the build, whether you used one or two PCs and what each player actually saw. **Offen** means unverified, **Nachtest** means retest, **Belegt** means a previous run passed in its stated setup. Start with **CH03** for text chat or **PR02** for interiors. A local companion test cannot confirm two-player behaviour.
 
-Stand 13. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook 1.0.0-rc.2 · Protokoll 5 · **LuzLink 0.15.0**.
+Stand 13. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook 1.0.0-rc.2 (mit `0.16.0`-Update gebündelt) · Protokoll 5 · **LuzLink 0.16.0**.
 
-[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Fokusmenü, Karte & Preflight (`0.15.0`)](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
+[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Handy (`0.16.0`), Fokusmenü, Karte & Preflight](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
 
 ## Was zuerst geprüft werden muss
 
@@ -513,12 +513,16 @@ Diese Varianten bleiben für neue Berichte getrennt. Sie überschneiden sich mit
 
 <a name="fokusmenü-karten-ui-und-vorab-checkliste-0150"></a>
 
-## Fokusmenü, Karten-UI und Vorab-Checkliste (`0.15.0`)
+## Handy-Brücke (`0.16.0`), Fokusmenü, Karten-UI und Vorab-Checkliste
 
-Ab **LuzLink `0.15.0`** im Build enthalten und offline getestet; Live-Bestätigung im Spiel und auf zwei PCs noch offen ([Details in live-tests.md](live-tests.md)):
+Ab **LuzLink `0.15.0`** (`IN14`, `UI16`, `PF01`) bzw. **`0.16.0`** (`PT15`) im Build enthalten und offline getestet; Live-Bestätigung im Spiel und auf zwei PCs noch offen ([Details in live-tests.md](live-tests.md)):
 
 | ID | Bereich & Versuch | Erwartung | Stand |
 |---|---|---|---|
+| PT15-01 | Smartphone öffnen → Kacheln & nativen `BuckMe`-Banner prüfen (`S15.2`). | `LuzLink`- (mit rotem Badge) & `LuzMenu`-Kachel sichtbar; im `BuckMe` erscheint violettes Koop-Banner, `L` öffnet 3-Tab-App. | Offen |
+| PT15-02 | Kartenweit per `BuckMe` Geld senden + `$0`-Empfänger-Gegenprobe (`S15.3`). | `bank_checking` sauber verbucht; ohne Konto automatisch Fallback ins Bargeld (`pocket`) — `0 $` Verlust. | Offen |
+| PT15-03 | `< 6 m` Bargeld übergeben & Waffe inkl. Aufsätzen/Munition übertragen (`S15.4`). | Waffe wechselt atomar inkl. Aufsätzen & Munition beim Bestätigen (`0` Native-Faults, `0` Dupe); Distanzcheck greift. | Offen |
+| PT15-04..06 | Ablehnung/Timeout/Disconnect-Rollback, Eingabesperre, `Einfg`-Reload & `diag-*.txt` (`S15.1`/`S15.6`). | Vollständige Rückbuchung (auch über `phonetrade_ledger.bin`), kein Eingabeleck, CSV `ev_phonetrade_in/out` & `436/436` `i18n.de`. | Offen |
 | IN14-01 | Zu Fuß aus `< 3,5 m` den Partner mit `RMB` / `LT` anvisieren. | Ohne Anvisieren kein ungefragtes Eckmenü; beim Anvisieren verschwinden `TALK`/`TAUNT` (`CInteractionManager`), Luz-HUD-Aktionen erscheinen sauber über `JASON/LUCIA` und Null-Lag-Kopfschild klebt flüssig über dem Partner. | Offen |
 | IN14-02 | Tausch halten, anschließend grüßen (`Q`/`A`) und `500 $` übertragen (`G`/`X`). | Fortschritt sichtbar, Rollen wechseln, Gruß erscheint beim Gegenüber und Geld wird exakt verbucht. | Offen |
 | IN14-03 | Zweite Seite öffnen, Aktion beginnen, Abstand `> 4 m` erhöhen; danach hilfsbedürftigen Partner fokussieren. | Halten bricht ab, Wiederbeleben rückt an Stelle 1. | Offen |

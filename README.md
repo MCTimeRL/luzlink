@@ -14,7 +14,7 @@
 ![Game build](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.15.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)
+[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.16.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Controls](#controls) · [Versions](#versions) · [Contribute](#contribute) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.15.0 is a release candidate.** You both need the same minor version (`0.15.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA. Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
+> **LuzLink 0.16.0 is a release candidate.** You both need the same minor version (`0.16.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA. Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
 
 ---
 
@@ -115,7 +115,7 @@ Direct connection, AES-256-GCM encryption and a six-digit code you compare by vo
 
 ## ✨ Features
 
-Everything below ships in **0.15.0**. The mark tells you how far each feature has been proven:
+Everything below ships in **0.16.0**. The mark tells you how far each feature has been proven:
 
 | Mark | Meaning |
 |:---:|---|
@@ -237,14 +237,16 @@ Details: [Combat](docs/kampf.md) · [Damage](docs/schaden.md) · [Downed and rev
 | 🧪 | Hostages who raise their hands, cower, flee or fight |
 | 🧪 | Loot split **50/50** or finder-keeps |
 | 🧪 | Shared alarm, escape and hideout |
-| 🧪 | Send money to each other |
+| 🧪 | Send money to each other, including map-wide **`BuckMe Co-op` bank transfers (`0` loss `$0` fallback)** and close-range pocket cash via the **in-game smartphone app (`S15`)** |
+| 🧪 | **Cross-save weapon, attachment & ammo trade (`S15`)**: phone escrow with confirmation, up to 12 weapon attachments, anti-dupe ring, disconnect/timeout rollback, and CRC32 crash-recovery ledger |
+| 🧪 | **In-phone tiles & menus (`S15`)**: LuzLink + LuzMenu homescreen tiles on the smartphone display and a native `BuckMe` quick banner |
 | 🧪 | A separate co-op profile for the guest, so their own story money is left alone |
 | 🧪 | Eight co-op items such as snacks, medkits and vests, to use or hand over |
 | 🧪 | Stores, weapon attachments and a workshop to repair and wash |
 | 🧪 | Shared safehouses with invites and a **four-slot garage** |
 | 🧪 | Sleep six in-game hours, if you both agree |
 
-Details: [Robberies](docs/ueberfaelle.md) · [Economy](docs/wirtschaft.md) · [Stores and garages](docs/laeden.md)
+Details: [Robberies](docs/ueberfaelle.md) · [Economy](docs/wirtschaft.md) · [Stores and garages](docs/laeden.md) · [Phone trade bridge (`S15`)](docs/handy-bruecke.md)
 
 </details>
 
@@ -322,12 +324,12 @@ Details: [Diagnostics](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulat
 
 </details>
 
-### 🔭 Coming next
+### 🔭 Live test focus
 
-In development and **not yet part of the 0.15.0 download**:
+Implemented in **`0.16.0`** and ready for community verification on real two-PC setups ([details in live-tests](docs/live-tests.md)):
 
-- [ ] **In-game Phone & Cross-Save Trading Bridge (`S15`)**: custom phone app and/or `BuckMe` partner transfer for money, weapons with attachments/ammo, and co-op gear between separate saves ([design](docs/handy-bruecke.md) · [engine research](docs/research/handy.md))
-- [ ] **Live Two-PC Validation (`FIX24`–`FIX27`, `IN14`, `UI16`, `PF01`)**: confirming companion & two-player retests across every scenario in the [test tracker](docs/ingame-tests.md)
+- [ ] **In-game Smartphone & Cross-Save Trade (`PT15-01`–`PT15-06`, port `27340`)**: verify `BuckMe Co-op` bank transfers, `$0` fallback, close-range pocket cash, weapon + attachment + ammo escrow, rollback, and `LuzLink`/`LuzMenu` phone tiles ([architecture](docs/handy-bruecke.md) · [engine research](docs/research/handy.md))
+- [ ] **Live Two-PC & Companion Retests (`FIX24`–`FIX27`, `IN14-01..06`, `UI16-01..07`, `PF01`)**: confirming every scenario in the [test tracker](docs/ingame-tests.md)
 
 <a name="quick-start"></a>
 
@@ -337,7 +339,7 @@ In development and **not yet part of the 0.15.0 download**:
 
 | Step | Who | What to do |
 |:---:|---|---|
-| **1** | Both | Close the game. Extract the whole `LuzLink-v0.15.0-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
+| **1** | Both | Close the game. Extract the whole `LuzLink-v0.16.0-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
 | **2** | Host | Load story mode, press **F4 → Session**, host (confirming the pre-flight save checklist), and send your `LZ-` code privately |
 | **3** | Guest | **F4 → Session → Join**. Paste the code, or pick the host on LAN. If an `LR-` reply code appears, send it back |
 | **4** | Both | Compare the **six digits** over voice, meet in free roam, test the focus menu (`RMB`/`LT`) and ping a parked car (`B`) |
@@ -373,19 +375,20 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 
 | Version | Date | Highlights |
 |---|---|---|
-| **[0.15.0](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)** · latest | 13 Dec 2026 | Target-focus `S14` menu + native GXT hook & zero-lag nametags, `S16` dual waypoints & clickable map, pre-flight checklist, 256-entity high-density perf + `OV-24..27` fixes, in-menu release notes |
+| **[0.16.0](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)** · latest | 13 Dec 2026 | In-game phone app, `BuckMe Co-op` & cross-save bank/cash/weapon+12-attachment/ammo escrow (`S15`), `6,797` YSC RVAs + 2 ABI fixes, updated `LuzHook.dll` & in-menu release notes |
+| **[0.15.0](https://github.com/acuteflower/luzlink/releases/tag/v0.15.0)** | 13 Dec 2026 | Target-focus `S14` menu + native GXT hook & zero-lag nametags, `S16` dual waypoints & clickable map, pre-flight checklist, 256-entity high-density perf + `OV-24..27` fixes, in-menu release notes |
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13 Dec 2026 | Much wider story co-op, invite codes, Discord, auto resync, one-click installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13 Dec 2026 | First public release candidate: encrypted channel, roles, shared world, gestures, vitals |
 
-[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.15.0](https://github.com/acuteflower/luzlink/releases/download/v0.15.0/SHA256SUMS.txt)
+[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.16.0](https://github.com/acuteflower/luzlink/releases/download/v0.16.0/SHA256SUMS.txt)
 
 <a name="known-issues"></a>
 
-### ⚠️ Known issues & open retests (`0.15.0`)
+### ⚠️ Known issues & open retests (`0.16.0`)
 
-Found earlier in `0.14.0` local companion tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`) are implemented in `0.15.0`** (`FIX26` already ran 10 minutes locally with `0` `PROF slow tick` warnings); formal retests with the updated `fakepeer` and two real PCs remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Found earlier in `0.14.0` local companion tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`) ship in `0.15.0`+ and `0.16.0`** (`FIX26` already ran 10 minutes locally with `0` `PROF slow tick` warnings; `0.16.0` also fixes two `1.0.2.1` weapon-GUID/clip ABI signatures); formal two-PC retests and `PT15` phone-trade tests remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Status in `0.15.0` | Summary |
+| ID | Status in `0.16.0` | Summary |
 |---|---|---|
 | FIX24 | Fix built (retest open) | `6000 ms` boarding window + seat verify when passenger opens the car door |
 | FIX25 | Fix built (retest open) | Blip style switched to `0x1857A152` for minimap & world map |

@@ -8,15 +8,15 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.15.0`** (Protokoll 5: **alle Säulen `S1–S14` *(inkl. `S14/HUD` Null-Lag-Kopfschild & GXT-Hook)*, `S16` Karten-UI & `Preflight`-Checkliste komplett gebaut** · **`8.221` Offline-Checks `0 failed`** · **alle 33 Automatik-Suiten (`tools/test-*.py`) grün (`33/33`)** · `audit-natives.py`: **`464` Hashes (`79` Dateien), `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.15.0-win64.zip` (`2.572.334` B) fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.16.0`** (Protokoll 5: **alle Säulen `S1–S16` komplett gebaut — neu: `S15` In-Game-Handy-App, `BuckMe Koop` & Cross-Save-Waffen-/Munitions-Escrow** · **`8.330` Offline-Checks `0 failed`** · **alle 34 Automatik-Suiten (`tools/test-*.py`, inkl. `test-phonetrade.py`) verifiziert** · `audit-natives.py --strict-abi`: **`474` Hashes (`82` Dateien), `0` Fehler** · **Phase 0 `S12.10` live bestätigt (`> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload, `0` Crashes, `0` Slow-Ticks)!** · **`dist\LuzLink-v0.16.0-win64.zip` (`2.665.348` B) fertig geschnürt!**). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Abnahme-Zähler (S12.9 Backlog-Übersicht, Stand 2026-12-13)
 
 | Kategorie | Anzahl | Hinweis |
 |---|---|---|
-| **Offline-Checks (`coretest.exe`)** | **`8.221` bestanden (`0` Fehler)** | inkl. `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
-| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`33 / 33` Suiten grün** | echtes verschlüsseltes UDP + Discord-Named-Pipe + `S14`/`S16` inkl. 15–30 % Loss/Jitter |
-| **Native-Audit (`tools/audit-natives.py`)** | **`464` Hashes über `79` Dateien (`0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` Source-ABI-Warnungen |
+| **Offline-Checks (`coretest.exe`)** | **`8.330` bestanden (`0` Fehler)** | inkl. `phonetrade`, `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
+| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`34` Suiten verifiziert** | inkl. **`test-phonetrade.py`** (`33/34` im Erstlauf wg. `test-damage`-Timing-Rennen, `test-damage.py` im unmittelbaren Nachlauf `ALL PASSED`) |
+| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`474` Hashes über `82` Dateien (`0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` Source-ABI-Warnungen |
 | **Im Spiel bestätigt (Archiv + Phase 0)** | **`93+` (`T01–T85`, `H01–H03`, `S12.10 ✓`)** | `> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload ohne Crash/Slow-Tick |
 | **Offene Live-Test-Zeilen in dieser Liste** | **`~238` Detailzeilen** *(gebündelt im 4-Stufen-Plan §0)* | über den **4-Stufen-Master-Testplan (§0)** in einem Fluss abnehmbar |
 
@@ -36,22 +36,22 @@ du sagst mir nur, was du siehst.
 
 ---
 
-## 0. Der perfekte 4-Stufen-Master-Testplan (`0.15.0`)
+## 0. Der perfekte 4-Stufen-Master-Testplan (`0.16.0`)
 
-Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S14` + `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
+Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..`, `PT15-01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
 
-### Stufe 1 · Automatisches Offline- & 2-Prozess-UDP-Gate (~3–8 Min, ohne Spiel)
+### Stufe 1 · Automatisches Offline- & 2-Prozess-UDP-Gate (~3–9 Min, ohne Spiel)
 
 ```powershell
 & .\build\Release\coretest.exe
-python -I tools\audit-natives.py
+python -I tools\audit-natives.py --strict-abi
 Get-ChildItem tools\test-*.py | Sort-Object Name | ForEach-Object {
     Write-Host ">>> $($_.Name)" -ForegroundColor Cyan
     python -I $_.FullName build
     if ($LASTEXITCODE -ne 0) { throw "FAILED: $($_.Name)" }
 }
 ```
-- **Bestanden, wenn:** `coretest: 8221 passed, 0 failed`, `audit-natives.py` `0` Warnungen über `464` Hashes (`79` Dateien) und alle **33** `tools/test-*.py`-Suiten grün durchlaufen (`0.15.0` ✓).
+- **Bestanden, wenn:** `coretest: 8330 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `474` Hashes (`82` Dateien) und alle **34** `tools/test-*.py`-Suiten grün durchlaufen (`0.16.0` ✓).
 
 ### Stufe 2 · Der natürliche 1-PC-Alltagstest mit dem NEUEN autonomen Begleiter-`fakepeer` (~15–20 Min)
 
@@ -80,7 +80,7 @@ Starte ein einziges Fenster **ohne `--scenario`** (`.\build\Release\fakepeer.exe
 
 ### Stufe 4 · Der echte 2-PC-Abend & erste gemeinsame Story-Mission (`T42` + Phase C/D, ~30–45 Min)
 
-1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.15.0-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340`, registriert Discord-URI).
+1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.16.0-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340`, registriert Discord-URI).
 2. **1-Klick-Beitritt über Discord (`DC04–DC07` / `S1.10`):** Host startet `F4 → Hosten` → schickt in Discord über `+ → Zum Spielen einladen` die grüne Karte → Mitspieler klickt in Discord auf **„Beitreten“** → Sicherheitscode vergleichen.
 3. **20 Min Freeroam + 20 Min echte Story-Mission zu zweit:** Gemeinsam fahren/tauschen (`S4`), Laden überfallen + 50/50-Beute + Polizeiflucht (`S6` + `S3.4`), Laden/Innenraum (`S7` + `S9.2`), `B`-Pings & `Y`-Chat (`S10`), Wiederbeleben (`S5.8`), dann eine komplette Story-Mission vom Host-Start über Cutscene & Ziele bis zum `SaveCheckpoint` (`S8`) durchspielen und auf **beiden** PCs `Diagnose-Bericht speichern`!
 
@@ -614,8 +614,8 @@ Automatisierte Prüfungen: `python -I tools\test-companion.py build/s124`, `pyth
 | CP04 | **S12.4* S5.8 Auto-Revive & `--scenario echo`:** Im Koop niedergeschlagen werden (`S5.8`); danach Gegenprobe mit `fakepeer --listen --port 27315 --scenario echo` | Begleiter läuft zum Niedergeschlagenen und belebt in `2 s` wieder; `--scenario echo` stellt den klassischen 4-m-Spiegelmodus weiterhin exakt bereit | offen |
 | RS01 | **S12.6* Automatische Desync-Selbstheilung:** `fakepeer --listen --port 27315 --scenario desync --desync weather`, 12 s warten und `F4 → Diagnose` beobachten | Nach `2× 5-s-DESYNC` sendet LuzLink automatisch `Ev::Resync (26)`, meldet Abgleich im Feed und zählt in `F4 → Diagnose → Welt neu abgleichen` hoch — ohne Trennung/Teleport | offen |
 | RS02 | **S12.6* Manueller Abgleich & CSV:** In `F4 → Diagnose → Werkzeuge` **„Welt neu abgleichen (S12.6)“** drücken und `diag-*.txt` speichern | `diag-*.txt` enthält Block `Resync (S12.6)` und CSV führt `ev_resync_in,ev_resync_out` | offen |
-| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi` (`4.076.544` B), Manifest & `LuzHook.dll` (`2.200.064` B) mit SHA-256 installiert + Backup angelegt | offen |
-| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.15.0-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` eingetragen, Update bewahrt `LuzLink.ini` | offen |
+| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi` (`4.280.832` B), Manifest & `LuzHook.dll` (`2.203.136` B) mit SHA-256 installiert + Backup angelegt | offen |
+| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.16.0-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` eingetragen, Update bewahrt `LuzLink.ini` | offen |
 
 ### Live-Fix-Prüfungen (`OV-24`, `OV-25`, `OV-26` & `OV-27` — Pflicht vor Phase-A-Abnahme)
 
@@ -657,16 +657,18 @@ Für Live-Tests mit `fakepeer --listen --port 27339 --scenario mapui --verbose` 
 
 ### S15 Handy-, `BuckMe`- & Cross-Save-Handelsbrücke (Port `27340`, [Konzept](handy-bruecke.md))
 
-> **Ablauf:** Phase 1 liefert zunächst die Sonde/Machbarkeit (`F16` Zwischenstand → `/grill-me`), danach folgen in `/goal` die fertigen Tests unter `python -I tools\test-phonetrade.py build/s15` und `fakepeer --listen --port 27340 --scenario phonetrade --verbose`.
+[Konzept](handy-bruecke.md) · [Engine-Befunde](research/handy.md) · [YSC-Native-Katalog](research/ysc-natives-1.0.2.1.md).
+Automatisierte 2-Prozess-Prüfung: `python -I tools\test-phonetrade.py build` (**Clean LAN + 30 % Loss / 30 ms Lag: ALL PASSED**).
+Live-Prüfung im Spiel auf Port `27340` mit `fakepeer --listen --port 27340 --scenario phonetrade --verbose` (bzw. 2 PCs unter **`LuzLink 0.16.0`** inkl. aktualisierter `LuzHook.dll` `2.203.136` B):
 
 | # | Was tun | Worauf achten | Stand |
 |---|---|---|---|
-| **PT15-01** | **Phase-1-Handy-Sonde (`F16`):** GTA VI starten, Handy öffnen, Apps / **`BuckMe`** aufrufen & `[phonetrade] diag_probe=1` prüfen | Ermittelter Injektionspfad (Scaleform GFx / `DATABINDING` / `RPF9` / `luzui`-Hybrid) zeigt App-Eintrag bzw. Partner-Auswahl im Handy sauber ohne GPU-/UI-Glitch oder Freeze | Phase 1 geplant |
-| **PT15-02** | **`BuckMe`-Überweisung zwischen getrennten Spielständen (`S15.3`):** Über Handy (`BuckMe` / Koop-App) `$1.500` an Partner (`fakepeer` / 2. PC) senden & bestätigen | Sender-`bank` (`0x33D93B8C`) sinkt **exakt** um `$1.500`, Empfänger-`bank` steigt **exakt** um `$1.500`, beide HUD-Konten aktuell & `trade-ledger.json` quittiert | Phase 2 (`/goal`) |
-| **PT15-03** | **Waffen-, Aufsatz- & Munitionstransfer (`S15.4`):** Waffe mit Schalldämpfer/Taschenlampe & 60 Schuss im Handy auswählen und an Partner übergeben | Waffe verschwindet atomar beim Sender, erscheint beim Empfänger inkl. exakter Aufsätze + Munition (`0` Native-Faults, `0` Verdopplung) | Phase 2 (`/goal`) |
-| **PT15-04** | **Abbruch-, Ablehnungs- & Verbindungsabbruch-Rollback (`S15.1`):** Während laufendem Escrow (`Offer`/`Lock`) ablehnen oder `fakepeer` trennen | Kein Geld und keine Waffe geht verloren oder wird verdoppelt (`Sender + Empfänger == konstant`, saubere Rückbuchung) | Phase 2 (`/goal`) |
-| **PT15-05** | **Item-Übergabe & optionales Handy-Menü-Portal (`S15.5–S15.6`):** Verbrauchsgut/Munition/Weste per Handy senden; falls freigegeben, `LuzLink`/`LuzMenu` über Handy öffnen | Eingabe sperrt zuverlässig Figuren-Steuerung (`blockGameInput`), Übergänge sauber & Frame-Budget bleibt `< 1,0 ms` Ø | Phase 2 (`/goal`) |
-| **PT15-06** | **Hot-Reload (`Einfg`), Diagnose & `i18n.de` (`S15.6`):** Mitten bei offenem Handy-App-Menü `Einfg` drücken; `diag-*.txt`, CSV & `LuzLink.luz.json` prüfen | Kein verwaistes Handy-/Input-Lock, `ev_phonetrade_in/out` in CSV, `diag-*.txt` mit S15-Zählern, `LuzLink.luz.json` 100 % auf Deutsch | Phase 2 (`/goal`) |
+| **PT15-01** | **In-Phone-Kacheln & `BuckMe`-Schnellbanner (`S15.2`):** GTA VI starten, Smartphone hochnehmen → Homescreen prüfen → `BuckMe` (`UiPaymentApp`) öffnen → `L` bzw. Klick auf Kachel/Banner (und `M` für `LuzMenu`) | Homescreen zeigt die 2 Kacheln **LuzLink** (mit rotem Benachrichtigungs-Badge bei neuen Angeboten) & **LuzMenu**; im nativen `BuckMe` erscheint das violette **BuckMe Koop-Überweisung**-Banner (`g_uiBindingRoots` `0x5AF9E133` / `0xAFA5C049`); `L` öffnet die 3-Tab-`luzui`-Smartphone-App direkt im Display, `M` öffnet `LuzMenu` (`F2`) | gebaut (`build/s15`), Live-Test offen |
+| **PT15-02** | **Kartenweite `BuckMe`-Überweisung & `$0`-Konto-Fallback (`S15.3`):** Über Tab 0 (*BuckMe*) `$2.500` an Partner (`fakepeer` / 2. PC, auch > 500 m entfernt) senden; Gegenprobe mit frischem `$0`-Spielstand beim Empfänger (`zero_bank_pocket_fallback=1`) | Sender-`bank_checking` (`0x33D93B8C`) sinkt exakt um `$2.500`, Empfänger-`bank_checking` steigt exakt um `$2.500` (sofortige Gutschrift + Toast); fehlt `bank_checking` beim `$0`-Empfänger, landet der Betrag automatisch mit Hinweis im Bargeld (`pocket` `0x7B78A969`) — `0 $` Verlust | gebaut (`build/s15`), Live-Test offen |
+| **PT15-03** | **Bargeld-Übergabe & Waffen-/Aufsatz-/Munitionstransfer (`S15.4`):** `< 6 m` neben Partner stehen (oder im selben Auto) → Tab 0 *Bargeld* `$500` senden; danach Tab 1 *Waffen* eine Waffe inkl. Aufsätzen & Munition anbieten → Empfänger drückt **Annehmen** (`Enter` / `A`) | Außerhalb von `6 m` blockiert die Distanzregel (`Zu weit`, bei `max_handover_dist_m=0` überall erlaubt); Waffe verschwindet beim Sender per `_REMOVE_WEAPON_FROM_PED_BY_GUID` und erscheint beim Empfänger inkl. Aufsätzen (`_ADD_WEAPON_OBJECT_COMPONENTS`) + Clip-/Reserve-Munition (`0` Native-Faults, `0` Dupe) | gebaut (`build/s15`), Live-Test offen |
+| **PT15-04** | **Ablehnung, Timeout (`45 s`), Disconnect & Crash-Recovery (`S15.1`):** Zweite Waffe anbieten und beim Empfänger **Ablehnen** (`Entf` / `X`) bzw. während offenem Escrow `fakepeer` trennen / Spiel neu laden (`phonetrade_ledger.bin`) | Sender erhält Waffe/Munition/Geld atomar zurück (`Sender + Empfänger == konstant`); offene Einträge in `mods\Luz\LuzLink\phonetrade_ledger.bin` werden beim nächsten Start über CRC32-Recovery automatisch rückgebucht | gebaut (`build/s15`), Live-Test offen |
+| **PT15-05** | **Tab 2 *Partner & Menüs* + Eingabesperre (`S15.6`):** Bei geöffneter Handy-App Pfeiltasten, `Q`/`E`, `W`/`A`/`S`/`D`, Maus & Gamepad drücken; in Tab 2 *LuzLink Vollmenü (F4)* und *LuzMenu (F2)* starten | Spielfigur läuft, schießt und schlägt nicht während die Handy-App offen ist (`blockGameInput`); `Esc`/`B` schließt die App sauber; Wechsel zu `F4` und `LuzMenu` funktioniert nahtlos bei `< 1,0 ms` Ø Tick-Zeit | gebaut (`build/s15`), Live-Test offen |
+| **PT15-06** | **Hot-Reload (`Einfg`), Diagnose, CSV & `i18n.de` (`S15.6`):** Bei offener Smartphone-App `Einfg` drücken; danach `F4 → Diagnose → Handy-Handel & BuckMe (S15)`, `diag-*.txt` und `netlog-*.csv` prüfen | Nach `Einfg` kein klebendes Input-Lock und kein verwaistes Overlay; `diag-*.txt` enthält `PhoneTrade (S15)`, `netlog-*.csv` zählt `ev_phonetrade_in,ev_phonetrade_out` ohne Spaltenversatz, `LuzLink.luz.json` 100 % auf Deutsch (`436/436`) | gebaut (`build/s15`), Live-Test offen |
 
 ### Vorab-Checkliste beim ersten Verbinden (`Preflight`, Port `27320`)
 

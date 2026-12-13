@@ -18,6 +18,7 @@
 #include "luzlink/discord.h"
 #include "luzlink/interaction.h"
 #include "luzlink/mapui.h"
+#include "luzlink/phonetrade.h"
 #include "luzlink/diag.h"
 #include "luzlink/perf.h"
 #include "luzlink/preflight.h"
@@ -346,6 +347,8 @@ struct View {
     MapUiConfig mapUiCfg;
     MapUiHudState mapUiHud;
     MapUiStats mapUiStats;
+    // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (Ev::PhoneTrade = 34).
+    PhoneTradeView phoneTrade{};
     // Pre-connect save reminder, Jason/Lucia story-switch readiness & two-tier experimental unlock.
     PreflightSnapshot preflight{};
     uint8_t peerCoopFlags = 0;
@@ -401,6 +404,11 @@ enum class Cmd : uint8_t {
     MapUiEnabled, MapUiIndepWp, MapUiPassengerAdopt, MapUiClickableDots, MapUiFollowWp, MapUiHideHud,
     MapUiMinimapPill, MapUiHoverCard, MapUiPauseMapRe, MapUiDiagProbe,
     MapUiFollowPartner, MapUiAdoptPeerWp, MapUiStopFollow,
+    PhoneTradeEnabled, PhoneTradeNativeTiles, PhoneTradeBuckMePrompt, PhoneTradeLuzMenuTile,
+    PhoneTradeMaxDist, PhoneTradeEscrowTimeout, PhoneTradeMaxCash, PhoneTradeZeroBankFallback,
+    PhoneTradeOpenApp, PhoneTradeCloseApp, PhoneTradeSetTab, PhoneTradeToggleLuzMenu,
+    PhoneTradeSendBuckMe, PhoneTradeSendPocket, PhoneTradeSendWeapon, PhoneTradeSendAmmo,
+    PhoneTradeAcceptOffer, PhoneTradeDeclineOffer, PhoneTradeCancelOutgoing,
     PreflightConfirm, PreflightCancel, PreflightBackup, PreflightQuickSave, PreflightWarn,
     PreflightExpUnlock, PreflightExpRamSwitch,
     NetLan, NetUpnp, NetIpv6
@@ -447,6 +455,11 @@ public:
     std::atomic<uint64_t> lastFiberTickMs{0};
     std::atomic<bool> mapUiGamepadAPulse{false};
     std::atomic<bool> mapUiHoverActive{false};
+    // S15: Smartphone app open / dock active / BuckMe banner active flags (gates phone keys & game input block).
+    std::atomic<bool> phoneAppOpen{false};
+    std::atomic<bool> phoneDockActive{false};
+    std::atomic<bool> buckMePromptActive{false};
+    std::atomic<bool> phoneLuzMenuAvail{false};
 
     void publishMapProbe(const PauseMapProbeSnapshot& snap, MapHoverTarget hover) {
         std::lock_guard<std::mutex> l(m_);

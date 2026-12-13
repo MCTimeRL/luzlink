@@ -2,8 +2,8 @@
   "luz": 1,
   "name": "LuzLink",
   "author": "acuteflower",
-  "version": "0.15.0",
-  "description": "LuzLink 0.15.0 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): encrypted P2P/LAN/Discord invites, target-focus LT/RMB menu with zero-lag nametags (S14), independent dual waypoints & clickable pause map (S16), pre-flight save checklist, high-density shared world, heist & story sync. F4 opens the co-op card & release notes; F9 toggles loopback ghost.",
+  "version": "0.16.0",
+  "description": "LuzLink 0.16.0 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): encrypted P2P/LAN/Discord invites, in-game smartphone app & BuckMe bank/weapon/ammo escrow bridge (S15), target-focus LT/RMB menu with zero-lag nametags (S14), independent dual waypoints & clickable pause map (S16), pre-flight save checklist, high-density shared world, heist & story sync. F4 opens the co-op card & release notes; F9 toggles loopback ghost.",
   "settingsFile": "settings\\LuzLink.ini",
   "applies": "restart",
   "keyFormat": "vk",
@@ -413,6 +413,19 @@
         { "type": "slider", "label": "Follow waypoint refresh (S16.3)", "setting": "mapui.follow_interval_ms", "default": "1000", "min": 500, "max": 5000, "step": 250, "unit": "ms", "help": "Minimum interval in milliseconds between live partner-waypoint updates." },
         { "type": "slider", "label": "Follow arrival distance (S16.3)", "setting": "mapui.arrive_dist_m", "default": "35", "min": 10, "max": 150, "step": 5, "unit": "m", "help": "Distance in metres at which live partner tracking stops automatically on arrival." },
         { "type": "toggle", "label": "Pause-map F15 probe log (S16)", "setting": "mapui.diag_probe", "default": "0", "help": "Log g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration." }
+      ]
+    },
+    {
+      "title": "Phone Trade (S15)",
+      "items": [
+        { "type": "toggle", "label": "Phone trade & BuckMe Co-op (S15)", "setting": "phonetrade.enabled", "default": "1", "help": "Master switch for the in-phone LuzLink app, BuckMe checking transfers, cross-save weapon/ammo escrow and LuzMenu tile." },
+        { "type": "toggle", "label": "In-phone homescreen tiles (S15)", "setting": "phonetrade.native_tiles", "default": "1", "help": "Show LuzLink (with live unread badge) and LuzMenu icon tiles directly on the open smartphone display. Off uses a sleek 1-line prompt." },
+        { "type": "toggle", "label": "BuckMe Co-op quick banner (S15)", "setting": "phonetrade.buckme_prompt", "default": "1", "help": "Show a purple Co-op Transfer banner inside native BuckMe (UiPaymentApp) to jump straight to BuckMe Co-op." },
+        { "type": "toggle", "label": "LuzMenu phone tile (S15)", "setting": "phonetrade.luzmenu_tile", "default": "1", "help": "Display a second LuzMenu icon tile on the phone homescreen whenever LuzMenu.asi is loaded." },
+        { "type": "slider", "label": "Handover max distance (S15)", "setting": "phonetrade.max_handover_dist_m", "default": "6", "min": 0, "max": 100, "step": 2, "unit": "m", "help": "Max distance in metres for Pocket Cash, Weapons & Ammo (0 m = everywhere). BuckMe checking transfers are always map-wide." },
+        { "type": "slider", "label": "Escrow timeout (S15)", "setting": "phonetrade.escrow_timeout_sec", "default": "45", "min": 15, "max": 180, "step": 15, "unit": "s", "help": "Seconds before an unaccepted weapon or ammo offer automatically rolls back to the sender." },
+        { "type": "slider", "label": "Max cash per transfer (S15)", "setting": "phonetrade.max_cash_tx", "default": "1000000", "min": 10000, "max": 5000000, "step": 10000, "unit": "$", "help": "Safety cap per BuckMe or Pocket cash transfer." },
+        { "type": "toggle", "label": "$0 bank -> pocket fallback (S15)", "setting": "phonetrade.zero_bank_pocket_fallback", "default": "1", "help": "If the receiver has a fresh $0 save without a bank_checking entry, automatically route BuckMe credits into pocket cash so no money is lost." }
       ]
     },
     {
@@ -842,7 +855,24 @@
       "Follow arrival distance (S16.3)": "Ankunfts-Radius Live-Verfolgung (S16.3)",
       "Distance in metres at which live partner tracking stops automatically on arrival.": "Entfernung in Metern, ab der die Live-Partner-Verfolgung bei Ankunft automatisch stoppt.",
       "Pause-map F15 probe log (S16)": "Pause-Karten-F15-Diagnoselog (S16)",
-      "Log g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration.": "Protokolliert g_pauseMap-Zustandswechsel (+0x490/+0x4BC/+0x430) mit <= 4 Hz in LuzHook.log zur Kalibrierung."
+      "Log g_pauseMap state transitions (+0x490/+0x4BC/+0x430) to LuzHook.log at <= 4 Hz for calibration.": "Protokolliert g_pauseMap-Zustandswechsel (+0x490/+0x4BC/+0x430) mit <= 4 Hz in LuzHook.log zur Kalibrierung.",
+      "Phone Trade (S15)": "Handy-Handel (S15)",
+      "Phone trade & BuckMe Co-op (S15)": "Handy-Handel & BuckMe-Koop (S15)",
+      "Master switch for the in-phone LuzLink app, BuckMe checking transfers, cross-save weapon/ammo escrow and LuzMenu tile.": "Hauptschalter für die LuzLink-Handy-App, BuckMe-Überweisungen, Cross-Save-Waffen-/Munitions-Handel und LuzMenu-Kachel.",
+      "In-phone homescreen tiles (S15)": "Handy-Startbildschirm-Kacheln (S15)",
+      "Show LuzLink (with live unread badge) and LuzMenu icon tiles directly on the open smartphone display. Off uses a sleek 1-line prompt.": "Zeigt LuzLink (mit rotem Benachrichtigungs-Badge) und LuzMenu direkt auf dem offenen Handy-Display. Aus nutzt einen schlichten Einzeiler-Hinweis.",
+      "BuckMe Co-op quick banner (S15)": "BuckMe Koop-Schnellbanner (S15)",
+      "Show a purple Co-op Transfer banner inside native BuckMe (UiPaymentApp) to jump straight to BuckMe Co-op.": "Zeigt im nativen BuckMe (UiPaymentApp) ein violettes Koop-Banner für den Direktsprung zur Partner-Überweisung.",
+      "LuzMenu phone tile (S15)": "LuzMenu-Kachel im Handy (S15)",
+      "Display a second LuzMenu icon tile on the phone homescreen whenever LuzMenu.asi is loaded.": "Blendet eine zweite LuzMenu-App-Kachel auf dem Handy ein, sobald LuzMenu.asi geladen ist.",
+      "Handover max distance (S15)": "Übergabe-Reichweite (Bar/Waffen) (S15)",
+      "Max distance in metres for Pocket Cash, Weapons & Ammo (0 m = everywhere). BuckMe checking transfers are always map-wide.": "Max. Distanz in Metern für Bargeld, Waffen & Munition (0 m = überall). BuckMe-Konto-Überweisungen funktionieren immer kartenweit.",
+      "Escrow timeout (S15)": "Treuhand-Timeout (S15)",
+      "Seconds before an unaccepted weapon or ammo offer automatically rolls back to the sender.": "Sekunden, nach denen ein nicht angenommenes Waffen- oder Munitions-Angebot automatisch an den Sender zurückgebucht wird.",
+      "Max cash per transfer (S15)": "Max. Betrag pro Überweisung (S15)",
+      "Safety cap per BuckMe or Pocket cash transfer.": "Sicherheitslimit pro BuckMe- oder Bargeld-Überweisung.",
+      "$0 bank -> pocket fallback (S15)": "$0-Konto -> Bargeld-Fallback (S15)",
+      "If the receiver has a fresh $0 save without a bank_checking entry, automatically route BuckMe credits into pocket cash so no money is lost.": "Leitet BuckMe-Gutschriften bei frischen $0-Spielständen ohne bank_checking-Eintrag automatisch ins Bargeld um, damit kein Geld verloren geht."
     }
   }
 }
