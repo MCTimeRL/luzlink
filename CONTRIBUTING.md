@@ -32,7 +32,7 @@ English and German are both welcome, everywhere.
 
 ## 🧪 Playtest
 
-This is where help is needed most. The [in-game test tracker](docs/ingame-tests.md) lists **265+ classic test cases** plus **`0.19.1`** rooms/friends (**R1–R12**), spawn/parity checks, in-phone trading (**PT15**), native focus menu (**IN14**), map UI (**UI16**), pre-flight (**PF01**), and critical retests (**FIX24–27**).
+This is where help is needed most. The [in-game test tracker](docs/ingame-tests.md) lists **265+ classic test cases** plus **`0.19.2`** rooms/friends (**R1–R12**), **`OV-28`/`OV-29`** wanted/boarding retests (**FIX28**), spawn/parity checks, in-phone trading (**PT15**), native focus menu (**IN14**), map UI (**UI16**), pre-flight (**PF01**), and critical retests (**FIX24–27**).
 
 1. **Pick a case** and check the [existing reports](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+Playtest). A second independent run is welcome too.
 2. **Note your setup**: LuzLink version on both PCs, game build, LAN or internet, one PC or two.

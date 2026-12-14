@@ -105,6 +105,7 @@ void WantedSync::reset(bool host, uint32_t now) {
     lastCrimeSentAt_ = 0;
     lastReportedStars_ = 0;
     lastBringHeatAt_ = 0;
+    decoupleCooldownUntil_ = 0;
     lastReapplyAt_ = 0;
     seqOut_ = 0;
     lastSeqIn_ = 0;
@@ -220,7 +221,11 @@ bool WantedSync::onEvent(const WantedEvent& ev, uint32_t now, const WantedConfig
         if (cfg.mode == WantedMode::Off || ev.stars == 0) return true;
 
         const float radius = clampRadius(cfg.radiusM);
-        const bool sameVeh = lastSameVehicle_ || ((ev.flags & kWantedFlagSharedVehicle) != 0);
+        const float splitRadius = radius + std::max(10.f, cfg.splitExtraM);
+        const bool peerClaimsSameVeh = (ev.flags & kWantedFlagSharedVehicle) != 0;
+        const bool hostContradictsSameVeh =
+            haveSpatial_ && !lastSameVehicle_ && lastHasPeer_ && lastDist_ > splitRadius;
+        const bool sameVeh = lastSameVehicle_ || (peerClaimsSameVeh && !hostContradictsSameVeh);
         bool nearEnough = (cfg.mode == WantedMode::Always) || coupled_ || sameVeh;
         if (!nearEnough && haveSpatial_) {
             if (lastHasPeer_ && lastDist_ <= radius) nearEnough = true;
@@ -274,6 +279,10 @@ bool WantedSync::onEvent(const WantedEvent& ev, uint32_t now, const WantedConfig
             authStars_ = 0;
             splitSince_ = 0;
             closeSince_ = 0;
+            // OV-28: prevent immediate CrimeReport ping-pong after host decouple while seats/positions settle.
+            lastBringHeatAt_ = now ? now : 1;
+            const uint32_t holdEnd = now + kDecoupleCooldownMs;
+            decoupleCooldownUntil_ = holdEnd ? holdEnd : 1;
             pendingNotice_ = WantedNotice::SplitApart;
         }
         return true;
@@ -549,7 +558,10 @@ WantedCommands WantedSync::tick(const WantedSample& in, const WantedConfig& cfg)
         }
 
         // 2. If guest has independent stars and drives right into host's car or active proximity, bring heat.
-        if (!coupled_ && localStars > 0 && in.hasPeer && mode == WantedMode::Proximity) {
+        const bool decoupleBlocked =
+            decoupleCooldownUntil_ != 0 && timeDiff(now, decoupleCooldownUntil_) < 0;
+        if (!decoupleBlocked) decoupleCooldownUntil_ = 0;
+        if (!coupled_ && !decoupleBlocked && localStars > 0 && in.hasPeer && mode == WantedMode::Proximity) {
             bool bringTriggered = false;
             if (in.sameVehicle) {
                 bringTriggered = true;

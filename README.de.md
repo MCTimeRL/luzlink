@@ -14,7 +14,7 @@
 ![Spielversion](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.19.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)
+[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.19.2-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.19.2)
 
 [Features](#features) · [Screenshots](#screenshots) · [Schnellstart](#schnellstart) · [Steuerung](#steuerung) · [Versionen](#versionen) · [Mitmachen](#mitmachen) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.19.1 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.19.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA (gebündelte `LuzHook.dll` auf beiden PCs mitaktualisieren). Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
+> **LuzLink 0.19.2 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.19.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA (gebündelte `LuzHook.dll` auf beiden PCs mitaktualisieren). Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
 
 ---
 
@@ -115,7 +115,7 @@ Direktverbindung, AES-256-GCM-Verschlüsselung und ein sechsstelliger Code zum V
 
 ## ✨ Features
 
-Alles hier steckt in **0.19.1**. Die Markierung zeigt, wie weit ein Feature belegt ist:
+Alles hier steckt in **0.19.2**. Die Markierung zeigt, wie weit ein Feature belegt ist:
 
 | Zeichen | Bedeutung |
 |:---:|---|
@@ -327,7 +327,7 @@ Details: [Diagnose](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulierte
 
 ### 🔭 Live-Testfokus
 
-Steckt ab **`0.19.1`** komplett im Paket und wartet auf die gemeinsame Spielprobe ([Ablauf in live-tests.md](docs/live-tests.md)):
+Steckt ab **`0.19.2`** komplett im Paket und wartet auf die gemeinsame Spielprobe ([Ablauf in live-tests.md](docs/live-tests.md)):
 
 - [ ] **Räume, Freunde online & 5-Tab-F4-Menü (`R1–R12`, `S1.11`)**: 6-stellige BitTorrent-DHT-/LAN-Räume, DPAPI-Freundesliste mit Online-Status, Ablehnen-Buttons sowie `EntitySync 512` & Polizei-/Kampf-Sync prüfen ([Räume-Doku](docs/raeume.md))
 - [ ] **In-Game-Handy- & Cross-Save-Handelsbrücke (`PT15-01`–`PT15-06`, Port `27340`)**: `BuckMe Koop`, `$0`-Fallback, Bar-Übergabe, Waffen-/Aufsatz-/Munitions-Treuhand, Rollback und `LuzLink`/`LuzMenu`-Kacheln im Spiel prüfen ([Konzept](docs/handy-bruecke.md) · [Analyse](docs/research/handy.md))
@@ -341,7 +341,7 @@ Steckt ab **`0.19.1`** komplett im Paket und wartet auf die gemeinsame Spielprob
 
 | Schritt | Wer | Was tun |
 |:---:|---|---|
-| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.19.1-win64.zip` entpacken und `Install-LuzLink.cmd` (oder `Update-LuzLink.cmd` zum Behalten von `LuzLink.ini`, `friends.dat` & Profilen) starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
+| **1** | Beide | Spiel schließen. Das komplette `LuzLink-v0.19.2-win64.zip` entpacken und `Install-LuzLink.cmd` (oder `Update-LuzLink.cmd` zum Behalten von `LuzLink.ini`, `friends.dat` & Profilen) starten. [LuzHook](https://github.com/acuteflower/luz) ist enthalten |
 | **2** | Host | Story-Modus laden, **F4 → Spielen → Raum erstellen** (Vorab-Speichercheck bestätigen) und dem Partner den **sechsstelligen Raumcode** durchsagen (oder später direkt über die Freundesliste einladen) |
 | **3** | Gast | **F4 → Spielen → Raum beitreten** und den sechsstelligen Code eingeben (oder den Freund direkt auswählen / im LAN bzw. über **Andere Wege** `LZ-…` & Discord nutzen) |
 | **4** | Beide | Den **sechsstelligen Sicherheitscode** per Sprache vergleichen, im freien Spiel treffen, Fokus-Menü (`RMB`/`LT`) testen und ein geparktes Auto markieren (`B`) |
@@ -378,7 +378,8 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 
 | Version | Datum | Höhepunkte |
 |---|---|---|
-| **[0.19.1](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)** · aktuell | 14.12.2026 | **`S1.11` 6-stellige Räume & Freunde online**, überarbeitetes **5-Tab-F4-Menü** (+ Ablehnen-Buttons, `Card::K uint16_t`, ~50 EN/DE-Meldungen), **`EntitySync` 512 & Polizei-/Kampf-Sync** (Zweiphasen-Priorität, `160` Ambient), **`S14 V2`** Küssen/Hände halten/Herrufen & GXT-Prompts, **3rd-Person-`PhoneTrade`-Fix & `LuzHook`-Konto-/Outfit-Härtung** (`LuzHook.dll` `2.242.048` B), **`S11.2` PostFX-Tracer** & flüssiges Auto-Aufschließen (**`12.279` Checks, `35/35` UDP-Suiten, `500/500` YSC-Natives über `84` Dateien**) |
+| **[0.19.2](https://github.com/acuteflower/luzlink/releases/tag/v0.19.2)** · aktuell | 14.12.2026 | **`OV-28` Fahndungs-Ping-Pong- & `OV-29` Auto-Einstieg-Fixes**: stoppt den 3,1-s-Toast-Spam im Auto (`fakepeer`-Companion-Koordinaten/-Fahrzeugstatus + `WantedSync`-Cooldown & „1 Stern“-Singular), läuft näher an die Beifahrertür (`3,6 m` → `<= 2,1 m`), nutzt Einstiegstempo `3,0`, sofortigen Warp bei Abfahrt/Distanz, Vorpositionierung, Beifahrer-Ausweichsitz & Kollisionsschutz (**`12.290` Checks, `35/35` UDP-Suiten, `500/500` YSC-Natives über `84` Dateien**) |
+| **[0.19.1](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)** | 14.12.2026 | **`S1.11` 6-stellige Räume & Freunde online**, überarbeitetes **5-Tab-F4-Menü** (+ Ablehnen-Buttons, `Card::K uint16_t`, ~50 EN/DE-Meldungen), **`EntitySync` 512 & Polizei-/Kampf-Sync** (Zweiphasen-Priorität, `160` Ambient), **`S14 V2`** Küssen/Hände halten/Herrufen & GXT-Prompts, **3rd-Person-`PhoneTrade`-Fix & `LuzHook`-Konto-/Outfit-Härtung** (`LuzHook.dll` `2.242.048` B), **`S11.2` PostFX-Tracer** & flüssiges Auto-Aufschließen (**`12.279` Checks, `35/35` UDP-Suiten, `500/500` YSC-Natives über `84` Dateien**) |
 | **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** | 14.12.2026 | Ruckelfreie Multi-Tick-`AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) gegen 50–700-ms-Verkehrs-/Tausch-Hänger, Geister-Cleanup (`pollSpawn(0, nullptr)` + Typ-Scan-Fix), `fakepeer --scenario stress` (`24` Autos/Passanten im Wechsel) & `LT1`-Prüfplan (`8.394` Checks, `34/34` UDP-Suiten, `499/499` YSC-Natives über `83` Dateien) |
 | **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** | 14.12.2026 | Outfit/Haare/Farbe/Nägel (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), getrenntes Fahrzeug-`presetHash` (`+0x2E4`), asynchrone Spawns (`beginSpawn*`/`pollSpawn`), Polizei-/Missions-Parität & Schalldämpfer-Sync, `32` Welt-Blips & `240` IPLs, Charakter-`voiceHash` + echte GXT-Untertitel, Hand-Props & flüssiges Gehen (`8.394` Checks, `34/34` UDP-Suiten, `499/499` YSC-Natives) |
 | **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** | 13.12.2026 | Robustes `Strg+V` / `Umschalt+Einfg` / `Enter`-Auto-Paste + Umbruch-`codeIn`, direkte Host-IP-Anzeige (`Öffentlich`/`LAN`), Firewall `Privat & Öffentlich`, Rad/Deg-Fahrzeugrotation & ±180°-Wrap, `477/477` YSC-Natives (`IS_PED_DUCKING`-Blacklist), VODKA `getGameBase()` für `S14`-GXT/Viewport & ruhiges Grüßen (`8.346` Checks, `34/34` UDP-Suiten) |
@@ -389,17 +390,18 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13.12.2026 | Erster öffentlicher Release Candidate: verschlüsselter Kanal, Rollen, gemeinsame Welt, Gesten, Vitalwerte |
 
-[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.19.1](https://github.com/acuteflower/luzlink/releases/download/v0.19.1/SHA256SUMS.txt)
+[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.19.2](https://github.com/acuteflower/luzlink/releases/download/v0.19.2/SHA256SUMS.txt)
 
 <a name="bekannte-probleme"></a>
 
-### ⚠️ Bekannte Probleme & offene Nachtests (`0.19.1`)
+### ⚠️ Bekannte Probleme & offene Nachtests (`0.19.2`)
 
-Gefunden in früheren `0.14.0`–`0.17.0`-Tests. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`), das `0.18.0`/`0.18.1`-Paritäts-/AsyncSpawn-Paket sowie `0.19.1` (Räume/Freunde, `EntitySync 512`/Polizei-Kampf, `S14 V2`, `PhoneTrade`-3rd-Person-Schutz & `LuzHook`-Konto-/Outfit-Härtung) stecken komplett in `0.19.1`**; die offizielle 2-PC-Abnahme auf `0.19.1`, `R1–R12`, `LT1` und `PT15`-Tests stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Gefunden in früheren `0.14.0`–`0.19.1`-Tests. **Die Live-Fixes `OV-28`/`OV-29`, `FIX24`–`FIX27` (`OV-24`–`OV-27`) sowie alle `0.18.0`–`0.19.1`-Pakete stecken komplett in `0.19.2`**; Live-Nachtests auf `0.19.2` (`FIX28`, `FIX24`, `R1–R12`, `LT1`, `PT15`) stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Stand in `0.19.1` | Kurzfassung |
+| ID | Stand in `0.19.2` | Kurzfassung |
 |---|---|---|
-| FIX24 | Fix gebaut (Nachtest offen) | `6000 ms`-Einstiegsfenster & Sitzprüfung nach Türöffnen |
+| FIX24 | In `0.19.2` nachgehärtet (`OV-29`, Nachtest offen) | Zügiger Einstieg (`3,0`), Abfahrts-Warp, Tür-Vorpositionierung, Ausweichsitz & Kollisionsschutz |
+| FIX28 | Fix in `0.19.2` gebaut (`OV-28`, Nachtest offen) | Stoppt 3,1-s-Fahndungs-Ping-Pong (`WantedSync` + `fakepeer`) & korrigiert Singular „1 Stern“ |
 | FIX25 | Fix gebaut (Nachtest offen) | Blip-Style auf verifiziertes `0x1857A152` umgestellt |
 | FIX26 | `0` Slow-Ticks im 10-Min-Lokallauf (24/24- & 2-PC-Test offen) | `FrameBudgetGovernor`, lockfreier `SwissWorldScanner`, `VirtualQuery` entfernt |
 | FIX27 | Fix gebaut (Nachtest offen) | **`BeingRevived`-Timeout & `downSeq_++` gegen Steuerungs-Lock.** Weiterhin mit gesichertem Spielstand testen, bis der Nachtest bestätigt ist |

@@ -28,7 +28,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DLUZHOOK_DIR="..\luzhook"
 cmake --build build --config Release
 powershell -ExecutionPolicy Bypass -File tools\test.ps1 -BuildDir build
 python -I tools\audit-natives.py --strict-abi
-powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.19.1 -BuildDir build
+powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.19.2 -BuildDir build
 ```
 
 ## Documentation

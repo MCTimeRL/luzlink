@@ -433,4 +433,41 @@ static void testWanted() {
         auto cVis = host.tick(mk(200, 3, {210.f, 0, 10}), cfg);
         CHECK(!host.coupled() && cVis.shareHostCops);
     }
+
+    // 8. OV-28: Host (far, sameVeh=0) vs Guest (sameVeh=1) MUST decouple once and never 3.1 s ping-pong.
+    {
+        WantedConfig cfg;
+        cfg.mode = WantedMode::Proximity;
+        cfg.radiusM = 120.f;
+        cfg.splitExtraM = 60.f;
+
+        WantedSync host(true), guest(false);
+        host.reset(true, 100);
+        guest.reset(false, 100);
+
+        const Vec3 pH{0, 0, 10}, pNear{10, 0, 10}, pFar{350, 0, 10};
+        host.tick(makeSample(100, 0, false, pH, pNear, true), cfg);
+        guest.tick(makeSample(100, 0, false, pNear, pH, true), cfg);
+        auto h0 = host.tick(makeSample(200, 1, true, pH, pNear, true), cfg);
+        CHECK(host.coupled() && h0.outgoing.size() == 1);
+        CHECK(guest.onEvent(h0.outgoing[0], 220, cfg));
+        guest.tick(makeSample(230, 1, true, pNear, pH, true), cfg);
+        CHECK(guest.coupled());
+
+        uint32_t hSplits = 0, hJoins = 0, gSplits = 0, gJoins = 0;
+        for (uint32_t t = 300; t <= 12000; t += 50) {
+            auto hc = host.tick(makeSample(t, 1, true, pH, pFar, false), cfg);
+            if (hc.notice == WantedNotice::SplitApart) ++hSplits;
+            if (hc.notice == WantedNotice::CoupledJoin) ++hJoins;
+            for (const auto& ev : hc.outgoing) guest.onEvent(ev, t + 10, cfg);
+
+            auto gc = guest.tick(makeSample(t + 20, 1, true, pFar, pH, true), cfg);
+            if (gc.notice == WantedNotice::SplitApart) ++gSplits;
+            if (gc.notice == WantedNotice::CoupledJoin) ++gJoins;
+            for (const auto& ev : gc.outgoing) host.onEvent(ev, t + 30, cfg);
+        }
+        CHECK(hSplits == 1 && gSplits == 1 && hJoins == 0 && gJoins == 0);
+        CHECK(!host.coupled() && !guest.coupled());
+        CHECK(host.stats().crimesIgnoredFar >= 1);
+    }
 }

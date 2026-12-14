@@ -54,7 +54,7 @@ def head():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('version', nargs='?', default='0.19.1')
+    p.add_argument('version', nargs='?', default='0.19.2')
     p.add_argument('--publish', action='store_true', help='Publish instead of draft')
     p.add_argument('--prerelease', action='store_true', help='Mark release as pre-release')
     args = p.parse_args()

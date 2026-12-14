@@ -46,7 +46,7 @@ struct CompanionConfig {
     float breadcrumbStepM = 1.5f;    // Record walkable ground breadcrumb every ~1.5 m
     float emergencyCatchupM = 250.f; // Warp catch-up only on extreme teleports > 250 m
     float initialSideM = 3.5f;       // Spawn distance beside player on first peer sample
-    float vehApproachM = 4.5f;       // Distance at which companion sends S4.2 SeatClaim
+    float vehApproachM = 3.6f;       // Distance at which companion sends S4.2 SeatClaim
     uint32_t vehExitDelayMs = 600;   // Natural reaction delay before SeatRelease after peer exits
     uint32_t vehClaimRetryMs = 1500; // Retry SeatClaim while waiting for SeatGrant
     uint32_t reviveHoldMs = 2000;    // S5.8 hold time between ReviveStart and ReviveComplete
@@ -108,6 +108,7 @@ public:
     void tick(uint32_t now, CompanionOutput& out);
 
     CompanionState state() const { return state_; }
+    bool inSharedVehicle() const { return state_ == CompanionState::RidingPassenger && ridingVehId_ != 0; }
     Vec3 position() const { return pos_; }
     float heading() const { return heading_; }
     size_t breadcrumbCount() const { return crumbs_.size(); }

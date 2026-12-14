@@ -14,7 +14,7 @@
 ![Game build](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.19.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)
+[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.19.2-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.19.2)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Controls](#controls) · [Versions](#versions) · [Contribute](#contribute) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.19.1 is a release candidate.** You both need the same minor version (`0.19.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA (update bundled `LuzHook.dll` on both PCs). Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
+> **LuzLink 0.19.2 is a release candidate.** You both need the same minor version (`0.19.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA (update bundled `LuzHook.dll` on both PCs). Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
 
 ---
 
@@ -115,7 +115,7 @@ Direct connection, AES-256-GCM encryption and a six-digit code you compare by vo
 
 ## ✨ Features
 
-Everything below ships in **0.19.1**. The mark tells you how far each feature has been proven:
+Everything below ships in **0.19.2**. The mark tells you how far each feature has been proven:
 
 | Mark | Meaning |
 |:---:|---|
@@ -327,7 +327,7 @@ Details: [Diagnostics](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulat
 
 ### 🔭 Live test focus
 
-Implemented in **`0.19.1`** and ready for community verification on real two-PC setups ([details in live-tests](docs/live-tests.md)):
+Implemented in **`0.19.2`** and ready for community verification on real two-PC setups ([details in live-tests](docs/live-tests.md)):
 
 - [ ] **Rooms, Friends Online & 5-Tab F4 Card (`R1–R12`, `S1.11`)**: verify 6-digit BitTorrent DHT + LAN rooms, DPAPI friends list live status, invite declines, and EntitySync 512 / police combat parity ([rooms architecture](docs/raeume.md))
 - [ ] **In-game Smartphone & Cross-Save Trade (`PT15-01`–`PT15-06`, port `27340`)**: verify `BuckMe Co-op` bank transfers, `$0` fallback, close-range pocket cash, weapon + attachment + ammo escrow, rollback, and `LuzLink`/`LuzMenu` phone tiles ([architecture](docs/handy-bruecke.md) · [engine research](docs/research/handy.md))
@@ -341,7 +341,7 @@ Implemented in **`0.19.1`** and ready for community verification on real two-PC 
 
 | Step | Who | What to do |
 |:---:|---|---|
-| **1** | Both | Close the game. Extract the whole `LuzLink-v0.19.1-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini`, `friends.dat` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
+| **1** | Both | Close the game. Extract the whole `LuzLink-v0.19.2-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini`, `friends.dat` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
 | **2** | Host | Load story mode, press **F4 → Play → Create room** (confirming the pre-flight save checklist), and tell your partner the **six-digit room code** (or later invite directly from the friends list) |
 | **3** | Guest | **F4 → Play → Join room** and enter the six-digit code (or pick the host on your friends list / LAN; invite codes `LZ-…` and Discord sit under **Other ways**) |
 | **4** | Both | Compare the **six-digit safety code** over voice, meet in free roam, test the focus menu (`RMB`/`LT`) and ping a parked car (`B`) |
@@ -378,7 +378,8 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 
 | Version | Date | Highlights |
 |---|---|---|
-| **[0.19.1](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)** · latest | 14 Dec 2026 | **`S1.11` 6-digit rooms & persistent Friends Online**, redesigned **5-tab F4 card** (+ invite declines, `Card::K uint16_t`, ~50 bilingual EN/DE notices), **`EntitySync` 512 & police/hostile combat sync** (two-pass priority scheduling, `160` ambient), **`S14 V2`** Kiss/Hold Hands/Call Over & GXT prompts, **3rd-person `PhoneTrade` fix & `LuzHook` Swiss-table cash / `outfit.cpp` crash guard** (`LuzHook.dll` `2,242,048` B), **`S11.2` PostFX live tracer** & vehicle catch-up smoothness (**`12,279` checks, `35/35` UDP suites, `500/500` YSC natives across `84` files**) |
+| **[0.19.2](https://github.com/acuteflower/luzlink/releases/tag/v0.19.2)** · latest | 14 Dec 2026 | **`OV-28` Wanted ping-pong & `OV-29` reliable vehicle boarding fixes**: eliminates the 3.1 s Shared/Split wanted toast spam (`fakepeer` companion pos/vehicle sync + `WantedSync` decouple cooldown & `"1 star"` grammar), tightens companion door approach (`3.6 m` → `<= 2.1 m`), speeds up boarding (`3.0`), warps on pull-away/distance, adds door pre-placement, multi-seat fallback & collision guard (**`12,290` checks, `35/35` UDP suites, `500/500` YSC natives across `84` files**) |
+| **[0.19.1](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)** | 14 Dec 2026 | **`S1.11` 6-digit rooms & persistent Friends Online**, redesigned **5-tab F4 card** (+ invite declines, `Card::K uint16_t`, ~50 bilingual EN/DE notices), **`EntitySync` 512 & police/hostile combat sync** (two-pass priority scheduling, `160` ambient), **`S14 V2`** Kiss/Hold Hands/Call Over & GXT prompts, **3rd-person `PhoneTrade` fix & `LuzHook` Swiss-table cash / `outfit.cpp` crash guard** (`LuzHook.dll` `2,242,048` B), **`S11.2` PostFX live tracer** & vehicle catch-up smoothness (**`12,279` checks, `35/35` UDP suites, `500/500` YSC natives across `84` files**) |
 | **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** | 14 Dec 2026 | Multi-tick `AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) eliminating 50–700 ms traffic/swap spawn hitches, orphan spawn cleanup (`pollSpawn(0, nullptr)` + task-type scan fix), `fakepeer --scenario stress` (`24` cars/peds churn) & `LT1` runbook (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives across `83` files) |
 | **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** | 14 Dec 2026 | Outfit/hair/colour/nails kit fix (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), separated vehicle `presetHash` (`+0x2E4`), async non-blocking spawns (`beginSpawn*`/`pollSpawn`), police/mission parity & silencer sync, 32 world blips & 240 IPLs, character `voiceHash` + live GXT subtitles, held props & fluid locomotion (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives) |
 | **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** | 13 Dec 2026 | Reliable F4 `Ctrl+V` / `Shift+Ins` / Enter auto-paste + wrapped `codeIn`, Host Public/LAN IP view, `Private,Public` firewall rule, rad/deg vehicle rotation & ±180° wrap, `477/477` YSC-confirmed natives (`IS_PED_DUCKING` blacklisted), VODKA `getGameBase()` for `S14` GXT/Viewport & quiet greet (`8,346` checks, `34/34` UDP suites) |
@@ -389,17 +390,18 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13 Dec 2026 | Much wider story co-op, invite codes, Discord, auto resync, one-click installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13 Dec 2026 | First public release candidate: encrypted channel, roles, shared world, gestures, vitals |
 
-[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.19.1](https://github.com/acuteflower/luzlink/releases/download/v0.19.1/SHA256SUMS.txt)
+[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.19.2](https://github.com/acuteflower/luzlink/releases/download/v0.19.2/SHA256SUMS.txt)
 
 <a name="known-issues"></a>
 
-### ⚠️ Known issues & open retests (`0.19.1`)
+### ⚠️ Known issues & open retests (`0.19.2`)
 
-Found earlier in `0.14.0`–`0.17.0` tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`), the `0.18.0`/`0.18.1` parity & `AsyncSpawn` fixes, plus `0.19.1` Rooms/Friends, `EntitySync 512`/Police Combat, `S14 V2`, `PhoneTrade` 3rd-person gating & `LuzHook` cash/outfit hardening all ship in `0.19.1`**; two-PC in-game re-verification on `0.19.1`, `R1–R12`, `LT1`, and `PT15` tests remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Found earlier in `0.14.0`–`0.19.1` tests. **Fixes `OV-28`/`OV-29`, `FIX24`–`FIX27` (`OV-24`–`OV-27`), and all `0.18.0`–`0.19.1` upgrades ship in `0.19.2`**; in-game / two-PC verification (`FIX28`, `FIX24`, `R1–R12`, `LT1`, `PT15`) remains open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Status in `0.19.1` | Summary |
+| ID | Status in `0.19.2` | Summary |
 |---|---|---|
-| FIX24 | Fix built (retest open) | `6000 ms` boarding window + seat verify when passenger opens the car door |
+| FIX24 | Hardened in `0.19.2` (`OV-29`, retest open) | Faster approach/boarding (`3.0`), pull-away warp, door pre-placement, multi-seat fallback & collision guard |
+| FIX28 | Fix built in `0.19.2` (`OV-28`, retest open) | Stops 3.1 s Wanted Shared/Split ping-pong spam (`WantedSync` + `fakepeer`) & `"1 star"` singular grammar |
 | FIX25 | Fix built (retest open) | Blip style switched to `0x1857A152` for minimap & world map |
 | FIX26 | `0` slow ticks in 10-min local log (2-PC / 24-car check open) | `FrameBudgetGovernor`, lock-free `SwissWorldScanner`, `VirtualQuery` removed |
 | FIX27 | Fix built (retest open) | **`BeingRevived` timeout & `downSeq_++` guard against control lock.** Still test with backed-up save until retest confirms |

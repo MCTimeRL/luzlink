@@ -204,6 +204,8 @@ public:
     void setFarParked(bool farParked, Vec3 safeNearLocal);
     void setCollisionFreeze(bool freeze, Vec3 targetPos);
     bool farParked() const { return farParked_; }
+    bool boarding() const { return boarding_.car != 0 && lastWarpRetryAt_ == 0; }
+    bool seated() const { return seated_; }
     void setAlpha(int alpha);
     void resetAlpha();
     void destroy();
@@ -237,6 +239,7 @@ private:
     AsyncGive give_;                  // weapon_ on its way into the hand
     uint32_t sharedCarWaitAt_ = 0;
     Boarding boarding_;
+    uint32_t lastWarpRetryAt_ = 0;
     bool seated_ = false;
     int seatedSeat_ = -2;
     Vec3 lastTarget_{};

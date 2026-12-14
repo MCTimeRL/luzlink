@@ -1,5 +1,27 @@
 # Changelog
 
+## LuzLink 0.19.2 · `OV-28` Fahndungs-Ping-Pong-Fix & `OV-29` Zuverlässiger Auto-Einstieg (Protokoll 5, 2026-12-14 — protokollkompatibel zu `0.19.x`!)
+
+- **Live-Fix `OV-28` (`S3.4 / S12.4*`: Fahndungs-Toast-Ping-Pong & „1 Sterne“-Typo behoben)**
+  ([`tools/fakepeer.cpp`](tools/fakepeer.cpp), [`core/include/luzlink/wanted.h`](core/include/luzlink/wanted.h),
+  [`core/src/wanted.cpp`](core/src/wanted.cpp), [`core/include/luzlink/companion.h`](core/include/luzlink/companion.h),
+  [`plugin/ghost.cpp`](plugin/ghost.cpp), [`tests/wanted.inc`](tests/wanted.inc)):
+  - `fakepeer` übergibt im Companion-Modus jetzt `companion.position()` in `ws.localPos` sowie `companion.inSharedVehicle()` in `ws.sameVehicle` (statt auf `anchor` `{0,0,0}` / `false` zu stehen, wodurch bei gemeinsamer Autofahrt `> 180 m` vom Weltursprung im `3,1-s`-Takt *Gemeinsame Fahndung* ↔ *Getrennte Flucht* wechselte).
+  - `WantedSync` setzt beim Gast nach `WantedOp::Decouple` eine `kDecoupleCooldownMs` (`5000 ms`) Anti-Flatter-Sperre (`decoupleCooldownUntil_`), und der Host koppelt fremde `kWantedFlagSharedVehicle`-Berichte nicht mehr blind an, solange seine eigene räumliche Sicht (`!lastSameVehicle_ && lastDist_ > splitRadius`) widerspricht (neuer Regressionstest in `tests/wanted.inc`).
+  - Singular/Plural in [`plugin/ghost.cpp`](plugin/ghost.cpp): `"Gemeinsame Fahndung: 1 Stern"` / `"Shared wanted level: 1 star"`.
+- **Live-Fix `OV-29` (`S4.2 / S12.4*`: Zuverlässiger Auto-Einstieg, Ausweichsitz & Kollisionsschutz)**
+  ([`core/include/luzlink/companion.h`](core/include/luzlink/companion.h), [`core/src/companion.cpp`](core/src/companion.cpp),
+  [`plugin/game.h`](plugin/game.h), [`plugin/game.cpp`](plugin/game.cpp), [`plugin/ghost.cpp`](plugin/ghost.cpp),
+  [`tests/companion.inc`](tests/companion.inc)):
+  - `CompanionBrain` läuft bis `vehApproachM = 3,6 m` heran und schreitet bis `<= 2,1 m` an die Tür weiter, während er auf `SeatGrant` wartet.
+  - `Puppet::apply()` steigt zügiger ein (`TASK_ENTER_VEHICLE` mit Tempo `3,0`), erzwingt bei anfahrendem Fahrzeug (`>= 1,5 m/s && > 4,5 m`) bzw. `> 7,5 m` Abstand sofortigen `Warp`, setzt die Puppe vor `SET_PED_INTO_VEHICLE` sauber neben die Fahrzeugtür, weicht bei besetztem oder blockiertem Hauptsitz über `GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS` auf freie Beifahrersitze aus, schützt aktiv gegen hängende `SET_ENTITY_COLLISION(..., FALSE)`-Reste außerhalb des Fahrzeugs und verhindert fehlleitendes `DESYNC`-Melden während laufender Einstiegsanimation.
+  - `Ghost::draw` meldet für HUD/Marker die reale Puppenposition, solange `!puppet_.seated()` während laufendem Einstieg gilt.
+- **Version, F4-Menü & Verifikation (`0.19.2`, `kLinkVersion = 0x001302`, protokollkompatibel zu `0.19.x`!):**
+  - `build\Release\coretest.exe` (`2.400.256` B): **`12.290 passed, 0 failed`**.
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.634.624` B), `pass manifest` — `all passed`**.
+  - `tools/audit-natives.py --strict-abi`: **`500 / 500` YSC-bestätigte Unique Hashes über `84` Dateien (`1.578` Call-Sites + `521` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **Alle `35 / 35` `tools/test-*.py` (`build`, `fakepeer.exe` `1.254.400` B):** **`35 / 35 ALL PASSED` (`0 failed`)**; Manifest `manifests/LuzLink.luz.json` (`18` Seiten, `448` `i18n.de`-Keys, `0` fehlend); gebündelte `LuzHook.dll` (`2.242.048` B, `luzhook\tools\test.ps1` `9/9 all passed`).
+
 ## LuzLink 0.19.1 · `S1.11` Räume & Freunde online, 5-Tab-F4-Menü, `EntitySync` 512 / Polizei-Kampf-Sync, `S14 V2` & `S15`/`LuzHook`-Härtung (Protokoll 5, 2026-12-14 — erfordert `0.19.x` auf beiden PCs!)
 
 - **Ursache „Einladungscode verbindet nicht“ (Abend 13.12.):** Der Code friert die Adressen beim Erzeugen ein, auch die von außen sichtbare (STUN/UPnP). Neu geöffnete Sitzung, Port-Ausweichen (`27315+i`) oder neue Router-Zuordnung machen einen vorher verschickten Code wertlos; der Gast bekam nur „ruft 4 Adressen an“. Räume tauschen die Adressen erst beim Beitreten aus ([`docs/raeume.md`](docs/raeume.md)).

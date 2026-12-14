@@ -1,6 +1,6 @@
 # LuzLink-Masterplan: der Koop für Jason und Lucia
 
-Stand 2026-12-14, LuzLink **`0.19.1`** (Protokoll 5 · **`S1`–`S16` + `S1.11` Räume & Freunde online + 5-Tab-F4-Menü + `EntitySync` 512 / Polizei-Kampf-Sync + `S14 V2` + `S15`/`LuzHook`-Cash-/Outfit-Härtung!** · **`12.279` Offline-Checks grün** · **alle `35/35` Automatik-Suiten (`test-*.py`) `ALL PASSED`!** · **`audit-natives.py --strict-abi`: 500/500 YSC-bestätigte Hashes (`84` Dateien), 0 Fehler!** · `dist\LuzLink-v0.19.1-win64.zip` + `-component-win64.zip` bereit!).  
+Stand 2026-12-14, LuzLink **`0.19.2`** (Protokoll 5 · **`0.19.1` + Live-Fixes `OV-28` Wanted-Ping-Pong & `OV-29` Auto-Einstieg!** · **`12.290` Offline-Checks grün** · **alle `35/35` Automatik-Suiten (`test-*.py`) `ALL PASSED`!** · **`audit-natives.py --strict-abi`: 500/500 YSC-bestätigte Hashes (`84` Dateien, `1.578` Call-Sites), 0 Fehler!** · `dist\LuzLink-v0.19.2-win64.zip` + `-component-win64.zip` bereit!).  
 Grundentscheidungen stehen in [konzept.md](konzept.md), verbindliche Agenten-Regeln & reservierte Protokoll-IDs in [richtlinien.md](richtlinien.md), laufende Crash-/Lag-Forensik & Korrekturvorgaben in [öffentlicher Prüfstand](release-checks.md), das Testabend-Runbook in [live-tests.md](live-tests.md), die Native-Vorprüfung in [research/natives-pruefung.md](research/natives-pruefung.md) und der tiefe Code-Teardown von Menyoo DX12 (`v4.1.4`) in [vergleich-menyoo.md](vergleich-menyoo.md).
 
 **Aufbau dieses Dokuments (neu geordnet am `2026-12-13`):**
@@ -83,13 +83,13 @@ Zwei Menschen spielen VI zusammen: einer ist **Jason**, einer ist **Lucia** — 
 
 ## 3. Aktiver Säulenplan (nur Offenes, Teilfertiges & Geparktes)
 
-> Alle fertig gebauten Säulen (`S1–S16`, inkl. `S1.11`, `S14 V2`, `EntitySync` 512 & `Preflight`) sowie alle `0.18.0`–`0.19.1`-Fixes stecken in **`0.19.1`** (Details in **§4**).
+> Alle fertig gebauten Säulen (`S1–S16`, inkl. `S1.11`, `S14 V2`, `EntitySync` 512 & `Preflight`) sowie alle `0.18.0`–`0.19.2`-Fixes (inkl. `OV-28` & `OV-29`) stecken in **`0.19.2`** (Details in **§4**).
 
-### 🔄 Deploy auf `mods\` (`0.19.1`) & 2-PC-/Live-Abnahme (`R1–R12`, `LT1`, `PT15`, `FIX24–FIX27`, `IN14`, `UI16`, `PF01`)
+### 🔄 Deploy auf `mods\` (`0.19.2`) & 2-PC-/Live-Abnahme (`FIX28`, `FIX24–27`, `R1–R12`, `LT1`, `PT15`, `IN14`, `UI16`, `PF01`)
 
-0. **`mods\` auf beiden PCs auf `LuzLink 0.19.1` + neue `LuzHook.dll` aktualisieren (`LuzLink.asi`, `LuzHook.dll`, `fakepeer.exe`) & 2-PC-Abnahme** ○
-   - **Stand (`2026-12-14` · Release `0.19.1`):** **`LuzLink 0.19.1`** (`build\Release\LuzLink.asi` `4.632.064` B, `build\Release\coretest.exe` `2.394.112` B, `build\Release\fakepeer.exe` `1.253.888` B, `dev\luzhook\build\Release\LuzHook.dll` `2.242.048` B) ergänzt `S1.11` 6-stellige Räume & persistente `Freunde online`, das überarbeitete 5-Tab-F4-Menü (inkl. Einladung-Ablehnen, `Card::K uint16_t`, ~50 EN/DE-Meldungen), **`EntitySync` 512 (`160` Ambient) & Zweiphasen-Priorität + Polizei-/Kampf-Sync (`CombatTarget`, `kDmgFlagNpcHostile`)**, **`S14 V2`** (Küssen, Hände halten, Herrufen, `4–30 m`), `S15`-3rd-Person-Handy-Fix + `LuzHook::cash.cpp` / `outfit.cpp` (ohne gesperrten `VI_REQUEST_PED_OUTFIT_ASYNC`), `S11.2` PostFX-Live-Tracer & sanftes `applyVehicle`-Aufschließen (`>= 3 m`). Alle **`12.279` Core-Checks**, **`500 / 500` YSC-Natives (`84` Dateien)** und **alle `35/35` UDP-Suiten (`0 failed`)** bestanden; `LuzLink-v0.19.1-win64.zip` & `-component-win64.zip` (`dist/`) bereit!
-   - **Nächster Schritt:** Auf beiden PCs `0.19.1` einspielen (**beide PCs brauchen `0.19.x`** + aktualisierte `LuzHook.dll`), `R1–R12`, `LT1`, die Paritäts-/Polizei-Punkte sowie **`PT15-01..06`**, **`FIX24–FIX27`**, **`IN14-01..06`**, **`UI16-01..07`**, **`SC01–SC06`** & **`PF01`** in [live-tests.md](live-tests.md) prüfen.
+0. **`mods\` auf beiden PCs auf `LuzLink 0.19.2` + `LuzHook.dll` aktualisieren (`LuzLink.asi`, `LuzHook.dll`, `fakepeer.exe`) & 2-PC-Abnahme** ○
+   - **Stand (`2026-12-14` · Release `0.19.2`):** **`LuzLink 0.19.2`** (`build\Release\LuzLink.asi` `4.634.624` B, `build\Release\coretest.exe` `2.400.256` B, `build\Release\fakepeer.exe` `1.254.400` B, gebündelte `LuzHook.dll` `2.242.048` B) behebt auf Basis von `0.19.1` nun **`OV-28`** (`WantedSync`-Cooldown + Host-Split-Prüfung, `fakepeer` Companion-Koordinaten/Fahrzeugstatus & Singular „1 Stern“) und **`OV-29`** (`CompanionBrain` Türnähe `<= 3,6 m`, schnelleres `TASK_ENTER_VEHICLE`, Fahr-/Distanz-Warp, Vorpositionierung + Ausweichsitz, Kollisions-Schutz & reale UI-Position vor dem Sitzen). Alle **`12.290` Core-Checks**, **`500 / 500` YSC-Natives (`84` Dateien)** und **alle `35/35` UDP-Suiten (`0 failed`)** bestanden; `LuzLink-v0.19.2-win64.zip` & `-component-win64.zip` (`dist/`) bereit!
+   - **Nächster Schritt:** Auf beiden PCs `0.19.2` einspielen (**protokollkompatibel zu `0.19.x`**, gleiche Version + geprüfte `LuzHook.dll` empfohlen), **`FIX28`**, `FIX24–FIX27`, `R1–R12`, `LT1` sowie **`PT15-01..06`**, **`IN14-01..06`**, **`UI16-01..07`**, **`SC01–SC06`** & **`PF01`** in [live-tests.md](live-tests.md) prüfen.
 
 ---
 
@@ -118,7 +118,7 @@ Zwei Menschen spielen VI zusammen: einer ist **Jason**, einer ist **Lucia** — 
 
 ## 4. Fertig gebaute Säulen — Separate Bestands- & Testmatrix
 
-Alles hier Gelistete ist **im Code vollständig implementiert** (`12.279` `coretest`-Prüfungen mit `0 failed`, alle **35** `tools/test-*.py`-Suiten verifiziert, `audit-natives.py --strict-abi` `0` Warnungen über `500` Hashes (`84` Dateien), `448` `i18n.de`-Keys über `18` Seiten + `test.ps1 manifest pass`) und wird im Spiel abgenommen.
+Alles hier Gelistete ist **im Code vollständig implementiert** (`12.290` `coretest`-Prüfungen mit `0 failed`, alle **35** `tools/test-*.py`-Suiten verifiziert, `audit-natives.py --strict-abi` `0` Warnungen über `500` Hashes (`84` Dateien), `448` `i18n.de`-Keys über `18` Seiten + `test.ps1 manifest pass`) und wird im Spiel abgenommen.
 
 ### 4.1 Bereits im Spiel bestätigt (`✓` / `●` — Regressions-Basis)
 

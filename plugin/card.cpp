@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.19.1";
+constexpr wchar_t kVersion[] = L"0.19.2";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -840,9 +840,9 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.19.1)", L"Versionshinweise (0.19.1)"),
-            tr(L"Highlights of LuzLink 0.19.1 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.19.1 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        add(K::ReleaseNotes, tr(L"Release notes (0.19.2)", L"Versionshinweise (0.19.2)"),
+            tr(L"Highlights of LuzLink 0.19.2 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.19.2 — Enter kopiert den Link zur GitHub-Release-Seite."));
         if (!view_->session || !view_->guest) {
             add(K::Header, tr(L"Your addresses", L"Deine Adressen"), L"");
             for (const auto& a : view_->addresses) {
@@ -2922,8 +2922,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.19.1")) {
-            say(tr(L"Copied release URL for v0.19.1", L"Release-Link zu v0.19.1 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.19.2")) {
+            say(tr(L"Copied release URL for v0.19.2", L"Release-Link zu v0.19.2 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -4686,17 +4686,17 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.19.1  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.19.1  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.19.2  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.19.2  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• S1.11 Rooms, Friends Online & 5-Tab F4 Card (Spielen · Koop · Verbindung · Einstellungen · Diagnose): short 6-digit rooms (BitTorrent DHT + LAN), DPAPI friends.dat with live online/hosting presence & requests, invite decline actions, Card::K uint16_t & ~50 bilingual EN/DE status messages.\n"
-                L"• EntitySync 512 & Police Combat Sub-Sync (S3.1/S3.4): raises per-side budget to 512 entities (160 ambient, 384 scanner hits), two-pass priority scheduling so police/mission/partner cars never queue behind traffic, plus combat target/weapon & hostile-NPC hit sync.\n"
-                L"• S14 V2 & S15 + LuzHook Hardening: adds Kiss, Hold Hands, Call Over & GXT prompt labels; fixes 3rd-person phone gating, LuzHook Swiss-table cash lookup, removes blacklisted VI_REQUEST_PED_OUTFIT_ASYNC, adds S11.2 PostFX live hash tracer & smooth vehicle catch-up.\n"
-                L"• Verified offline: 12,279 checks, 35/35 UDP suites ALL PASSED, 500/500 YSC-confirmed natives across 84 files (0 warnings). Requires 0.19.x + bundled LuzHook.dll on both PCs!",
-                L"• S1.11 Räume, Freunde online & 5-Tab-F4-Menü (Spielen · Koop · Verbindung · Einstellungen · Diagnose): 6-stellige Räume (BitTorrent-DHT + LAN), DPAPI-Freundesliste mit Live-Online-Status & Anfragen, Ablehnen-Buttons für Einladungen, Card::K uint16_t & ~50 zweisprachige EN/DE-Meldungen.\n"
-                L"• EntitySync 512 & Polizei-/Kampf-Sync (S3.1/S3.4): 512 Entities pro Seite (160 Ambient, 384 Scanner-Treffer), Zweiphasen-Priorität damit Polizei-/Missions-/Partner-Autos nie hinter Straßenverkehr warten, plus Ziel-/Waffen- & Gegner-Treffer-Sync.\n"
-                L"• S14 V2 & S15 + LuzHook-Härtung: neu Küssen, Hände halten, Herrufen & GXT-Prompts; Third-Person-Handy-Gating korrigiert, LuzHook Swiss-Table-Konto-Scan & gesperrtes VI_REQUEST_PED_OUTFIT_ASYNC entfernt; dazu S11.2 PostFX-Tracer & flüssiges Aufschließen.\n"
-                L"• Offline geprüft: 12.279 Checks, 35/35 UDP-Suiten ALL PASSED, 500/500 YSC-Natives über 84 Dateien (0 Warnungen). Erfordert 0.19.x + aktualisierte LuzHook.dll auf beiden PCs!");
+                L"• OV-28 Wanted Ping-Pong Fix (WantedSync + fakepeer): stops the 3.1 s Shared/Split wanted toast spam in shared vehicles via guest decouple cooldown, host-side split verification & live companion coordinates/sameVehicle state, plus singular '1 star' grammar.\n"
+                L"• OV-29 Reliable Boarding & Collision Fix (Puppet + CompanionBrain): walks closer to vehicle doors, sprints up cleanly, warps cleanly when driving off or falling back across free seats, restores ground collision if disabled, and keeps UI position accurate until seated.\n"
+                L"• Plus all 0.19.1 features: S1.11 6-digit rooms & Friends Online, 5-tab F4 card, EntitySync 512 & police combat sync, S14 V2 & hardened S15 PhoneTrade + LuzHook.dll.\n"
+                L"• Verified offline: 12,290 checks, 35/35 UDP suites ALL PASSED, 500/500 YSC-confirmed natives across 84 files (0 warnings). Compatible with 0.19.x + bundled LuzHook.dll.",
+                L"• OV-28 Fahndungs-Ping-Pong-Fix (WantedSync + fakepeer): stoppt das 3,1-s-Dauer-Spammen von Gemeinsame Fahndung / Getrennte Flucht im Auto durch Entkopplungs-Cooldown, Host-Gegenprüfung & echte Companion-Position/Fahrzeugstatus, plus Singular '1 Stern'.\n"
+                L"• OV-29 Zuverlässiger Auto-Einstieg & Kollision (Puppet + CompanionBrain): Begleiter läuft näher an die Tür, Puppe steigt schneller ein, weicht bei Abfahrt/Sitzblockade sauber per Fallback-Sitz aus, schützt Kollision und meldet erst sitzend 'im Auto'.\n"
+                L"• Inklusive aller 0.19.1-Features: S1.11 6-stellige Räume & Freunde online, 5-Tab-F4-Menü, EntitySync 512 & Polizei-Kampf-Sync, S14 V2 sowie gehärtetes S15 PhoneTrade + LuzHook.dll.\n"
+                L"• Offline geprüft: 12.290 Checks, 35/35 UDP-Suiten ALL PASSED, 500/500 YSC-Natives über 84 Dateien (0 Warnungen). Protokollkompatibel zu 0.19.x + gebündelte LuzHook.dll.");
             break;
         case K::Join:
         case K::Last:

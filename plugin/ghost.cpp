@@ -3660,7 +3660,9 @@ void Ghost::draw(uint32_t now) {
         }
     }
     if (const std::string later = puppet_.takeLaterNote(); !later.empty()) say("puppet " + later);
-    status_.puppetPos = ped.pos;
+    const bool showRealBoardingPos = puppet_.alive() && !puppet_.seated() && !puppet_.farParked() &&
+                                     ped.move == Move::Vehicle && puppet_.boarding();
+    status_.puppetPos = showRealBoardingPos ? puppet_.position() : ped.pos;
     if (puppet_.alive()) {
         status_.puppetEntityPtr = static_cast<uintptr_t>(game::ecs::safeEntityPtr(puppet_.ped()));
         const bool inVeh = (ped.move == Move::Vehicle);
@@ -3807,8 +3809,10 @@ void Ghost::tick() {
             if (wNotice == WantedNotice::CoupledJoin) {
                 const uint8_t st = wanted_.info().stats.authStars;
                 traffic_.note(now, "wanted coupled (" + std::to_string(st) + " stars)");
-                say(german() ? "Gemeinsame Fahndung: " + std::to_string(st) + " Sterne"
-                             : "Shared wanted level: " + std::to_string(st) + " stars",
+                const std::string starsDe = (st == 1) ? "1 Stern" : (std::to_string(st) + " Sterne");
+                const std::string starsEn = (st == 1) ? "1 star" : (std::to_string(st) + " stars");
+                say(german() ? "Gemeinsame Fahndung: " + starsDe
+                             : "Shared wanted level: " + starsEn,
                     true, 2);
             } else if (wNotice == WantedNotice::EscapedTogether) {
                 traffic_.note(now, "wanted cleared together");
@@ -4172,7 +4176,8 @@ void Ghost::tick() {
             sync_.onFrame(now, status_.sample, puppet_.error(), puppet_.errorZ(), puppet_.alive(),
                           status_.peerPaused || story_.view().switching || mission_.shouldReleasePuppet() ||
                               storyCoop_.shouldReleasePuppet(now) || storyCoop_.isSpectating() ||
-                              streaming_.muteSyncMonitor() || presence_.shouldMuteSyncMonitor(now),
+                              puppet_.boarding() || streaming_.muteSyncMonitor() ||
+                              presence_.shouldMuteSyncMonitor(now),
                           sky_.active(), renderedSpeed_);
             if (sync_.checkDue(now)) link_.post(encodeEvent(sync_.makeCheck(now, buildSyncState(now))));
             std::string trans;
@@ -4186,7 +4191,7 @@ void Ghost::tick() {
             const bool muteResync =
                 status_.peerPaused || story_.view().switching || mission_.shouldReleasePuppet() ||
                 storyCoop_.shouldReleasePuppet(now) || storyCoop_.isSpectating() ||
-                streaming_.muteSyncMonitor() || presence_.shouldMuteSyncMonitor(now);
+                puppet_.boarding() || streaming_.muteSyncMonitor() || presence_.shouldMuteSyncMonitor(now);
             if (resync_.onSyncReport(status_.sync, now, muteResync, sky_.active(), shared_.visibleRemoteIds(),
                                      resyncReq)) {
                 link_.post(encodeEvent(resyncReq));

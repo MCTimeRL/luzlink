@@ -8,7 +8,7 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.19.1`** (Protokoll 5: **alle Säulen `S1–S16` + `S1.11` Räume & Freunde online + `EntitySync` 512 / Polizei-Kampf-Sync + `S14 V2` + `S15`/`LuzHook`-Cash-/Outfit-Härtung** · **`12.279` Offline-Checks `0 failed`** · **alle `35 / 35` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`500 / 500` YSC-bestätigte Hashes (`84` Dateien), `0` Fehler** · `LuzHook.dll` (`2.242.048` B) mit `luzhook\tools\test.ps1` `all passed`!). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.19.2`** (Protokoll 5: **`0.19.1` + Live-Fixes `OV-28` Wanted-Ping-Pong & `OV-29` Auto-Einstieg** · **`12.290` Offline-Checks `0 failed`** · **alle `35 / 35` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`500 / 500` YSC-bestätigte Hashes (`84` Dateien, `1.578` Call-Sites), `0` Fehler** · `LuzHook.dll` (`2.242.048` B) mit `luzhook\tools\test.ps1` `all passed`!). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Erster echter 2-PC-Abend (13.12., 23:17 bis 23:37, `0.17.0`, du als Gast): Befunde aus deinem `LuzHook.log`
 
@@ -33,9 +33,9 @@ Bestanden, wenn: Figur, Autos und Passanten beim Nachrücken nicht mehr kurz ein
 
 **Noch gebraucht:** das `LuzHook.log` deiner Freundin von diesem Abend (`mods\Luz\LuzHook.log`, nach einem Neustart unter `mods\Luz\crash\<Datum-Uhrzeit>\`).
 
-### Jetzt dran: Räume, Freunde & Freunde online (`S1.11`/`S1.11b`, neues F4-Menü, bereit in `0.19.1`)
+### Jetzt dran: Live-Abnahme `0.19.2` (`OV-28`/`OV-29` + Räume `R1–R12`, `S1.11`/`S1.11b`)
 
-Gebaut & verifiziert in `0.19.1` (`build`, 14.12., inkl. Freunde online, Einladung-Ablehnen, zweisprachigen Meldungen & `EntitySync` 512 / Polizei-Kampf-Sync): `coretest` `12.279 passed, 0 failed`, alle `35 / 35` `tools/test-*.py` grün (neu: `test-room.py` mit 4 Fällen), Native-Audit `500 / 500` (`0` Fehler). Neu im Spiel zu sehen: bei einer Immobilien-, Missionsflug- oder Aktivitäts-Einladung steht im F4 jetzt auch „… ablehnen“; der Partner bekommt die Absage sofort. **Im Spiel (`R1–R12`) noch offen.** Spiel schließen, dann:
+Gebaut & verifiziert in `0.19.2` (`build`, 14.12., inkl. `OV-28` Fahndungs-Ping-Pong-Fix, `OV-29` Einstiegs-/Kollisions-Fix sowie allem aus `0.19.1`): `coretest` `12.290 passed, 0 failed`, alle `35 / 35` `tools/test-*.py` grün, Native-Audit `500 / 500` (`0` Fehler). **Im Spiel (`FIX28`, `FIX24`, `R1–R12`) testen:** Spiel schließen, dann:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
@@ -72,7 +72,7 @@ dass ich online bin“ an sein (Standard).
 
 ### Pflicht-Vorbereitung vor dem Start der Tests (1 Minute, wichtig!)
 
-1. **Aktuell auf `0.19.1` aktualisieren** (`LuzHook.dll` `2.242.048` B und `LuzLink.asi` `4.632.064` B — **beide PCs müssen auf `0.19.x` sein!**), bei geschlossenem GTA VI:
+1. **Aktuell auf `0.19.2` aktualisieren** (`LuzHook.dll` `2.242.048` B und `LuzLink.asi` `4.634.624` B — **beide PCs müssen auf `0.19.x` sein!**), bei geschlossenem GTA VI:
    ```powershell
    powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
    ```
@@ -85,7 +85,7 @@ dass ich online bin“ an sein (Standard).
 
 ---
 
-## 0. Der perfekte 4-Stufen-Master-Testplan (`0.19.1`)
+## 0. Der perfekte 4-Stufen-Master-Testplan (`0.19.2`)
 
 Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..`, `PT15-01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
 
@@ -100,7 +100,7 @@ Get-ChildItem tools\test-*.py | Sort-Object Name | ForEach-Object {
     if ($LASTEXITCODE -ne 0) { throw "FAILED: $($_.Name)" }
 }
 ```
-- **Bestanden, wenn:** `coretest: 12279 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `500 / 500` YSC-bestätigte Hashes (`84` Dateien) und alle **35/35** `tools/test-*.py`-Suiten grün durchlaufen (`0.19.1` ✓).
+- **Bestanden, wenn:** `coretest: 12290 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `500 / 500` YSC-bestätigte Hashes (`84` Dateien) und alle **35/35** `tools/test-*.py`-Suiten grün durchlaufen (`0.19.2` ✓).
 
 ### Stufe 2 · Der natürliche 1-PC-Alltagstest mit dem NEUEN autonomen Begleiter-`fakepeer` (~15–20 Min)
 
@@ -129,7 +129,7 @@ Starte ein einziges Fenster **ohne `--scenario`** (`.\build\Release\fakepeer.exe
 
 ### Stufe 4 · Der echte 2-PC-Abend & erste gemeinsame Story-Mission (`T42` + Phase C/D, ~30–45 Min)
 
-1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.19.1-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340` für **Privat & Öffentlich**, registriert Discord-URI).
+1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.19.2-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340` für **Privat & Öffentlich**, registriert Discord-URI).
 2. **1-Klick-Beitritt über Discord (`DC04–DC07` / `S1.10`):** Host startet `F4 → Hosten` → schickt in Discord über `+ → Zum Spielen einladen` die grüne Karte → Mitspieler klickt in Discord auf **„Beitreten“** → Sicherheitscode vergleichen.
 3. **20 Min Freeroam + 20 Min echte Story-Mission zu zweit:** Gemeinsam fahren/tauschen (`S4`), Laden überfallen + 50/50-Beute + Polizeiflucht (`S6` + `S3.4`), Laden/Innenraum (`S7` + `S9.2`), `B`-Pings & `Y`-Chat (`S10`), Wiederbeleben (`S5.8`), dann eine komplette Story-Mission vom Host-Start über Cutscene & Ziele bis zum `SaveCheckpoint` (`S8`) durchspielen und auf **beiden** PCs `Diagnose-Bericht speichern`!
 
@@ -670,7 +670,8 @@ Automatisierte Prüfungen: `python -I tools\test-companion.py build/s124`, `pyth
 
 | # | Was tun | Worauf achten | Stand |
 |---|---|---|---|
-| **FIX24** | Mit autonomem `fakepeer` (`27315`) 5× nacheinander in verschiedene Autos (u. a. niedrigen Sportwagen wie Corvette C8) ein- und wieder aussteigen (`OV-24`) | Puppe läuft zur Beifahrertür, öffnet sie und **bleibt nie davor stehen**; falls Animation > `6 s` dauert, greift verifizierter Seat-Warp erst dann und prüft `IS_PED_IN_ANY_VEHICLE`, bis sie sicher auf Sitz `0` sitzt | gebaut (`build/fix_live`), Live-Test offen |
+| **FIX24** | Mit autonomem `fakepeer` (`27315`) 5× nacheinander in verschiedene Autos (u. a. niedrigen Sportwagen wie Corvette C8) ein- und wieder aussteigen (`OV-24` + `OV-29`) | Puppe läuft zur Beifahrertür (`<= 3,6 m` / `<= 2,1 m`), steigt zügig ein, bleibt **nie kollisionslos draußen auf dem Einstiegspunkt stehen** während HUD „im Auto“ meldet; bei Abfahrt greift verifizierter Seat-Warp inkl. freiem Beifahrersitz-Fallback | in `0.19.2` nachgehärtet (`OV-29`), Live-Test offen |
+| **FIX28** | Mit `fakepeer` (`27320`) bei 1+ Fahndungssternen im gemeinsamen Auto `> 200 m` fahren / flüchten (`OV-28`) | Kein 3,1-s-Ping-Pong aus *„Gemeinsame Fahndung: 1 Stern“* / *„Getrennte Flucht“*, korrekter Singular „1 Stern“ | in `0.19.2` behoben (`OV-28`), Live-Test offen |
 | **FIX25** | Verbunden mit `fakepeer` auf `10 m`, `80 m`, `200 m` und `> 350 m` Abstand prüfen: Minimap + Pause-Weltkarte (`OV-25`) | Blip ist auf **Minimap und Weltkarte** dauerhaft sichtbar und bewegt sich mit dem Partner (kein stiller Fehlschlag mehr durch `kPartnerStyle = 1u` / fehlgeschlagenen Style-Lookup); verschwindet spurlos nach `Verlassen` & `Einfg` | gebaut (`build/fix_live`), Live-Test offen |
 | **FIX26** | **Nach 1× Spielneustart & `install.ps1` (`mods\LuzHook.dll` `2.195.968` B!):** Verbunden im belebten Stadtverkehr (F4 → Diagnose → `Geteilte Welt 28/30 akt · Verkehr 24/24`) 2 Minuten fahren und `LuzHook.log` prüfen (`OV-26`) | `Leistung (Frame)` im F4-Diagnose-Tab sinkt von `8,55–19 ms` auf **`< 1,0 ms` Ø (`max < 2,5 ms`)**, keine `PROF slow tick`-Meldungen in `LuzHook.log` (kein `VirtualQuery` mehr in `LuzHook.dll`, gestückelte Ambient-Abtastung) | gebaut (`LuzHook.dll` + `fix_live`), Neustart & Live-Test offen |
 | **FIX27** | **Mit frischem `fakepeer.exe` (`build/fix_live`, `27315`):** In den Niederschlag gehen (F6 / Schaden bis LP ≤ 30) und `fakepeer` wiederbeleben lassen; danach Gegenprobe mit abbrechendem 2.-PC-Revive (`OV-27`) | `WIRD VOM MITSPIELER WIEDERBELEBT...` schließt sauber nach `2,0 s` mit **Aufstehen + 50 % LP + Kontrolle zurück** (`ReviveComplete` eigene `seq`!); bricht/hängt ein Retter > `reviveHoldMs + 4 s`, fällt Opfer aus `BeingRevived` automatisch frei | gebaut (`build/fix_live`), Neustart & Live-Test offen |

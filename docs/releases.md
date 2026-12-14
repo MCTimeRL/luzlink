@@ -6,6 +6,16 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.19.2 · `OV-28` Wanted Ping-Pong Fix & `OV-29` Reliable Vehicle Boarding
+
+**Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.19.2) *(wire-compatible with `0.19.x`; includes verified `LuzHook.dll` `2,242,048` B)*
+
+- 🚨 **`OV-28` Wanted Ping-Pong & Singular Grammar Fix (`core/wanted.*`, `core/companion.h`, `tools/fakepeer.cpp`, `plugin/ghost.cpp`)**: fixes `fakepeer` passing `{0,0,0}` / `sameVehicle=false` in companion mode, adds guest `kDecoupleCooldownMs` (`5,000 ms`) anti-flap protection + host-side spatial validation against contradictory `kWantedFlagSharedVehicle` reports, and corrects `"1 star"` / `"1 Stern"` singular formatting (`tests/wanted.inc` regression check added)
+- 🚗 **`OV-29` Vehicle Boarding & Collision Fix (`core/companion.*`, `plugin/game.*`, `plugin/ghost.cpp`)**: walks `CompanionBrain` right up to the door (`vehApproachM = 3.6 m` → `<= 2.1 m`), speeds up `TASK_ENTER_VEHICLE` (`3.0`), warps immediately when pulling away (`>= 1.5 m/s && > 4.5 m` or `> 7.5 m`), places the ped beside the door before warping with multi-seat fallback + collision recovery, and shows real puppet coords in HUD until seated (`tests/companion.inc` updated)
+- `kLinkVersion = 0x001302` (`0.19.2`), **`12,290` core checks (`0` failed)**, **`35/35` UDP suites `ALL PASSED`**, **`500/500` YSC-confirmed natives across `84` files (`1,578` call sites, `0` warnings)**, manifest `18` pages / `448` `i18n.de` keys (`0` missing), `LuzLink.asi` (`4,634,624` B), `fakepeer.exe` (`1,254,400` B), bundled `LuzHook.dll` (`2,242,048` B, `9/9` `luzhook\tools\test.ps1` `all passed`)
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.19.1 · `S1.11` Rooms & Friends Online, 5-Tab F4 Card, `EntitySync` 512 / Police Combat, `S14 V2` & `S15`/`LuzHook` Hardening
 
 **Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1) *(requires `0.19.x` + bundled `LuzHook.dll` on both PCs)*

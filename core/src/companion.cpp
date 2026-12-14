@@ -427,9 +427,14 @@ void CompanionBrain::tick(uint32_t now, CompanionOutput& out) {
             const Move mv = dist > cfg_.runMaxM ? Move::Sprint : (dist > cfg_.walkSlowdownM ? Move::Run : Move::Walk);
             stepAlongBreadcrumbs(peerPos_, spd, dt, mv);
         } else {
-            vel_ = {};
-            move_ = Move::Still;
-            heading_ = turnTowards(heading_, headingTo(pos_, peerPos_, heading_), 6.f * dt);
+            // OV-29: keep walking right up toward the door while awaiting SeatGrant so client puppet sits cleanly.
+            if (dist > 2.1f) {
+                stepToward(peerPos_, kWalkSpeed, dt, Move::Walk, true);
+            } else {
+                vel_ = {};
+                move_ = Move::Still;
+                heading_ = turnTowards(heading_, headingTo(pos_, peerPos_, heading_), 6.f * dt);
+            }
             if (!lastClaimSentMs_ || timeDiff(now, lastClaimSentMs_) >= static_cast<int32_t>(cfg_.vehClaimRetryMs)) {
                 lastClaimSentMs_ = now ? now : 1u;
                 VehicleActionEvent claim;

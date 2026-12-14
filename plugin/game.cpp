@@ -852,6 +852,7 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
                           boarding_.car != s.vehicle || !ENTITY::DOES_ENTITY_EXIST(veh_))) {
         TASK::CLEAR_PED_TASKS(ped_, FALSE, FALSE);
         boarding_ = {};
+        lastWarpRetryAt_ = 0;
         lastOrder_ = 0;
     }
     if (sharedCar_ && (!ENTITY::DOES_ENTITY_EXIST(veh_) || (veh && sharedCar != veh_))) {
@@ -894,6 +895,9 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
             laterNote_ = note;
         }
     }
+    // OV-29: keep ped globally collidable whenever not intentionally far-parked/frozen/seated.
+    if (!farParked_ && !collisionFrozen_ && !seated_ && ENTITY::GET_ENTITY_COLLISION_DISABLED(ped_))
+        ENTITY::SET_ENTITY_COLLISION(ped_, TRUE, TRUE, FALSE);
     if (local.valid()) {  // the puppet drives your path a moment later: it must not hit you, nor your car
         ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(ped_, local, FALSE);
         if (veh_.valid() && !sharedCar_) ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(veh_, local, FALSE);
@@ -980,36 +984,92 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
             if (occupant.valid() && occupant != ped_) {
                 if (boarding_.car) TASK::CLEAR_PED_TASKS(ped_, FALSE, FALSE);
                 boarding_ = {};
+                lastWarpRetryAt_ = 0;
                 return;
             }
             const bool natural = sharedCar_ && !borrowed_ && !keep_ && !seated_ && seat >= 0;
-            const auto step = boarding_.step(natural ? s.vehicle : 0, seat,
-                natural ? ENTITY::GET_ENTITY_SPEED(veh_) : 0.f, occupant == ped_, nowMs());
+            const Vec3 carAt = veh_.valid() ? fromGame(ENTITY::GET_ENTITY_COORDS(veh_, FALSE)) : veh->pos;
+            const float carSpeed = natural ? ENTITY::GET_ENTITY_SPEED(veh_) : 0.f;
+            const float boardDist = length(at - carAt);
+            // OV-29: warp immediately if the vehicle is pulling away or the puppet lags too far behind to walk up.
+            const float stepSpeed =
+                (natural && boarding_.car == s.vehicle && boarding_.seat == seat &&
+                 ((carSpeed >= 1.5f && boardDist > 4.5f) || boardDist > 7.5f))
+                    ? 3.5f
+                    : carSpeed;
+            const uint32_t bNow = nowMs();
+            const auto step = boarding_.step(natural ? s.vehicle : 0, seat, stepSpeed, occupant == ped_, bNow);
             if (step == BoardingStep::Start) {
+                lastWarpRetryAt_ = 0;
                 TASK::CLEAR_PED_TASKS(ped_, FALSE, FALSE);
-                TASK::TASK_ENTER_VEHICLE(ped_, veh_, static_cast<int>(Boarding::kTimeoutMs), seat, 2.f, 1);
+                TASK::TASK_ENTER_VEHICLE(ped_, veh_, static_cast<int>(Boarding::kTimeoutMs), seat, 3.f, 1);
                 lastOrder_ = 0;
+                lastVelZ_ = veh->vel.z;
+                lastTarget_ = veh->pos;
+                haveTarget_ = true;
                 return;
             }
-            if (step == BoardingStep::Wait) return;
+            if (step == BoardingStep::Wait) {
+                lastVelZ_ = veh->vel.z;
+                lastTarget_ = veh->pos;
+                haveTarget_ = true;
+                return;
+            }
+            int usedSeat = seat;
             if (step == BoardingStep::Warp) {
-                // Cancel the old go-to before warping so it cannot drive the car.
-                if (!borrowed_) TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped_, FALSE, FALSE);
+                if (lastWarpRetryAt_ && timeDiff(bNow, lastWarpRetryAt_) < 200) {
+                    lastVelZ_ = veh->vel.z;
+                    lastTarget_ = veh->pos;
+                    haveTarget_ = true;
+                    return;
+                }
+                // Cancel the old go-to / enter task before warping so it cannot stick outside or drive the car.
+                if (!borrowed_ || boarding_.car) TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped_, FALSE, FALSE);
+                ENTITY::SET_ENTITY_VELOCITY(ped_, Vector3{});
                 lastOrder_ = 0;
-                if (ecs::canUsePedSeat(ped_)) PED::SET_PED_INTO_VEHICLE(ped_, veh_, seat);
-                if (!sharedCar_ || seat == -1) VEHICLE::SET_VEHICLE_ENGINE_ON(veh_, TRUE, TRUE, FALSE);
-                // OV-24: never commit seated_ = true unless the engine actually placed the ped inside veh_.
+                if (boardDist > 4.0f) {
+                    const Vec3 nearDoor = carAt + Vec3{1.5f, 0.f, 0.25f};
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped_, toGame(nearDoor), FALSE, FALSE, FALSE, -1.f);
+                }
+                if (ecs::canUsePedSeat(ped_)) {
+                    PED::SET_PED_INTO_VEHICLE(ped_, veh_, seat);
+                    const bool firstOk =
+                        PED::IS_PED_IN_ANY_VEHICLE(ped_, FALSE, FALSE, FALSE) != FALSE &&
+                        PED::GET_VEHICLE_PED_IS_USING(ped_, FALSE) == veh_;
+                    if (!firstOk && sharedCar_ && seat >= 0) {
+                        const int maxPass = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(veh_), 0,
+                                                       static_cast<int>(kSeatMaxPassenger));
+                        for (int alt = 0; alt < maxPass; ++alt) {
+                            if (alt == seat) continue;
+                            const Entity altOcc = VEHICLE::GET_PED_IN_VEHICLE_SEAT(veh_, alt);
+                            if (altOcc.valid() && altOcc != ped_) continue;
+                            PED::SET_PED_INTO_VEHICLE(ped_, veh_, alt);
+                            if (PED::IS_PED_IN_ANY_VEHICLE(ped_, FALSE, FALSE, FALSE) != FALSE &&
+                                PED::GET_VEHICLE_PED_IS_USING(ped_, FALSE) == veh_) {
+                                usedSeat = alt;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!sharedCar_ || usedSeat == -1) VEHICLE::SET_VEHICLE_ENGINE_ON(veh_, TRUE, TRUE, FALSE);
+                // OV-24 / OV-29: never commit seated_ = true unless the engine actually placed the ped inside veh_.
                 const bool inVehNow =
                     PED::IS_PED_IN_ANY_VEHICLE(ped_, FALSE, FALSE, FALSE) != FALSE &&
                     PED::GET_VEHICLE_PED_IS_USING(ped_, FALSE) == veh_;
                 if (!inVehNow) {
+                    lastWarpRetryAt_ = bNow ? bNow : 1u;
                     boarding_ = {natural ? static_cast<NetId>(s.vehicle) : NetId{0}, seat,
-                                 nowMs() - Boarding::kTimeoutMs};
+                                 bNow - Boarding::kTimeoutMs};
+                    lastVelZ_ = veh->vel.z;
+                    lastTarget_ = veh->pos;
+                    haveTarget_ = true;
                     return;
                 }
+                lastWarpRetryAt_ = 0;
             }
             seated_ = true;
-            seatedSeat_ = seat;
+            seatedSeat_ = usedSeat;
         }
         // S5.3: a passenger aiming out of the car, renewed now and then (the point moves with the car).
         if (aimMode_ == AimMode::Vehicle && !borrowed_ && seated_ && (!vehAimAt_ || timeDiff(nowMs(), vehAimAt_) >= 600)) {
@@ -1637,6 +1697,7 @@ void Puppet::destroy() {
     give_.cancel();
     sharedCarWaitAt_ = 0;
     boarding_ = {};
+    lastWarpRetryAt_ = 0;
     setPaused(false);
     endPosture();
     farParked_ = false;

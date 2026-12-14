@@ -116,6 +116,7 @@ static void testCompanion() {
         peer.vehicle = 42;
         peer.seat = 0;
         bot.onPeerPed(peer, 1100);
+        CHECK(!bot.inSharedVehicle());
         out = {};
         bot.tick(1150, out);
         CHECK(bot.state() == CompanionState::ApproachingVehicle);
@@ -125,16 +126,26 @@ static void testCompanion() {
             CHECK(out.vehicleActions[0].netId == 42u);
             CHECK((out.vehicleActions[0].flags & kVehActFallbackAny) != 0);
         }
+        const uint32_t claimSeq = out.vehicleActions.empty() ? 1u : out.vehicleActions[0].seq;
+        // OV-29: continues closing distance from ~3.4 m toward the door while awaiting SeatGrant.
+        const float distBefore = length(bot.position() - peer.pos);
+        out = {};
+        bot.tick(1183, out);
+        CHECK(length(bot.position() - peer.pos) <= distBefore);
+        out = {};
+        bot.tick(1190, out);
+        CHECK(!bot.inSharedVehicle());
 
         // Peer grants front passenger seat (seat = 0).
         VehicleActionEvent gr;
         gr.kind = VehicleActionKind::SeatGrant;
         gr.netId = 42;
-        gr.seq = out.vehicleActions.empty() ? 1u : out.vehicleActions[0].seq;
+        gr.seq = claimSeq;
         gr.seat = 0;
         CompanionOutput rxOut;
         bot.onVehicleAction(gr, 1200, rxOut);
         CHECK(bot.state() == CompanionState::RidingPassenger);
+        CHECK(bot.inSharedVehicle());
         CHECK(bot.stats().ridesJoined == 1u);
 
         // While riding: PedState carries sharedVehicle=true, vehicle=42, seat=1 (passenger+1), no ghost car.
@@ -171,6 +182,7 @@ static void testCompanion() {
         out = {};
         bot.tick(2850, out);  // 650 ms after 2200 -> sends SeatRelease
         CHECK(bot.state() == CompanionState::Idle);
+        CHECK(!bot.inSharedVehicle());
         CHECK(out.vehicleActions.size() == 1u);
         if (!out.vehicleActions.empty())
             CHECK(out.vehicleActions[0].kind == VehicleActionKind::SeatRelease);

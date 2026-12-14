@@ -6,6 +6,16 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.19.2 · `OV-28` Fahndungs-Ping-Pong-Fix & `OV-29` Zuverlässiger Auto-Einstieg
+
+**Release Candidate** · 14. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.19.2) *(protokollkompatibel zu `0.19.x`; inkl. geprüfter `LuzHook.dll` `2.242.048` B)*
+
+- 🚨 **`OV-28` Fahndungs-Ping-Pong- & Singular-Fix (`core/wanted.*`, `core/companion.h`, `tools/fakepeer.cpp`, `plugin/ghost.cpp`)**: `fakepeer` speist im Companion-Modus jetzt `companion.position()` und `inSharedVehicle()` ein statt `{0,0,0}`/`false`; `WantedSync` schützt per Gast-`kDecoupleCooldownMs` (`5000 ms`) sowie Host-Plausibilitätsprüfung gegen widersprechende `kWantedFlagSharedVehicle`-Berichte; Singular `"1 Stern"` / `"1 star"` ergänzt (`tests/wanted.inc`-Regressionstest)
+- 🚗 **`OV-29` Zuverlässiger Auto-Einstieg & Kollisionsschutz (`core/companion.*`, `plugin/game.*`, `plugin/ghost.cpp`)**: `CompanionBrain` läuft bis `3,6 m` / `<= 2,1 m` an die Tür heran; `Puppet::apply()` nutzt Einstiegstempo `3,0`, sofortigen Warp beim Losfahren (`>= 1,5 m/s && > 4,5 m` oder `> 7,5 m`), Vorpositionierung neben die Tür inkl. Beifahrer-Ausweichsitz, Kollisions-Schutz sowie echte UI-Position bis zum Sitzen (`tests/companion.inc` erweitert)
+- `kLinkVersion = 0x001302` (`0.19.2`), **`12.290` Core-Checks (`0` Fehler)**, **`35/35` UDP-Suiten `ALL PASSED`**, **`500/500` YSC-Natives über `84` Dateien (`1.578` Call-Sites, `0` Warnungen)**, Manifest `18` Seiten / `448` `i18n.de`-Keys (`0` fehlend), `LuzLink.asi` (`4.634.624` B), `fakepeer.exe` (`1.254.400` B), gebündelte `LuzHook.dll` (`2.242.048` B, `9/9` `luzhook\tools\test.ps1` `all passed`)
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.19.1 · `S1.11` Räume & Freunde online, 5-Tab-F4-Menü, `EntitySync` 512 / Polizei-Kampf-Sync, `S14 V2` & `S15`/`LuzHook`-Härtung
 
 **Release Candidate** · 14. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1) *(erfordert `0.19.x` + gebündelte `LuzHook.dll` auf beiden PCs)*

@@ -2522,11 +2522,13 @@ int main(int argc, char** argv) {
             ws.now = now;
             ws.localStars = wantedLocalStars;
             ws.localSpotted = wantedLocalStars > 0;
-            ws.localPos = stand ? standAt : anchor;
+            const bool useCompPos = companionMode && companion.state() != CompanionState::Uninitialized;
+            ws.localPos = useCompPos ? companion.position() : (stand ? standAt : anchor);
             ws.crimePos = ws.localPos;
             ws.hasCrimePos = true;
             ws.hasPeer = havePeerPos;
             ws.peerPos = lastPeerPos;
+            ws.sameVehicle = companionMode && companion.inSharedVehicle();
             ws.suspended = pausedNow;
             const WantedCommands wc = wantedSync.tick(ws, wantedCfg);
             if (wc.applyStars) wantedLocalStars = wc.targetStars;

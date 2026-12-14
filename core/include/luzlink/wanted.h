@@ -135,6 +135,7 @@ public:
     static constexpr uint32_t kSpottedDebounceMs = 500;
     static constexpr uint32_t kCrimeReportCooldownMs = 400;
     static constexpr uint32_t kBringHeatCooldownMs = 2000;
+    static constexpr uint32_t kDecoupleCooldownMs = 5000;
     static constexpr uint32_t kGuestReapplyMs = 1200;
 
     explicit WantedSync(bool host = true) : host_(host) {}
@@ -197,6 +198,7 @@ private:
     uint32_t lastCrimeSentAt_ = 0;
     uint8_t lastReportedStars_ = 0;
     uint32_t lastBringHeatAt_ = 0;
+    uint32_t decoupleCooldownUntil_ = 0;
     uint32_t lastReapplyAt_ = 0;
 
     // Sequence tracking.

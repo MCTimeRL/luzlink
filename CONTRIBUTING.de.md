@@ -32,7 +32,7 @@ Deutsch und Englisch sind überall willkommen.
 
 ## 🧪 Testen
 
-Hier wird Hilfe am dringendsten gebraucht. Die [Test-Übersicht](docs/ingame-tests.md) listet **265+ klassische Testfälle** sowie die **`0.19.1`**-Räume/Freunde (**R1–R12**), Spawn-/Paritätsprüfungen, Handy-Handel (**PT15**), natives Fokusmenü (**IN14**), Karten-UI (**UI16**), Vorab-Checkliste (**PF01**) und die wichtigen Nachtests (**FIX24–27**).
+Hier wird Hilfe am dringendsten gebraucht. Die [Test-Übersicht](docs/ingame-tests.md) listet **265+ klassische Testfälle** sowie die **`0.19.2`**-Räume/Freunde (**R1–R12**), **`OV-28`/`OV-29`**-Nachtests (**FIX28**), Spawn-/Paritätsprüfungen, Handy-Handel (**PT15**), natives Fokusmenü (**IN14**), Karten-UI (**UI16**), Vorab-Checkliste (**PF01**) und die wichtigen Nachtests (**FIX24–27**).
 
 1. **Fall auswählen** und in den [vorhandenen Berichten](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+Playtest) nachsehen. Ein zweiter unabhängiger Versuch ist trotzdem willkommen.
 2. **Aufbau notieren**: LuzLink-Version auf beiden PCs, Spiel-Build, LAN oder Internet, ein PC oder zwei.
