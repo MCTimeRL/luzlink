@@ -1,8 +1,10 @@
 #include "dialogue.h"
+#include "gxt_hook.h"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 
 namespace luzlink::game {
@@ -23,6 +25,44 @@ bool readIniBool(const std::wstring& ini, const wchar_t* key, bool def) {
 
 void writeIniBool(const std::wstring& ini, const wchar_t* key, bool val) {
     if (!ini.empty()) WritePrivateProfileStringW(L"story", key, val ? L"1" : L"0", ini.c_str());
+}
+
+uint32_t unfinalizeJoaat(uint32_t h) {
+    h *= 0x3FFF8001u;
+    h ^= (h >> 11);
+    h ^= (h >> 22);
+    h *= 0x38E38E39u;
+    return h;
+}
+
+std::string cleanGxtSubtitle(const char* raw) {
+    if (!raw || !raw[0]) return {};
+    const char* s = raw;
+    while (*s && std::isspace(static_cast<unsigned char>(*s))) ++s;
+    size_t len = std::strlen(s);
+    while (len > 0 && std::isspace(static_cast<unsigned char>(s[len - 1]))) --len;
+    if (len < 4 || len > 220) return {};
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x20 || s[i] == '_' || s[i] == '<' || s[i] == '>' || s[i] == '$' || s[i] == '~') return {};
+    }
+    return std::string(s, len);
+}
+
+std::string lookupSubtitleBySpeechCtx(uint32_t ctx) {
+    if (ctx == 0) return {};
+    if (const char* hit = GxtTextHook::lookupGxtHash(ctx)) {
+        std::string clean = cleanGxtSubtitle(hit);
+        if (!clean.empty()) return clean;
+    }
+    const uint32_t unfin = unfinalizeJoaat(ctx);
+    if (unfin != 0 && unfin != ctx) {
+        if (const char* hit = GxtTextHook::lookupGxtHash(unfin)) {
+            std::string clean = cleanGxtSubtitle(hit);
+            if (!clean.empty()) return clean;
+        }
+    }
+    return {};
 }
 
 }  // namespace
@@ -74,6 +114,10 @@ void DialogueController::onConnected(bool host, uint32_t now) {
     lastPhoneMode_ = 0;
     speechReplayed_ = 0;
     speechSilent_ = 0;
+    recentSubHash_ = 0;
+    recentSubAtMs_ = 0;
+    recentSubConsumed_ = true;
+    recentSubText_.clear();
     sync_.reset(host, now);
     sync_.configure(cfg_);
 }
@@ -81,6 +125,14 @@ void DialogueController::onConnected(bool host, uint32_t now) {
 void DialogueController::onLeave(uint32_t now) {
     sessionActive_ = false;
     lastPhoneMode_ = 0;
+    if (captureEnabled_) {
+        GxtTextHook::setSubtitleCapture(false);
+        captureEnabled_ = false;
+    }
+    recentSubHash_ = 0;
+    recentSubAtMs_ = 0;
+    recentSubConsumed_ = true;
+    recentSubText_.clear();
     sync_.reset(host_, now);
     sync_.configure(cfg_);
 }
@@ -89,8 +141,16 @@ void DialogueController::reset(bool host, uint32_t now) {
     host_ = host;
     sessionActive_ = false;
     lastPhoneMode_ = 0;
+    if (captureEnabled_) {
+        GxtTextHook::setSubtitleCapture(false);
+        captureEnabled_ = false;
+    }
     speechReplayed_ = 0;
     speechSilent_ = 0;
+    recentSubHash_ = 0;
+    recentSubAtMs_ = 0;
+    recentSubConsumed_ = true;
+    recentSubText_.clear();
     sync_.reset(host, now);
     sync_.configure(cfg_);
 }
@@ -159,6 +219,27 @@ void DialogueController::tick(Link& link, Entity puppet, const std::string& loca
 
     sync_.tick(now);
 
+    const bool wantCapture = cfg_.enabled && cfg_.subtitles && !suspended;
+    if (wantCapture != captureEnabled_) {
+        GxtTextHook::setSubtitleCapture(wantCapture);
+        captureEnabled_ = wantCapture;
+    }
+    if (wantCapture) {
+        for (int i = 0; i < 8; ++i) {
+            uint32_t h = 0;
+            char buf[256] = {};
+            if (!GxtTextHook::popRecentSubtitle(&h, buf, sizeof(buf))) break;
+            std::string clean = cleanGxtSubtitle(buf);
+            if (clean.empty()) continue;
+            if (clean != recentSubText_ || timeDiff(now, recentSubAtMs_) >= 2500) {
+                recentSubHash_ = h;
+                recentSubAtMs_ = now;
+                recentSubText_ = std::move(clean);
+                recentSubConsumed_ = false;
+            }
+        }
+    }
+
     if (!suspended && (nextPollAt_ == 0 || timeDiff(now, nextPollAt_) >= 0)) {
         nextPollAt_ = now + 500;  // 2 Hz max (< 0.05 ms)
         const Entity me = activeLocalPed();
@@ -167,16 +248,24 @@ void DialogueController::tick(Link& link, Entity puppet, const std::string& loca
         const bool scripted = readScriptedSpeechPlaying(me);
         const uint8_t phoneMode = readPhoneMode(me);
         lastPhoneMode_ = phoneMode;
-        const uint32_t ctx = (anyConv || pedConv || scripted || phoneMode > 0) && exists(me) ? lastSpeech(me) : 0;
+        const bool anyDlg = anyConv || pedConv || scripted || phoneMode > 0;
+        const uint32_t ctx = anyDlg && exists(me) ? lastSpeech(me) : 0;
+        const uint32_t voiceHash = (ctx != 0 && exists(me)) ? activeVoice(me) : 0;
+        std::string resolvedText = lookupSubtitleBySpeechCtx(ctx);
+        if (resolvedText.empty() && anyDlg && !recentSubConsumed_ && !recentSubText_.empty() &&
+            timeDiff(now, recentSubAtMs_) >= 0 && timeDiff(now, recentSubAtMs_) <= 2500) {
+            resolvedText = recentSubText_;
+            recentSubConsumed_ = true;
+        }
         const std::string who = localSpeaker.empty() ? (host_ ? "Host" : "Gast") : localSpeaker;
-        sync_.observeLocal(anyConv || pedConv, scripted, ctx, phoneMode, who, now);
+        sync_.observeLocal(anyConv || pedConv, scripted, ctx, phoneMode, who, now, resolvedText, voiceHash);
     }
 
-    // Optional local speech replay attempt on partner puppet (fallback subtitle always stays visible!).
+    // Local 3D speech replay on partner puppet + real localized subtitles when available.
     if (!suspended && cfg_.speechReplay) {
         for (const auto& req : sync_.drainSpeechReplays()) {
             if (req.speechContext != 0 && exists(puppet)) {
-                if (speak(puppet, req.speechContext)) speechReplayed_++;
+                if (speak(puppet, req.speechContext, req.voiceHash)) speechReplayed_++;
                 else speechSilent_++;
             } else {
                 speechSilent_++;

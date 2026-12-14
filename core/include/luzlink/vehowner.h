@@ -72,6 +72,7 @@ const char* carjackDenyReasonName(CarjackDenyReason r);
 struct PersonalVehRecord {
     uint64_t model = 0;
     uint32_t baseItem = 0;
+    uint32_t presetHash = 0;
     uint8_t dirt = 0;
     int8_t windowTint = -1;
     uint32_t plateType = 0;

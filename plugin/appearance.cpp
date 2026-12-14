@@ -23,6 +23,10 @@ constexpr uint64_t kGetEquippedItemKitDataForPed = 0x21657BA953693A3Bull;
 constexpr uint64_t kRequestOutfitCollection = 0xF3C87E2F9F2FF6B1ull;
 constexpr uint64_t kInsertOutfitCollectionItem = 0x702229C7017811F7ull;
 constexpr uint64_t kForceApplyOutfitFromCollection = 0x445E49C55E96BD9Eull;
+constexpr uint64_t kFetchOutfitCollectionKitsAsync = 0x7CB2C44217AD78A0ull;
+constexpr uint64_t kAddInventoryItemToPed = 0xCB938A84ADA7AA53ull;
+constexpr uint64_t kHasOutfitRequestLoaded = 0xFCB8DFE9665755DBull;
+constexpr uint64_t kReleaseOutfitRequest = 0x73D9CF64D8561193ull;
 constexpr uint64_t kReleaseOutfitCollection = 0x8D7FC24751107432ull;
 constexpr uint64_t kRequestOutfitPreload = 0xF2713A2FA9ED06ECull;
 constexpr uint64_t kSetPresetOutfitForPed = 0x047A20AA90AD25A6ull;
@@ -51,11 +55,13 @@ constexpr uint64_t kClearPedBloodDamage = 0x5A5BA7E8701DD98Aull;
 
 using GetKitsFn = int (*)(Ped, LhOutfitKit*, int);
 using ApplyKitsFn = BOOL (*)(Ped, uint32_t, const LhOutfitKit*, int, int);
+using PollOutfitsFn = void (*)();
 
 struct BridgeFns {
     bool resolved = false;
     GetKitsFn getKits = nullptr;
     ApplyKitsFn applyKits = nullptr;
+    PollOutfitsFn pollOutfits = nullptr;
 };
 
 BridgeFns& bridge() {
@@ -65,6 +71,7 @@ BridgeFns& bridge() {
         if (HMODULE h = GetModuleHandleW(L"LuzHook.dll")) {
             b.getKits = reinterpret_cast<GetKitsFn>(GetProcAddress(h, "getPedOutfitKits"));
             b.applyKits = reinterpret_cast<ApplyKitsFn>(GetProcAddress(h, "applyPedOutfitKits"));
+            b.pollOutfits = reinterpret_cast<PollOutfitsFn>(GetProcAddress(h, "pollPendingOutfits"));
         }
     }
     return b;
@@ -118,6 +125,64 @@ int fallbackGetPedOutfitKits(Ped ped, LhOutfitKit* out, int cap) {
     return static_cast<int>(count);
 }
 
+struct FallbackPendingCol {
+    bool active = false;
+    Ped ped{};
+    int32_t col = -1;
+    uint64_t reqHandle = 0;
+    uint64_t addHandle = 0;
+    uint64_t createdMs = 0;
+    uint64_t equippedAtMs = 0;
+    bool equippedAfterLoad = false;
+};
+
+FallbackPendingCol g_fbPendingOutfits[16];
+
+void fbReleaseSlot(FallbackPendingCol& s) {
+    if (s.reqHandle != 0 && nativeExists(kReleaseOutfitRequest)) {
+        MISC::_RELEASE_OUTFIT_REQUEST(s.reqHandle & 0xFFFFFFFFull, static_cast<int>((s.reqHandle >> 32) & 0xFFFFFFFFull));
+    }
+    if (s.addHandle != 0 && nativeExists(kReleaseOutfitRequest)) {
+        MISC::_RELEASE_OUTFIT_REQUEST(s.addHandle & 0xFFFFFFFFull, static_cast<int>((s.addHandle >> 32) & 0xFFFFFFFFull));
+    }
+    if (static_cast<int16_t>(s.col) != -1 && nativeExists(kReleaseOutfitCollection)) {
+        _UNNAMED::_RELEASE_OUTFIT_COLLECTION(s.col);
+    }
+    s = FallbackPendingCol{};
+}
+
+void fbPumpPendingOutfits(const Ped* releaseForPed) {
+    const uint64_t now = GetTickCount64();
+    const bool hasLoaded = nativeExists(kHasOutfitRequestLoaded);
+    const bool hasAddInv = nativeExists(kAddInventoryItemToPed);
+    for (FallbackPendingCol& s : g_fbPendingOutfits) {
+        if (!s.active) continue;
+        if (releaseForPed && s.ped.a == releaseForPed->a && s.ped.b == releaseForPed->b) {
+            fbReleaseSlot(s);
+            continue;
+        }
+        const uint64_t age = now >= s.createdMs ? (now - s.createdMs) : 0;
+        if (!s.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(s.ped) || age >= 2500) {
+            fbReleaseSlot(s);
+            continue;
+        }
+        bool loaded = false;
+        if (s.reqHandle != 0 && hasLoaded) {
+            loaded = MISC::_HAS_OUTFIT_REQUEST_LOADED(s.reqHandle & 0xFFFFFFFFull,
+                                                       static_cast<int>((s.reqHandle >> 32) & 0xFFFFFFFFull)) != 0;
+        } else if (age >= 250) {
+            loaded = true;
+        }
+        if (loaded && !s.equippedAfterLoad && hasAddInv) {
+            s.equippedAfterLoad = true;
+            s.equippedAtMs = now;
+            const uint64_t h = _UNNAMED::_ADD_INVENTORY_ITEM_TO_PED(s.ped, s.col, 0, 0);
+            if (s.addHandle == 0) s.addHandle = h;
+        }
+        if (s.equippedAfterLoad && age >= 1200 && now >= s.equippedAtMs + 450) fbReleaseSlot(s);
+    }
+}
+
 BOOL fallbackApplyPedOutfitKits(Ped ped, uint32_t baseOutfitHash, const LhOutfitKit* kits, int count, int flags) {
     if (!ecs::canApplyOutfitCollection(ped) || count < 0 || (count > 0 && !kits)) return FALSE;
     if (baseOutfitHash == 0 && count == 0) return FALSE;
@@ -125,21 +190,78 @@ BOOL fallbackApplyPedOutfitKits(Ped ped, uint32_t baseOutfitHash, const LhOutfit
         !nativeExists(kForceApplyOutfitFromCollection) || !nativeExists(kReleaseOutfitCollection))
         return FALSE;
 
+    fbPumpPendingOutfits(&ped);
+
     if (baseOutfitHash != 0 && nativeExists(kRequestOutfitPreload)) {
         (void)MISC::_REQUEST_OUTFIT_PRELOAD(static_cast<int>(baseOutfitHash));
     }
     const int col = PLAYER::_REQUEST_OUTFIT_COLLECTION();
     if (static_cast<int16_t>(col) == -1) return FALSE;
 
+    int inserted = 0;
     const int n = std::min<int>(count, static_cast<int>(kMaxOutfitKits));
     for (int i = 0; i < n; ++i) {
         if (kits[i].kit == 0) continue;
         const uint64_t packed = static_cast<uint64_t>(kits[i].kit) | (static_cast<uint64_t>(kits[i].variant) << 32);
-        (void)MISC::_INSERT_OUTFIT_COLLECTION_ITEM(col, packed);
+        if (MISC::_INSERT_OUTFIT_COLLECTION_ITEM(col, packed)) {
+            ++inserted;
+        } else if (kits[i].variant != 0) {
+            const uint64_t packedZero = static_cast<uint64_t>(kits[i].kit);
+            if (MISC::_INSERT_OUTFIT_COLLECTION_ITEM(col, packedZero)) ++inserted;
+        }
+        if (kits[i].extra != 0 && kits[i].extra != kits[i].kit) {
+            const uint64_t packedExtra = static_cast<uint64_t>(kits[i].extra);
+            if (MISC::_INSERT_OUTFIT_COLLECTION_ITEM(col, packedExtra)) ++inserted;
+        }
     }
-    const BOOL ok = MISC::_FORCE_APPLY_OUTFIT_FROM_COLLECTION_TO_PED(col, static_cast<uint64_t>(baseOutfitHash), ped, flags);
+    const BOOL filtered = MISC::_FORCE_APPLY_OUTFIT_FROM_COLLECTION_TO_PED(col, static_cast<uint64_t>(baseOutfitHash), ped, flags);
+
+    BOOL applied = FALSE;
+    uint64_t reqHandle = 0;
+    uint64_t addHandle = 0;
+    if ((filtered || inserted > 0) && nativeExists(kFetchOutfitCollectionKitsAsync) &&
+        nativeExists(kAddInventoryItemToPed)) {
+        reqHandle = MISC::_FETCH_OUTFIT_COLLECTION_KITS_ASYNC(col, 0, 0);
+        addHandle = _UNNAMED::_ADD_INVENTORY_ITEM_TO_PED(ped, col, 0, 0);
+        applied = TRUE;
+    }
+    if (!applied && baseOutfitHash != 0) {
+        if (nativeExists(kSetPresetOutfitForPed) && PED::_SET_PRESET_OUTFIT_FOR_PED(ped, static_cast<int>(baseOutfitHash))) {
+            applied = TRUE;
+        }
+    }
+    if (applied) {
+        FallbackPendingCol* dst = nullptr;
+        FallbackPendingCol* oldest = &g_fbPendingOutfits[0];
+        for (FallbackPendingCol& s : g_fbPendingOutfits) {
+            if (!s.active) {
+                dst = &s;
+                break;
+            }
+            if (s.createdMs < oldest->createdMs) oldest = &s;
+        }
+        if (!dst) {
+            fbReleaseSlot(*oldest);
+            dst = oldest;
+        }
+        dst->active = true;
+        dst->ped = ped;
+        dst->col = col;
+        dst->reqHandle = reqHandle;
+        dst->addHandle = addHandle;
+        dst->createdMs = GetTickCount64();
+        dst->equippedAtMs = 0;
+        dst->equippedAfterLoad = false;
+        return TRUE;
+    }
+    if (reqHandle != 0 && nativeExists(kReleaseOutfitRequest)) {
+        MISC::_RELEASE_OUTFIT_REQUEST(reqHandle & 0xFFFFFFFFull, static_cast<int>((reqHandle >> 32) & 0xFFFFFFFFull));
+    }
+    if (addHandle != 0 && nativeExists(kReleaseOutfitRequest)) {
+        MISC::_RELEASE_OUTFIT_REQUEST(addHandle & 0xFFFFFFFFull, static_cast<int>((addHandle >> 32) & 0xFFFFFFFFull));
+    }
     _UNNAMED::_RELEASE_OUTFIT_COLLECTION(col);
-    return ok;
+    return applied;
 }
 
 int readKits(Ped ped, std::vector<OutfitKit>& out) {
@@ -204,12 +326,24 @@ bool applyPedOutfitKitsBridge(Entity ped, uint32_t baseOutfitHash, const std::ve
             return true;
         }
     }
-    if (baseOutfitHash != 0 && nativeExists(kSetPresetOutfitForPed)) {
-        PED::_SET_PRESET_OUTFIT_FOR_PED(ped, static_cast<int>(baseOutfitHash));
-        if (methodOut) *methodOut = "preset";
+    if (baseOutfitHash != 0 && applyKits(ped, baseOutfitHash, {}, 0)) {
+        if (methodOut) *methodOut = "base-via-collection";
         return true;
     }
+    if (baseOutfitHash != 0 && nativeExists(kSetPresetOutfitForPed)) {
+        if (PED::_SET_PRESET_OUTFIT_FOR_PED(ped, static_cast<int>(baseOutfitHash))) {
+            if (methodOut) *methodOut = "preset";
+            return true;
+        }
+    }
+    if (methodOut) *methodOut = "none";
     return false;
+}
+
+void pollPendingOutfitsBridge() {
+    auto& b = bridge();
+    if (b.pollOutfits) b.pollOutfits();
+    fbPumpPendingOutfits(nullptr);
 }
 
 void AppearanceSync::load(const std::wstring& iniPath) {
@@ -250,12 +384,21 @@ void AppearanceSync::reset() {
     lastMethod_.clear();
     probeReadLogs_ = 0;
     probeApplyLogs_ = 0;
+    verifyPedA_ = 0;
+    verifyPedB_ = 0;
+    verifyRevision_ = 0;
+    verifyAtMs_ = 0;
+    verifyTries_ = 0;
 }
 
 void AppearanceSync::onSessionOrBodyChange() {
     sender_.forceResend();
     applier_.invalidatePed();
     forceRead_ = true;
+    verifyPedA_ = verifyPedB_ = 0;
+    verifyRevision_ = 0;
+    verifyAtMs_ = 0;
+    verifyTries_ = 0;
 }
 
 bool AppearanceSync::readLocalPed(Entity ped, uint32_t nowMs, AppearanceState& out) {
@@ -279,7 +422,7 @@ bool AppearanceSync::readLocalPed(Entity ped, uint32_t nowMs, AppearanceState& o
     const bool hashesChanged = !haveLocal_ || s.model != lastLocal_.model || s.outfitHash != lastLocal_.outfitHash ||
                                s.appearanceHash != lastLocal_.appearanceHash ||
                                s.perscharOutfitHash != lastLocal_.perscharOutfitHash;
-    const bool kitsDue = forceRead_ || hashesChanged || !lastKitsReadMs_ || timeDiff(nowMs, lastKitsReadMs_) >= 15000;
+    const bool kitsDue = forceRead_ || hashesChanged || !lastKitsReadMs_ || timeDiff(nowMs, lastKitsReadMs_) >= 1500;
     if (kitsDue) {
         (void)readKits(ped, s.kits);
         lastKitsReadMs_ = nowMs ? nowMs : 1u;
@@ -355,26 +498,37 @@ void AppearanceSync::onRemoteTimed(const AppearanceState& s) {
 }
 
 bool AppearanceSync::applyOutfitToPed(Entity ped, const AppearanceState& target, std::string& methodOut) {
-    const uint32_t baseOutfit = target.outfitHash ? target.outfitHash : target.perscharOutfitHash;
+    // When full kit list is present and outfitHash == 0, apply the equipped kit collection directly rather than
+    // letting stock perscharOutfitHash reset custom clothes. Only fall back to perschar when kits are empty/rejected.
+    const uint32_t primaryBase = target.outfitHash ? target.outfitHash : (target.kits.empty() ? target.perscharOutfitHash : 0u);
 
-    // 1. Primary path: temporary outfit collection with base outfit + every equipped kit (clothing/hair/tattoo/jewelry/glasses).
-    if (baseOutfit != 0 || !target.kits.empty()) {
-        if (applyKits(ped, baseOutfit, target.kits, 0)) {
-            methodOut = baseOutfit != 0 && !target.kits.empty() ? "collection+base"
-                      : !target.kits.empty()                    ? "collection"
-                                                                : "base-via-collection";
+    // 1. Primary path: temporary outfit collection with explicit outfitHash + every equipped kit (clothing/hair/tattoo/jewelry/glasses).
+    if (primaryBase != 0 || !target.kits.empty()) {
+        if (applyKits(ped, primaryBase, target.kits, 0)) {
+            methodOut = primaryBase != 0 && !target.kits.empty() ? "collection+base"
+                      : !target.kits.empty()                     ? "collection"
+                                                                 : "base-via-collection";
             return true;
         }
-        // 2. If base+kits rejected (e.g. outfitHash not valid on this ped's table), try collection-only kits.
-        if (baseOutfit != 0 && !target.kits.empty() && applyKits(ped, 0, target.kits, 0)) {
+        // 2. If base+kits rejected, try collection-only kits OR fallback perschar+kits.
+        if (primaryBase != 0 && !target.kits.empty() && applyKits(ped, 0, target.kits, 0)) {
             methodOut = "collection-only";
+            return true;
+        }
+        if (primaryBase == 0 && target.perscharOutfitHash != 0 && !target.kits.empty() &&
+            applyKits(ped, target.perscharOutfitHash, target.kits, 0)) {
+            methodOut = "collection+perschar";
             return true;
         }
     }
 
-    // 3. Scalar fallback: PED::_SET_PRESET_OUTFIT_FOR_PED (never mutates story PERSCHAR records).
-    if (baseOutfit != 0 && nativeExists(kSetPresetOutfitForPed)) {
-        if (PED::_SET_PRESET_OUTFIT_FOR_PED(ped, static_cast<int>(baseOutfit))) {
+    const uint32_t fallbackBase = target.outfitHash ? target.outfitHash : target.perscharOutfitHash;
+    // 3. Scalar fallback: _REQUEST_OUTFIT_PRELOAD + _SET_PRESET_OUTFIT_FOR_PED (never mutates story PERSCHAR or zero-delegate async).
+    if (fallbackBase != 0) {
+        if (nativeExists(kRequestOutfitPreload)) {
+            (void)MISC::_REQUEST_OUTFIT_PRELOAD(static_cast<int>(fallbackBase));
+        }
+        if (nativeExists(kSetPresetOutfitForPed) && PED::_SET_PRESET_OUTFIT_FOR_PED(ped, static_cast<int>(fallbackBase))) {
             methodOut = "preset";
             return true;
         }
@@ -432,9 +586,49 @@ void AppearanceSync::applySurfaceToPed(Entity ped, const SurfaceState& s, const 
 }
 
 void AppearanceSync::tickPuppet(Entity puppetPed, uint32_t playoutMs, bool timed, uint32_t nowMs) {
+    pollPendingOutfitsBridge();
     if (!cfg_.enabled || !puppetPed.valid() || !ENTITY::DOES_ENTITY_EXIST(puppetPed)) return;
     const AppearanceState* target = track_.sample(playoutMs, timed);
     if (!target) return;
+
+    // Post-stream readback verification (~650 ms after outfit apply): if async equip didn't stick, re-trigger apply.
+    if (verifyAtMs_ != 0 && verifyPedA_ == puppetPed.a && verifyPedB_ == puppetPed.b &&
+        verifyRevision_ == target->revision && timeDiff(nowMs, verifyAtMs_) >= 0) {
+        verifyAtMs_ = 0;
+        std::vector<OutfitKit> actualKits;
+        uint32_t actualOutfit = 0;
+        const int actualN = readPedOutfitKitsBridge(puppetPed, actualKits, &actualOutfit, nullptr);
+        bool mismatch = false;
+        if (!target->kits.empty()) {
+            if (actualN <= 0) {
+                mismatch = true;
+            } else {
+                size_t overlap = 0;
+                for (const OutfitKit& tk : target->kits) {
+                    for (const OutfitKit& ak : actualKits) {
+                        if (ak.kit == tk.kit) {
+                            ++overlap;
+                            break;
+                        }
+                    }
+                }
+                const size_t minNeeded = std::min<size_t>(target->kits.size(), 4);
+                if (overlap < minNeeded && actualKits.size() != target->kits.size()) mismatch = true;
+            }
+        } else if (target->outfitHash != 0 && actualOutfit != target->outfitHash) {
+            mismatch = true;
+        }
+        if (mismatch && verifyTries_ < 4) {
+            ++verifyTries_;
+            char wb[192];
+            std::snprintf(wb, sizeof(wb),
+                          "LuzLink: appearance verify mismatch rev #%u (try=%u): target kits=%zu actual=%d outfit=0x%08X",
+                          target->revision, static_cast<unsigned>(verifyTries_), target->kits.size(), actualN,
+                          actualOutfit);
+            logLine(wb);
+            applier_.forceReapplyOutfit();
+        }
+    }
 
     const uint64_t pedModel = modelOf(puppetPed);
     const AppearancePlan p = applier_.plan(puppetPed.a, puppetPed.b, pedModel, *target, true, nowMs, cfg_);
@@ -446,6 +640,16 @@ void AppearanceSync::tickPuppet(Entity puppetPed, uint32_t playoutMs, bool timed
         std::string method;
         outfitOk = applyOutfitToPed(puppetPed, *target, method);
         lastMethod_ = method;
+        if (outfitOk) {
+            if (verifyPedA_ != puppetPed.a || verifyPedB_ != puppetPed.b || verifyRevision_ != target->revision) {
+                verifyTries_ = 0;
+            }
+            verifyPedA_ = puppetPed.a;
+            verifyPedB_ = puppetPed.b;
+            verifyRevision_ = target->revision;
+            verifyAtMs_ = nowMs + 650u;
+            if (verifyAtMs_ == 0) verifyAtMs_ = 1u;
+        }
         if (cfg_.probe) logProbeApply(puppetPed, *target, method, outfitOk);
     }
 

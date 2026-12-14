@@ -284,6 +284,45 @@ void Ghost::storyAction(uint32_t generation, bool accept) {
         say(german() ? "Story gestoppt. Spielstand oder Sicherung fehlt." : "Story stopped. Save or backup unavailable.",true,2);
 }
 
+bool Ghost::offerHostStoryAuto(uint32_t now) {
+    // S8.1*/S3.9: Auto-offer the Host's committed SARC slot once per session when flow/story digests diverge.
+    // Disk read happens strictly outside netLock_.
+    std::unique_lock<std::recursive_mutex> lock(netLock_);
+    if (source_ != Source::Net || link_.state() != Link::State::Connected || !link_.encrypted() || guest_ ||
+        storyAutoOfferTried_ || story_.view().switching || status_.peerPaused ||
+        story_.view().phase != StoryPhase::Idle || !storyCoop_.config().saveStaging) {
+        return false;
+    }
+    const auto scStats = storyCoop_.info(now).stats;
+    const bool mismatch = worldState_.info().stats.storyMismatch ||
+                          (scStats.flowDigestKnown && !scStats.flowDigestMatch);
+    if (!mismatch) return false;
+    storyAutoOfferTried_ = true;
+    const auto session = link_.peerSession();
+    const uint32_t gen = link_.generation();
+    lock.unlock();
+
+    char path[4096]{};
+    const int n = getSavesPath(path, sizeof(path));
+    StoryBytes bytes;
+    if (n > 0 && n < int(sizeof(path))) {
+        bytes = readStorySlot(std::filesystem::path(std::u8string(path, path + n)));
+    }
+    if (bytes.empty()) return false;
+
+    lock.lock();
+    if (source_ != Source::Net || link_.state() != Link::State::Connected || !link_.encrypted() || guest_ ||
+        session != link_.peerSession() || gen != link_.generation() || story_.view().switching ||
+        status_.peerPaused || story_.view().phase != StoryPhase::Idle) {
+        return false;
+    }
+    if (!story_.offer(std::move(bytes), game::nowMs())) return false;
+    say(german() ? "Story-Fortschritt weicht ab - Host-Spielstand automatisch bereitgestellt (F4 -> Story übernehmen)."
+                 : "Story progress differs - Host save automatically offered (F4 -> Accept Story).",
+        true, 0);
+    return true;
+}
+
 void Ghost::handsUp() {
     const Entity me = game::activeLocalPed();
     bool allowLockon = false;
@@ -723,13 +762,13 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
         const game::LocalFrameCache& lf = game::localFrame();
         const float distM = lf.meValid ? length(puppet_.position() - lf.myPos) : 0.f;
         if (!speech_.onRemote(e, distM, now)) return;
-        const bool ok = game::speak(puppet_.ped(), e.context);
+        const bool ok = game::speak(puppet_.ped(), e.context, e.voiceHash);
         speech_.noteReplayResult(ok);
         if (speechLogs_ < 40) {
             speechLogs_++;
             char b[140];
-            std::snprintf(b, sizeof b, "LuzLink: speech (S2.8): rx 0x%08X (%.1f m) -> %s", e.context, distM,
-                          ok ? "played" : "silent");
+            std::snprintf(b, sizeof b, "LuzLink: speech (S2.8): rx 0x%08X voice 0x%08X (%.1f m) -> %s", e.context,
+                          e.voiceHash, distM, ok ? "played" : "silent");
             logLine(b);
         }
         break;
@@ -1138,14 +1177,16 @@ void Ghost::sendSpeech(uint32_t now) {
     if (!speechOn_ || source_ != Source::Net || link_.state() != Link::State::Connected) return;
     if (speechChecked_ && timeDiff(now, speechChecked_) < 100) return;
     speechChecked_ = now;
-    const uint32_t said = game::lastSpeech(game::localFrame().me);
+    const Entity me = game::localFrame().me;
+    const uint32_t said = game::lastSpeech(me);
+    const uint32_t voiceHash = said ? game::activeVoice(me) : 0;
     SpeechEvent ev{};
-    if (!speech_.observeLocal(said, now, ev)) return;
+    if (!speech_.observeLocal(said, now, ev, voiceHash)) return;
     link_.post(encodeEvent(ev));
     if (speechLogs_ < 40) {
         speechLogs_++;
-        char b[96];
-        std::snprintf(b, sizeof b, "LuzLink: speech (S2.8): sent 0x%08X", ev.context);
+        char b[112];
+        std::snprintf(b, sizeof b, "LuzLink: speech (S2.8): sent 0x%08X voice 0x%08X", ev.context, ev.voiceHash);
         logLine(b);
     }
 }
@@ -2869,6 +2910,8 @@ void Ghost::setHudEdgeArrows(bool on) {
 
 void Ghost::reset() {
     story_.start(!guest_);
+    storyAutoOfferTried_ = false;
+    storyAutoStaged_ = false;
     speech_.reset();
     puppet_.resetLookStats();
     animTrack_.clear();
@@ -3497,7 +3540,12 @@ void Ghost::draw(uint32_t now) {
     if (peerVitals_.valid()) puppet_.setVitals(peerVitals_.current());
     const Entity localPed = game::localFrame().me;
     renderedSpeed_ = lengthXY(hasVeh ? veh.vel : ped.vel);
-    puppet_.apply(ped, hasVeh ? &veh : nullptr, mode_, localPed, pose, gestures_, sharedCar);
+    const Description* vehDesc =
+        (source_ == Source::Net && ped.sharedVehicle && hasVeh && ped.vehicle != 0)
+            ? shared_.findDescription(ped.vehicle)
+            : nullptr;
+    puppet_.apply(ped, hasVeh ? &veh : nullptr, mode_, localPed, pose, gestures_, sharedCar, vehDesc,
+                  source_ == Source::Net && ped.sharedVehicle);
     if (puppet_.alive() && !(source_ == Source::Net && status_.peerPaused)) {
         appearance_.tickPuppet(puppet_.ped(), t, source_ != Source::Net, now);
     }
@@ -3725,11 +3773,24 @@ void Ghost::tick() {
                                [this](const std::string& t, bool pop, int tone) { say(t, pop, tone); });
             }
             const uint32_t cpBefore = storyCoop_.info(now).stats.checkpointsSynced;
+            const game::StoryCoopController::BlipExcludeContext blipEx{
+                comms_.partnerBlipHandle(),
+                comms_.markerBlipHandle(),
+                mapUi_.hud().ownWpActive,
+                mapUi_.hud().ownWpPos,
+            };
             storyCoop_.tick(
                 link_, shared_, now, true, mission_.active(), suspended, [this](Vec3 pos) { return flyToPosition(pos); },
-                [this](const std::string& en, const std::string& de, int tone) { say(german() ? de : en, true, tone); });
+                [this](const std::string& en, const std::string& de, int tone) { say(german() ? de : en, true, tone); },
+                blipEx);
             if (storyCoop_.info(now).stats.checkpointsSynced != cpBefore) {
                 presentation_.onCheckpointTransition(now);
+            }
+            if (guest_ && state.phase == StoryPhase::Ready && !storyAutoStaged_ && story_.guestSlot()) {
+                storyAutoStaged_ = true;
+                storyCoop_.stageHostSave(
+                    story_.guestSlot(), now,
+                    [this](const std::string& en, const std::string& de, int tone) { say(german() ? de : en, true, tone); });
             }
             presence_.tick(link_, now, true, mission_.active(), suspended, puppet_.ped(),
                            [this](const std::string& en, const std::string& de, int tone) {
@@ -3878,6 +3939,9 @@ void Ghost::tick() {
         status_.interactionCfg = interaction_.config();
         status_.interactionFrame = interaction_.frame();
         status_.interactionStats = interaction_.stats();
+    }
+    if (netConnected && !guest_ && !storyAutoOfferTried_) {
+        offerHostStoryAuto(now);
     }
     // S15: In-Game Smartphone, BuckMe Co-op & Cross-Save Trade Bridge (runs OUTSIDE netLock_ — safe for giveWeapon!).
     {

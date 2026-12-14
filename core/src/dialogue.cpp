@@ -34,12 +34,6 @@ uint16_t clampDuration(uint16_t ms) {
     return std::clamp(ms, kMinSubtitleDurationMs, kMaxSubtitleDurationMs);
 }
 
-std::string formatSpeechFallback(uint32_t ctx) {
-    char b[64];
-    std::snprintf(b, sizeof(b), "Dialogzeile (#%08X)", ctx);
-    return b;
-}
-
 }  // namespace
 
 const char* dialogueOpName(DialogueOp op) {
@@ -75,6 +69,7 @@ std::vector<uint8_t> encodeEvent(const DialogueEvent& e) {
         w.u8(e.flags);
         writeBounded(w, e.speaker, kMaxDialogueSpeakerBytes);
         writeBounded(w, e.text, kMaxDialogueTextBytes);
+        if (e.voiceHash != 0) w.u32(e.voiceHash);
         break;
     case DialogueOp::ConversationEnd:
         w.u32(e.conversationId);
@@ -118,6 +113,7 @@ bool decodeEvent(const std::vector<uint8_t>& message, DialogueEvent& out) {
         e.flags = r.u8();
         if (!readBounded(r, e.speaker, kMaxDialogueSpeakerBytes)) return false;
         if (!readBounded(r, e.text, kMaxDialogueTextBytes)) return false;
+        if (r.ok() && !r.atEnd()) e.voiceHash = r.u32();
         if (!r.ok() || !r.atEnd()) return false;
         if (e.durationMs < kMinSubtitleDurationMs || e.durationMs > kMaxSubtitleDurationMs) return false;
         if (e.text.empty() && e.speechContext == 0) return false;
@@ -155,6 +151,7 @@ void DialogueSync::reset(bool host, uint32_t /*now*/) {
     localConvClearPending_ = false;
     localConvClearSince_ = 0;
     lastLocalSpeechCtx_ = 0;
+    lastLocalText_.clear();
     localPhone_ = false;
     localPhoneMode_ = 0;
     localPhoneClearPending_ = false;
@@ -259,7 +256,8 @@ void DialogueSync::setLocalPhone(bool onPhone, uint8_t phoneMode, const std::str
 }
 
 void DialogueSync::observeLocal(bool inConversation, bool scriptedSpeech, uint32_t speechContext, uint8_t phoneMode,
-                                const std::string& localSpeaker, uint32_t now) {
+                                const std::string& localSpeaker, uint32_t now, const std::string& resolvedText,
+                                uint32_t voiceHash) {
     if (!cfg_.enabled) return;
 
     // 1. Phone call state transitions (mode > 0 indicates active mobile phone UI/call in GTA VI).
@@ -299,22 +297,30 @@ void DialogueSync::observeLocal(bool inConversation, bool scriptedSpeech, uint32
             ev.conversationId = localConvId_;
             localConvId_ = 0;
             lastLocalSpeechCtx_ = 0;
+            lastLocalText_.clear();
             queueOutgoing(ev);
         }
+    } else if (!localPhone_) {
+        lastLocalText_.clear();
     }
 
-    // 3. New spoken context hash during active conversation / phone call -> emit DialogueOp::Line.
-    if ((convActive || localPhone_) && speechContext != 0 && speechContext != lastLocalSpeechCtx_) {
-        lastLocalSpeechCtx_ = speechContext;
+    // 3. New spoken context hash or captured localized text during active conversation / phone call.
+    const bool hasNewCtx = speechContext != 0 && speechContext != lastLocalSpeechCtx_;
+    const bool hasNewText = !resolvedText.empty() && resolvedText != lastLocalText_;
+    if ((convActive || localPhone_) && (hasNewCtx || hasNewText)) {
+        if (speechContext != 0) lastLocalSpeechCtx_ = speechContext;
+        if (!resolvedText.empty()) lastLocalText_ = resolvedText;
+        const uint32_t replayCtx = hasNewCtx ? speechContext : (hasNewText && lastLocalSpeechCtx_ == 0 ? speechContext : 0);
         const uint8_t flags = static_cast<uint8_t>((scriptedSpeech ? kDlgFlagScripted : 0u) |
-                                                   (localPhone_ ? kDlgFlagPhone : 0u) | kDlgFlagSpeechHint);
-        sendLine(localSpeaker.empty() ? "Partner" : localSpeaker, formatSpeechFallback(speechContext), speechContext,
-                 kDefaultSubtitleDurationMs, flags, now);
+                                                   (localPhone_ ? kDlgFlagPhone : 0u) |
+                                                   (replayCtx != 0 ? kDlgFlagSpeechHint : 0u));
+        sendLine(localSpeaker.empty() ? "Partner" : localSpeaker, resolvedText, replayCtx,
+                 kDefaultSubtitleDurationMs, flags, now, voiceHash);
     }
 }
 
 bool DialogueSync::sendLine(const std::string& speaker, const std::string& text, uint32_t speechContext,
-                            uint16_t durationMs, uint8_t flags, uint32_t now) {
+                            uint16_t durationMs, uint8_t flags, uint32_t now, uint32_t voiceHash) {
     if (!cfg_.enabled) return false;
     if (text.empty() && speechContext == 0) return false;
     if (!allowRate(now)) return false;
@@ -327,7 +333,8 @@ bool DialogueSync::sendLine(const std::string& speaker, const std::string& text,
     ev.durationMs = clampDuration(durationMs);
     ev.flags = static_cast<uint8_t>(flags | (speechContext != 0 ? kDlgFlagSpeechHint : 0u));
     ev.speaker = trimUtf8(speaker.empty() ? "Partner" : speaker, kMaxDialogueSpeakerBytes);
-    ev.text = trimUtf8(text.empty() ? formatSpeechFallback(speechContext) : text, kMaxDialogueTextBytes);
+    ev.text = trimUtf8(text, kMaxDialogueTextBytes);
+    ev.voiceHash = voiceHash;
     queueOutgoing(ev);
     stats_.linesSent++;
     return true;
@@ -355,10 +362,10 @@ bool DialogueSync::onEvent(const DialogueEvent& ev, uint32_t now) {
             subtitle_.durationMs = clampDuration(ev.durationMs);
             subtitle_.flags = ev.flags;
             subtitle_.speaker = ev.speaker.empty() ? "Partner" : ev.speaker;
-            subtitle_.text = ev.text.empty() ? formatSpeechFallback(ev.speechContext) : ev.text;
+            subtitle_.text = ev.text;  // Never invent raw hex fallback banners when only voice context arrived
         }
         if (cfg_.speechReplay && ev.speechContext != 0) {
-            replays_.push_back({ev.seq, ev.speechContext, now});
+            replays_.push_back({ev.seq, ev.speechContext, now, ev.voiceHash});
             stats_.speechReplaysQueued++;
         }
         return true;

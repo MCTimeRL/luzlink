@@ -215,6 +215,7 @@ std::vector<uint8_t> entityPacket(const EntityMessage& m, bool event) {
             w.u8(desc.flags);
             if (desc.flags & kDescHasVehicleMods) {
                 w.u32(desc.baseItem);
+                w.u32(desc.presetHash);
                 w.u8(desc.dirt);
                 w.u8(static_cast<uint8_t>(desc.windowTint));
                 w.u32(desc.plateType);
@@ -298,6 +299,7 @@ bool readEntity(const std::vector<uint8_t>& data, bool event, EntityMessage& out
             if ((m.desc.flags & kDescAnimal) && (m.desc.flags & kDescHasPedKits)) return false;
             if (m.desc.flags & kDescHasVehicleMods) {
                 m.desc.baseItem = r.u32();
+                m.desc.presetHash = r.u32();
                 m.desc.dirt = r.u8();
                 m.desc.windowTint = static_cast<int8_t>(r.u8());
                 m.desc.plateType = r.u32();

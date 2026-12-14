@@ -10,7 +10,7 @@
 namespace luzlink {
 
 // LuzLink's own version, major << 16 | minor << 8 | patch, as LuzHook writes its own.
-constexpr uint32_t kLinkVersion = 0x001100;  // 0.17.0: 2-PC copy/paste & IP display, S14 GXT/Viewport VODKA fix, rad/deg rotations, YSC 477/477
+constexpr uint32_t kLinkVersion = 0x001200;  // 0.18.0: Outfit/hair/nails, vehicle mods, world blips, suppressor, props, smooth walk & real subtitles
 
 std::string versionText(uint32_t v);  // "0.7.0"; "?" for 0
 

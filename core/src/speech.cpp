@@ -26,7 +26,7 @@ bool SpeechSync::rememberDedup(uint32_t key) {
     return true;
 }
 
-bool SpeechSync::observeLocal(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent) {
+bool SpeechSync::observeLocal(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent, uint32_t voiceHash) {
     if (!cfg_.enabled) return false;
     if (!baselineCaptured_) {
         baselineCaptured_ = true;
@@ -50,17 +50,17 @@ bool SpeechSync::observeLocal(uint32_t contextHash, uint32_t now, SpeechEvent& o
     lastSentCtx_ = contextHash;
     stats_.sent++;
     stats_.lastSentContext = contextHash;
-    outEvent = SpeechEvent{contextHash, now};
+    outEvent = SpeechEvent{contextHash, now, voiceHash};
     return true;
 }
 
-bool SpeechSync::makeTestEvent(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent) {
+bool SpeechSync::makeTestEvent(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent, uint32_t voiceHash) {
     if (!cfg_.enabled || contextHash == 0) return false;
     lastSentAt_ = now ? now : 1u;
     lastSentCtx_ = contextHash;
     stats_.sent++;
     stats_.lastSentContext = contextHash;
-    outEvent = SpeechEvent{contextHash, now};
+    outEvent = SpeechEvent{contextHash, now, voiceHash};
     return true;
 }
 

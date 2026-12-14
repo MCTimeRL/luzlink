@@ -182,23 +182,48 @@ static void testDialogueAndSaveSync() {
         host.reset(true, 1000);
         guest.reset(false, 1000);
 
-        // Host enters phone call + scripted conversation with speech hash.
-        host.observeLocal(true, true, 0x12345678u, 2, "Jason", 1100);
+        // Voice hash + real localized subtitle vs empty-text ambient context (no raw Dialog #... banner).
+        DialogueEvent voicedLine{};
+        voicedLine.op = DialogueOp::Line;
+        voicedLine.seq = 100;
+        voicedLine.conversationId = 2;
+        voicedLine.speechContext = 0x55AA1122u;
+        voicedLine.durationMs = 4000;
+        voicedLine.speaker = "Jason";
+        voicedLine.text = "Echter Untertitel";
+        voicedLine.voiceHash = 0x99887766u;
+        DialogueEvent voicedDec{};
+        CHECK(decodeEvent(encodeEvent(voicedLine), voicedDec));
+        CHECK(voicedDec.voiceHash == 0x99887766u && voicedDec.text == "Echter Untertitel");
+
+        // Host enters phone call + scripted conversation with speech hash, no GXT text.
+        host.observeLocal(true, true, 0x12345678u, 2, "Jason", 1100, "", 0xABCDEF12u);
         auto out = host.drainOutgoing();
         CHECK(out.size() == 3);
         CHECK(out[0].op == DialogueOp::PhoneCallStart);
         CHECK(out[1].op == DialogueOp::ConversationStart);
-        CHECK(out[2].op == DialogueOp::Line && out[2].speechContext == 0x12345678u);
+        CHECK(out[2].op == DialogueOp::Line && out[2].speechContext == 0x12345678u &&
+              out[2].text.empty() && out[2].voiceHash == 0xABCDEF12u);
 
         for (const auto& ev : out) CHECK(guest.onEvent(ev, 1120));
         // Duplicate seq blocked cleanly.
         CHECK(!guest.onEvent(out[2], 1130));
         CHECK(guest.stats().dupesBlocked == 1);
         CHECK(guest.peerPhone().active && guest.peerPhone().caller == "Jason");
-        CHECK(guest.activeSubtitle().active && guest.activeSubtitle().speechContext == 0x12345678u);
+        CHECK(guest.activeSubtitle().active && guest.activeSubtitle().speechContext == 0x12345678u &&
+              guest.activeSubtitle().text.empty());
 
         auto replays = guest.drainSpeechReplays();
-        CHECK(replays.size() == 1 && replays[0].speechContext == 0x12345678u);
+        CHECK(replays.size() == 1 && replays[0].speechContext == 0x12345678u &&
+              replays[0].voiceHash == 0xABCDEF12u);
+
+        // Next line WITH resolved localized text populates activeSubtitle().text without duplicating audio trigger.
+        host.observeLocal(true, true, 0x12345678u, 2, "Jason", 1300, "Wir gehen rein.", 0xABCDEF12u);
+        auto outSub = host.drainOutgoing();
+        CHECK(outSub.size() == 1 && outSub[0].text == "Wir gehen rein.");
+        CHECK(guest.onEvent(outSub[0], 1320));
+        CHECK(guest.activeSubtitle().text == "Wir gehen rein.");
+        CHECK(guest.drainSpeechReplays().empty());
 
         // Subtitle expires cleanly across 32-bit timer wraparound!
         const uint32_t wrapT = 0xFFFFF800u;

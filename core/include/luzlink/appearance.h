@@ -185,6 +185,7 @@ class AppearanceApplier {
 public:
     void reset();
     void invalidatePed();
+    void forceReapplyOutfit() { hasAppliedOutfit_ = false; }
 
     // Decides what needs to be applied to (pedA, pedB, pedModel) right now. Never mutates story PERSCHAR records.
     AppearancePlan plan(uint64_t pedA, uint64_t pedB, uint64_t pedModel, const AppearanceState& target, bool hasTarget,

@@ -18,7 +18,8 @@ namespace luzlink {
 
 // Verified GTA VI 1.0.2.1 currency & fwui binding hashes (docs/research/handy.md & ysc-natives-1.0.2.1.md).
 constexpr uint32_t kPhoneCashItemHash = 0x7C407083u;       // joaat("currency_cash")
-constexpr uint32_t kPhoneSlotPocketHash = 0x7B78A969u;     // joaat("pocket") — green HUD cash
+constexpr uint32_t kPhoneSlotPocketHash = 0xA20ABAC2u;     // joaat("pocket") — green HUD carried cash
+constexpr uint32_t kPhoneSlotPocketLegacyHash = 0x7B78A969u; // legacy alias accepted for backwards compatibility
 constexpr uint32_t kPhoneSlotBankHash = 0x33D93B8Cu;       // joaat("bank_checking") — purple BuckMe balance
 constexpr uint32_t kPhoneToastBuckMeHash = 0x3EB4E114u;    // joaat("buckme")
 constexpr uint32_t kPhoneToastPocketHash = 0xA20ABAC2u;    // joaat("pocket")
@@ -270,11 +271,19 @@ struct PhoneTradeView {
     bool buckMeActive = false;
     bool appOpen = false;          // our luzui smartphone app is currently open
     uint8_t activeTab = 0;         // 0 BuckMe Co-op, 1 Weapons & Ammo, 2 Partner & Menus
-    bool tilesInjected = false;    // true when native 3D tiles are live; false -> safe context prompt fallback
+    bool tilesInjected = false;    // true when Row-4 homescreen tiles (native VM or in-phone fallback) are active
+    bool nativeVmTiles = false;    // true when native UiHomeScreenApp._homeScreenDynamicAppList injection succeeded
+    bool buckMePartnerInjected = false; // true when native UiPaymentApp._payees injection succeeded
+    int32_t focusedTileIdx = -1;   // native UiHomeScreenApp._focusedIndex (-1 unknown)
     int32_t luzLinkTileIdx = -1;
     int32_t luzMenuTileIdx = -1;
     bool hasScreenRect = false;    // projected 3D phone display bounds (normalized 0..1)
-    float phoneX0 = 0.72f, phoneY0 = 0.34f, phoneX1 = 0.94f, phoneY1 = 0.92f;
+    bool hasWorldQuad = false;     // true when worldCorners[] can be re-projected live on D2D1 render thread
+    bool phoneQuadFromProp = false;// true = physical 3D phone prop, false = bone/viewport fallback
+    Vec3 worldCorners[4]{};        // TL, TR, BR, BL corners of the physical phone glass screen
+    float phoneX0 = 0.36f, phoneY0 = 0.14f, phoneX1 = 0.60f, phoneY1 = 0.91f;
+    uint8_t clockHour = 12;
+    uint8_t clockMinute = 0;
 
     // Cash balances (O(1) split).
     bool hasPocket = false;

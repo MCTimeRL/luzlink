@@ -211,10 +211,17 @@ private:
     bool phoneLmbWasDown_ = false;
     double lastPhoneClickAt_ = -10.0;
     float phoneAnimAmt_ = 0.f;
+    int phoneHoverSlot_ = -1;       // -1 none, 14 LuzLink Row-4 Col-3, 15 LuzMenu Row-4 Col-4
+    int phoneTab1Scroll_ = 0;       // First visible index rendered in Tab 1 list
     D2D1_RECT_F phoneRectTileLuzLink_{};
     D2D1_RECT_F phoneRectTileLuzMenu_{};
     D2D1_RECT_F phoneRectBuckMeBanner_{};
     D2D1_RECT_F phoneRectTabs_[3]{};
+    D2D1_RECT_F phoneRectRows_[4]{};
+    D2D1_RECT_F phoneRectBankCard_{};
+    D2D1_RECT_F phoneRectPocketCard_{};
+    D2D1_RECT_F phoneRectListItems_[8]{};
+    D2D1_RECT_F phoneRectMenuItems_[5]{};
     D2D1_RECT_F phoneRectPrimaryBtn_{};
     D2D1_RECT_F phoneRectSecondaryBtn_{};
 };

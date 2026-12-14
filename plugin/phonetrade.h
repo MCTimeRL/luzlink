@@ -94,6 +94,8 @@ private:
     void tryRecoverLedger(Entity me, uint32_t now, const NotifyFn& notify);
 
     void pollPhoneState(Entity me, uint32_t now);
+    void updatePhoneProjection3D(Entity me, uint32_t now);
+    void pollNativeUiBridge(Entity me, uint32_t now);
     void refreshBalances(Entity me, uint32_t now, bool force);
     void refreshLocalInventory(Entity me, uint32_t now, bool force);
     void refreshLuzMenuPresence(uint32_t now, bool force);
@@ -128,7 +130,20 @@ private:
     bool homeScreenActive_ = false;
     bool buckMeActive_ = false;
     bool hasScreenRect_ = false;
-    float phoneX0_ = 0.72f, phoneY0_ = 0.34f, phoneX1_ = 0.94f, phoneY1_ = 0.92f;
+    bool hasWorldQuad_ = false;
+    bool phoneQuadFromProp_ = false;
+    Vec3 worldCorners_[4]{};
+    float phoneX0_ = 0.36f, phoneY0_ = 0.14f, phoneX1_ = 0.60f, phoneY1_ = 0.91f;
+    uint8_t clockHour_ = 12;
+    uint8_t clockMinute_ = 0;
+
+    bool nativeVmTiles_ = false;
+    bool buckMePartnerInjected_ = false;
+    int32_t focusedTileIdx_ = -1;
+    uint32_t loggedGeomMask_ = 0;
+    uint64_t cachedPhoneModel_ = 0;
+    Vec3 cachedPhoneMin_{}, cachedPhoneMax_{};
+    bool hasCachedPhoneDims_ = false;
 
     bool hasPocket_ = false;
     bool hasBank_ = false;

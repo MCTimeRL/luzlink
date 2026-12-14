@@ -14,7 +14,7 @@
 ![Spielversion](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.17.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)
+[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.18.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)
 
 [Features](#features) · [Screenshots](#screenshots) · [Schnellstart](#schnellstart) · [Steuerung](#steuerung) · [Versionen](#versionen) · [Mitmachen](#mitmachen) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.17.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.17.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
+> **LuzLink 0.18.0 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.18.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA. Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
 
 ---
 
@@ -375,7 +375,8 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 
 | Version | Datum | Höhepunkte |
 |---|---|---|
-| **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** · aktuell | 13.12.2026 | Robustes `Strg+V` / `Umschalt+Einfg` / `Enter`-Auto-Paste + Umbruch-`codeIn`, direkte Host-IP-Anzeige (`Öffentlich`/`LAN`), Firewall `Privat & Öffentlich`, Rad/Deg-Fahrzeugrotation & ±180°-Wrap, `477/477` YSC-Natives (`IS_PED_DUCKING`-Blacklist), VODKA `getGameBase()` für `S14`-GXT/Viewport & ruhiges Grüßen (`8.346` Checks, `34/34` UDP-Suiten) |
+| **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** · aktuell | 14.12.2026 | Outfit/Haare/Farbe/Nägel (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), getrenntes Fahrzeug-`presetHash` (`+0x2E4`), asynchrone Spawns (`beginSpawn*`/`pollSpawn`), Polizei-/Missions-Parität & Schalldämpfer-Sync, `32` Welt-Blips & `240` IPLs, Charakter-`voiceHash` + echte GXT-Untertitel, Hand-Props & flüssiges Gehen (`8.394` Checks, `34/34` UDP-Suiten, `499/499` YSC-Natives) |
+| **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** | 13.12.2026 | Robustes `Strg+V` / `Umschalt+Einfg` / `Enter`-Auto-Paste + Umbruch-`codeIn`, direkte Host-IP-Anzeige (`Öffentlich`/`LAN`), Firewall `Privat & Öffentlich`, Rad/Deg-Fahrzeugrotation & ±180°-Wrap, `477/477` YSC-Natives (`IS_PED_DUCKING`-Blacklist), VODKA `getGameBase()` für `S14`-GXT/Viewport & ruhiges Grüßen (`8.346` Checks, `34/34` UDP-Suiten) |
 | **[0.16.2](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)** | 13.12.2026 | Gehärteter S8-Story-Koop: deterministischer ASLR-freier `flowDigest`, echte `getSavesPath`/`getSaveBackups`-Gast-Save-Rückkehr, Preflight `mods\Luz\saves`, `> 120 m & > 160 m/s` Checkpoint-Schutz, Solo-Protagonist- & Blip-Guard (`8.344` Checks, `34/34` UDP-Suiten) |
 | **[0.16.1](https://github.com/acuteflower/luzlink/releases/tag/v0.16.1)** | 13.12.2026 | Flimmerfreie native `TALK`/`TAUNT`-Prompts (`S14`, gepinnte GXT-Hashes + `600 ms` Speech-Silence), S15 Fäuste-Filter `0x5595784F` & Handy-Log, `fakepeer`-Echo-Fix (`34` UDP-Suiten geprüft) |
 | **[0.16.0](https://github.com/acuteflower/luzlink/releases/tag/v0.16.0)** | 13.12.2026 | In-Game-Handy-App, `BuckMe Koop` & Cross-Save-Konto-/Bar-/Waffen+12-Aufsatz-/Munitions-Treuhand (`S15`), `6.797` YSC-RVAs + 2 ABI-Fixes, aktualisierte `LuzHook.dll` & F4-Release-Notes |
@@ -383,15 +384,15 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13.12.2026 | Erster öffentlicher Release Candidate: verschlüsselter Kanal, Rollen, gemeinsame Welt, Gesten, Vitalwerte |
 
-[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.17.0](https://github.com/acuteflower/luzlink/releases/download/v0.17.0/SHA256SUMS.txt)
+[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.18.0](https://github.com/acuteflower/luzlink/releases/download/v0.18.0/SHA256SUMS.txt)
 
 <a name="bekannte-probleme"></a>
 
-### ⚠️ Bekannte Probleme & offene Nachtests (`0.17.0`)
+### ⚠️ Bekannte Probleme & offene Nachtests (`0.18.0`)
 
-Gefunden in früheren `0.14.0`-Tests mit simuliertem Partner. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`) sowie die `1.0.2.1`-Verbindungs-/Rotations-/Native-Audits stecken ab `0.15.0`–`0.17.0` im Paket** (`FIX24` lief in `0.16.2` zweimal sauber im Einstieg/Ausstieg, `FIX26` 13+ Minuten ohne Crash/`PROF slow tick`; `0.17.0` ergänzt zuverlässiges Einfügen, Host-IP-Anzeige, Firewall `Privat+Öffentlich`, Rad/Deg-Rotation, `477/477` YSC-Natives, VODKA `getGameBase()` & `S14`-Fokus-Finish); die offiziellen 2-PC-Kampagnentests und `PT15`-Tests stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Gefunden in früheren `0.14.0`–`0.17.0`-Tests. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`), die `0.17.0`-Verbindungs-/Rotations-Fixes sowie alle `0.18.0`-Paritätsfixes (Outfits/Haare/Nägel, Fahrzeug-Presets/Tuning, asynchrone Spawns, Polizei/Mission, 32 Welt-Blips, 240 IPLs, Stimmen + echte GXT-Untertitel, Hand-Props & flüssiges Gehen) stecken in `0.18.0`**; die offizielle 2-PC-Abnahme auf `0.18.0` und `PT15`-Tests stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Stand in `0.17.0` | Kurzfassung |
+| ID | Stand in `0.18.0` | Kurzfassung |
 |---|---|---|
 | FIX24 | Fix gebaut (Nachtest offen) | `6000 ms`-Einstiegsfenster & Sitzprüfung nach Türöffnen |
 | FIX25 | Fix gebaut (Nachtest offen) | Blip-Style auf verifiziertes `0x1857A152` umgestellt |

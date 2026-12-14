@@ -69,7 +69,8 @@ void sanitizeDescription(Description& d) {
         std::sort(d.modItems.begin(), d.modItems.end());
         d.modItems.erase(std::unique(d.modItems.begin(), d.modItems.end()), d.modItems.end());
         if (d.modItems.size() > kMaxEntityVehicleMods) d.modItems.resize(kMaxEntityVehicleMods);
-        if (d.baseItem != 0 || d.dirt != 0 || d.windowTint >= 0 || d.plateType != 0 || !d.modItems.empty())
+        if (d.baseItem != 0 || d.presetHash != 0 || d.dirt != 0 || d.windowTint >= 0 || d.plateType != 0 ||
+            !d.modItems.empty())
             d.flags |= kDescHasVehicleMods;
         // S4.4: sanitize optional license plate text to up to 8 printable uppercase ASCII characters.
         std::string cleanPlate;
@@ -89,6 +90,7 @@ void sanitizeDescription(Description& d) {
         if (!d.plateText.empty()) d.flags |= kDescHasPlateText;
     } else if (d.kind == Thing::Ped) {
         d.baseItem = 0;
+        d.presetHash = 0;
         d.dirt = 0;
         d.windowTint = -1;
         d.plateType = 0;
@@ -110,6 +112,7 @@ void sanitizeDescription(Description& d) {
         }
     } else {
         d.baseItem = 0;
+        d.presetHash = 0;
         d.dirt = 0;
         d.windowTint = -1;
         d.plateType = 0;
@@ -133,6 +136,7 @@ uint64_t descriptionDigest(const Description& d) {
     fnvMix(h, &clean.flags, sizeof(clean.flags));
     if (clean.flags & kDescHasVehicleMods) {
         fnvMix(h, &clean.baseItem, sizeof(clean.baseItem));
+        fnvMix(h, &clean.presetHash, sizeof(clean.presetHash));
         fnvMix(h, &clean.dirt, sizeof(clean.dirt));
         fnvMix(h, &clean.windowTint, sizeof(clean.windowTint));
         fnvMix(h, &clean.plateType, sizeof(clean.plateType));

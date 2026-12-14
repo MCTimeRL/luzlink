@@ -12,6 +12,7 @@
 #include "economy.h"
 #include "main.h"
 #include "natives.h"
+#include "viewport_proj.h"
 
 namespace luzlink::game {
 namespace {
@@ -23,16 +24,28 @@ constexpr uint32_t kAddReasonDefault = 0xE4DF46D5u;
 constexpr uint32_t kWeaponUnarmedHash = 0xA2719263u;
 constexpr uint32_t kWeaponUnarmedHashAlt = 0xF32D58C4u;
 constexpr uint32_t kWeaponUnarmedHashVi = 0x5595784Fu;  // GTA VI 1.0.2.1 _GET_DEFAULT_UNARMED_WEAPON_HASH
+constexpr uint32_t kBonePhRHandHash = 0x81D2D8BEu;      // joaat("PH_R_Hand")
+constexpr uint32_t kBoneSkelRHandHash = 0xB35ABA83u;    // joaat("SKEL_R_Hand")
 
 constexpr uint64_t kNatInvIdFromPed = 0x5C09919CEC2DCB5Dull;
 constexpr uint64_t kNatInvIsValid = 0x966C9177B27F5C85ull;
+constexpr uint64_t kNatInvGetCharRootGuid = 0x3A4F8A203A40DC55ull;
 constexpr uint64_t kNatInvGetGuidFromItemId = 0xE7A37576779202C1ull;
 constexpr uint64_t kNatInvGetItemCountGuid = 0xFDC7DDEE3681F2DCull;
+constexpr uint64_t kNatInvGetItemCountItem = 0x0368842118780FA2ull;
 constexpr uint64_t kNatInvGetItem = 0x3B546F7668FF1710ull;
 constexpr uint64_t kNatInvGetItemChild = 0xD4C7C4BB3265B7A0ull;
 constexpr uint64_t kNatPhoneTask = 0x7D0DA88AD501AD08ull;
 constexpr uint64_t kNatPhoneActive = 0x7030AF245D52AA90ull;
 constexpr uint64_t kNatPhoneState = 0xA0567FFC02A30D36ull;
+constexpr uint64_t kNatGetPedRightHandEntity = 0x562E4C2A72A20A2Full;
+constexpr uint64_t kNatGetModelDimensions = 0x2FAB58182347222Aull;
+constexpr uint64_t kNatGetOffsetInWorldCoords = 0x4F1ED7B7E7660CD7ull;
+constexpr uint64_t kNatGetScreenCoordFromWorld = 0x3374F13934AF2850ull;
+constexpr uint64_t kNatGetPedBoneCoords = 0xBF1794B1E83F8039ull;
+constexpr uint64_t kNatGetFinalCamCoord = 0x13D4BE90ACAD1FDAull;
+constexpr uint64_t kNatGetClockHours = 0x3D4E6E6637D30DF7ull;
+constexpr uint64_t kNatGetClockMinutes = 0x47DC2440B1E9DDCEull;
 constexpr uint64_t kNatWeapGuidAtAttach = 0xA71ADD9A96D61DDEull;
 constexpr uint64_t kNatWeapCurrentGuid = 0xC498B5E24B6DE1D7ull;
 constexpr uint64_t kNatWeapTypeOfGuid = 0xDCE05283B904C370ull;
@@ -60,6 +73,8 @@ using GetCashSplitFn = int (*)(long long*, long long*);
 using SetCashSlotFn = int (*)(uint32_t, long long);
 using AddCashSlotFn = int (*)(uint32_t, long long, long long*);
 using IsUiBindingRootActiveFn = BOOL (*)(uint32_t);
+using GetUiBindingRootFn = uint64_t (*)(uint32_t);
+using PollNativePhoneUiFn = int (*)(int, int, const char*, int*, int*, int*);
 using LuzMenuIsOpenFn = BOOL (*)();
 using LuzMenuToggleFn = void (*)();
 
@@ -69,6 +84,8 @@ struct HookApi {
     SetCashSlotFn setCashSlot = nullptr;
     AddCashSlotFn addCashSlot = nullptr;
     IsUiBindingRootActiveFn isUiRootActive = nullptr;
+    GetUiBindingRootFn getUiRoot = nullptr;
+    PollNativePhoneUiFn pollPhoneUi = nullptr;
 };
 
 const HookApi& hookApi() {
@@ -80,6 +97,8 @@ const HookApi& hookApi() {
             api.setCashSlot = reinterpret_cast<SetCashSlotFn>(GetProcAddress(h, "setStoryCashSlot"));
             api.addCashSlot = reinterpret_cast<AddCashSlotFn>(GetProcAddress(h, "addStoryCashSlot"));
             api.isUiRootActive = reinterpret_cast<IsUiBindingRootActiveFn>(GetProcAddress(h, "isUiBindingRootActive"));
+            api.getUiRoot = reinterpret_cast<GetUiBindingRootFn>(GetProcAddress(h, "getUiBindingRoot"));
+            api.pollPhoneUi = reinterpret_cast<PollNativePhoneUiFn>(GetProcAddress(h, "pollNativePhoneUi"));
         }
     }
     return api;
@@ -101,40 +120,47 @@ float readIniFloat(const std::wstring& ini, const wchar_t* key, float def) {
     return (end != buf && std::isfinite(v)) ? v : def;
 }
 
-// Pure read-only SEH fallback for g_uiBindingRoots (game + 0x09E24948) if older LuzHook.dll lacks the export.
-bool lookupUiBindingRootSeh(uint32_t keyHash) {
-    if (keyHash == 0 || getGameVersion() != kGameBuild1021) return false;
+// Pure read-only SEH lookup for g_uiBindingRoots (game + 0x09E24948): Abseil 0x190-byte interleaved Swiss groups.
+uint64_t lookupUiBindingRootPtrSeh(uint32_t keyHash) {
+    if (keyHash == 0 || getGameVersion() != kGameBuild1021) return 0;
     const auto base = reinterpret_cast<uintptr_t>(getGameBase());
-    if (base < 0x10000) return false;
+    if (base < 0x10000) return 0;
     __try {
         const auto* tbl = reinterpret_cast<const uint8_t*>(base + kRvaUiBindingRoots);
-        const auto* ctrl = *reinterpret_cast<const uint8_t* const*>(tbl + 0x00);
-        const auto* slots = *reinterpret_cast<const uint8_t* const*>(tbl + 0x08);
-        const uint64_t cap = *reinterpret_cast<const uint64_t*>(tbl + 0x10);
-        if (!ctrl || !slots || cap == 0 || cap > 65536 || (cap & (cap + 1)) != 0) return false;
+        const uint32_t numGroups = *reinterpret_cast<const uint32_t*>(tbl + 0x00);
+        const uintptr_t groupsPtr = *reinterpret_cast<const uintptr_t*>(tbl + 0x08);
+        if (numGroups == 0 || (numGroups & (numGroups - 1)) != 0 || numGroups > 4096u || groupsPtr < 0x10000) return 0;
 
-        const uint64_t h1 = (static_cast<uint64_t>(keyHash) >> 7) & cap;
-        const uint8_t h2 = static_cast<uint8_t>(keyHash & 0x7Fu);
-        const uint64_t maxGroups = (cap + 16) >> 4;
-        for (uint64_t step = 0; step <= maxGroups && step < 64; ++step) {
-            const uint64_t gBase = (h1 + step * 16) & cap;
+        uint32_t h = keyHash;
+        h ^= h >> 16;
+        h *= 0x85EBCA6Bu;
+        h ^= h >> 13;
+        h *= 0xC2B2AE35u;
+        h ^= h >> 16;
+        const uint8_t tag = static_cast<uint8_t>(h & 0x7Fu);
+        const uint32_t mask = numGroups - 1u;
+        uint32_t g = (h >> 7) & mask;
+        const uint32_t maxSteps = std::min<uint32_t>(numGroups, 64u);
+
+        for (uint32_t step = 0; step < maxSteps; ++step, g = (g + 1u) & mask) {
+            const uint8_t* grp = reinterpret_cast<const uint8_t*>(groupsPtr + static_cast<uintptr_t>(g) * 0x190u);
             bool sawEmpty = false;
-            for (uint64_t j = 0; j < 16; ++j) {
-                const uint64_t idx = (gBase + j) & cap;
-                const uint8_t c = ctrl[idx];
-                if (c == h2) {
-                    const uint32_t k = *reinterpret_cast<const uint32_t*>(slots + idx * 16);
-                    const uint64_t v = *reinterpret_cast<const uint64_t*>(slots + idx * 16 + 8);
-                    if (k == keyHash && v >= 0x10000) return true;
+            for (int s = 0; s < 16; ++s) {
+                const uint8_t c = grp[s];
+                if (c == tag) {
+                    const uint8_t* slot = grp + 0x10 + static_cast<size_t>(s) * 24u;
+                    const uint32_t k = *reinterpret_cast<const uint32_t*>(slot);
+                    const uint64_t val = *reinterpret_cast<const uint64_t*>(slot + 8);
+                    if (k == keyHash && val >= 0x10008ull && val <= 0x00007FFFFFFFFFFFull) return val - 8;
                 } else if (c == 0x80u) {
                     sawEmpty = true;
                 }
             }
             if (sawEmpty) break;
         }
-        return false;
+        return 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
+        return 0;
     }
 }
 
@@ -142,8 +168,10 @@ bool checkUiBindingRoot(uint32_t hash) {
     if (const auto fn = hookApi().isUiRootActive) {
         return fn(hash) != FALSE;
     }
-    return lookupUiBindingRootSeh(hash);
+    return lookupUiBindingRootPtrSeh(hash) != 0;
 }
+
+bool guidNonZero(const uint8_t guid[16]);
 
 bool readCashSlotNative(Entity me, uint32_t slotHash, int64_t& outAmount) {
     outAmount = 0;
@@ -155,15 +183,33 @@ bool readCashSlotNative(Entity me, uint32_t slotHash, int64_t& outAmount) {
     if (invId == 0 || invId == -1) return false;
     if (nativeExists(kNatInvIsValid) && lh::invoke<BOOL>(kNatInvIsValid, invId) == FALSE) return false;
 
-    alignas(16) uint8_t guid[16] = {};
-    if (INVENTORY::INVENTORY_GET_GUID_FROM_ITEMID(invId, 0, kPhoneCashItemHash, slotHash,
-                                                  reinterpret_cast<Any>(guid)) == FALSE) {
-        return false;
+    alignas(16) uint8_t rootGuid[16] = {};
+    bool hasRoot = false;
+    if (nativeExists(kNatInvGetCharRootGuid)) {
+        INVENTORY::_INVENTORY_GET_CHARACTER_ROOT_GUID(invId, reinterpret_cast<Any>(rootGuid));
+        hasRoot = guidNonZero(rootGuid);
     }
-    const int cnt = INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_GUID(invId, reinterpret_cast<Any>(guid), FALSE);
-    if (cnt < 0) return false;
-    outAmount = static_cast<int64_t>(cnt);
-    return true;
+
+    auto tryParent = [&](Any parentArg, uint32_t querySlot) -> bool {
+        alignas(16) uint8_t guid[16] = {};
+        if (INVENTORY::INVENTORY_GET_GUID_FROM_ITEMID(invId, parentArg, kPhoneCashItemHash, querySlot,
+                                                      reinterpret_cast<Any>(guid)) == FALSE) {
+            return false;
+        }
+        const int cnt = INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_GUID(invId, reinterpret_cast<Any>(guid), FALSE);
+        if (cnt < 0) return false;
+        outAmount = static_cast<int64_t>(cnt);
+        return true;
+    };
+
+    const uint32_t altSlot = (slotHash == kPhoneSlotPocketHash) ? kPhoneSlotPocketLegacyHash : 0u;
+    if (hasRoot) {
+        if (tryParent(reinterpret_cast<Any>(rootGuid), slotHash)) return true;
+        if (altSlot != 0u && tryParent(reinterpret_cast<Any>(rootGuid), altSlot)) return true;
+    }
+    if (tryParent(0, slotHash)) return true;
+    if (altSlot != 0u && tryParent(0, altSlot)) return true;
+    return false;
 }
 
 bool guidNonZero(const uint8_t guid[16]) {
@@ -1042,47 +1088,261 @@ void PhoneTradeController::pollPhoneState(Entity me, uint32_t now) {
         phoneState_ = 0;
         homeScreenActive_ = false;
         buckMeActive_ = false;
+        hasScreenRect_ = false;
+        hasWorldQuad_ = false;
+        phoneQuadFromProp_ = false;
         return;
     }
-    // Poll at ~20 Hz (50 ms) — imperceptible latency, ~0.01 ms amortized CPU budget!
-    if (nextPhonePollAt_ && luzlink::timeDiff(now, nextPhonePollAt_) < 0) return;
-    nextPhonePollAt_ = now + 50;
 
-    bool taskActive = false;
-    bool mobActive = false;
-    int32_t state = 0;
-    if (nativeExists(kNatPhoneTask)) taskActive = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(me, FALSE) != FALSE;
-    if (nativeExists(kNatPhoneActive)) mobActive = MOBILE::_IS_PED_MOBILE_PHONE_ACTIVE(me) != FALSE;
-    if (nativeExists(kNatPhoneState)) state = MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED(me);
+    const bool due = !nextPhonePollAt_ || luzlink::timeDiff(now, nextPhonePollAt_) >= 0;
+    if (due) {
+        nextPhonePollAt_ = now + 50;
 
-    const bool uiHome = checkUiBindingRoot(kUiHomeScreenAppHash);
-    const bool uiBuckMe = checkUiBindingRoot(kUiPaymentAppHash);
-    const bool uiPhoneBase = checkUiBindingRoot(kUiCellphoneBaseHash);
+        bool taskActive = false;
+        bool mobActive = false;
+        int32_t state = 0;
+        if (nativeExists(kNatPhoneTask)) taskActive = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(me, FALSE) != FALSE;
+        if (nativeExists(kNatPhoneActive)) mobActive = MOBILE::_IS_PED_MOBILE_PHONE_ACTIVE(me) != FALSE;
+        if (nativeExists(kNatPhoneState)) state = MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED(me);
 
-    const bool prevActive = phoneActive_;
-    const bool prevHome = homeScreenActive_;
-    const bool prevBuckMe = buckMeActive_;
-    phoneState_ = state;
-    homeScreenActive_ = uiHome;
-    buckMeActive_ = uiBuckMe;
-    phoneActive_ = taskActive || mobActive || uiHome || uiBuckMe || uiPhoneBase || (state > 0);
-    if (phoneActive_ != prevActive || homeScreenActive_ != prevHome || buckMeActive_ != prevBuckMe) {
-        char buf[192];
-        std::snprintf(buf, sizeof(buf),
-                      "LuzLink S15: phone active=%d (task=%d mob=%d state=%d home=%d buckMe=%d base=%d) bank=%lld(%d) pocket=%lld(%d) lm=%d",
-                      phoneActive_ ? 1 : 0, taskActive ? 1 : 0, mobActive ? 1 : 0, state,
-                      homeScreenActive_ ? 1 : 0, buckMeActive_ ? 1 : 0, uiPhoneBase ? 1 : 0,
-                      static_cast<long long>(bankCash_), hasBank_ ? 1 : 0,
-                      static_cast<long long>(pocketCash_), hasPocket_ ? 1 : 0, luzMenuAvail_ ? 1 : 0);
-        logLine(buf);
+        const bool uiHome = checkUiBindingRoot(kUiHomeScreenAppHash);
+        const bool uiBuckMe = checkUiBindingRoot(kUiPaymentAppHash);
+        const bool uiPhoneBase = checkUiBindingRoot(kUiCellphoneBaseHash);
+
+        if (nativeExists(kNatGetClockHours) && nativeExists(kNatGetClockMinutes)) {
+            const int hh = CLOCK::GET_CLOCK_HOURS();
+            const int mm = CLOCK::GET_CLOCK_MINUTES();
+            if (hh >= 0 && hh <= 23) clockHour_ = static_cast<uint8_t>(hh);
+            if (mm >= 0 && mm <= 59) clockMinute_ = static_cast<uint8_t>(mm);
+        }
+
+        const bool prevActive = phoneActive_;
+        const bool prevHome = homeScreenActive_;
+        const bool prevBuckMe = buckMeActive_;
+        phoneState_ = state;
+        homeScreenActive_ = uiHome;
+        buckMeActive_ = uiBuckMe;
+        phoneActive_ = taskActive || mobActive || uiHome || uiBuckMe || uiPhoneBase || (state > 0);
+        if (phoneActive_ != prevActive || homeScreenActive_ != prevHome || buckMeActive_ != prevBuckMe) {
+            char buf[224];
+            std::snprintf(buf, sizeof(buf),
+                          "LuzLink S15: phone active=%d (task=%d mob=%d state=%d home=%d buckMe=%d base=%d) "
+                          "bank=%lld(%d) pocket=%lld(%d) lm=%d rect=(%.3f,%.3f)-(%.3f,%.3f) prop=%d",
+                          phoneActive_ ? 1 : 0, taskActive ? 1 : 0, mobActive ? 1 : 0, state,
+                          homeScreenActive_ ? 1 : 0, buckMeActive_ ? 1 : 0, uiPhoneBase ? 1 : 0,
+                          static_cast<long long>(bankCash_), hasBank_ ? 1 : 0,
+                          static_cast<long long>(pocketCash_), hasPocket_ ? 1 : 0, luzMenuAvail_ ? 1 : 0,
+                          phoneX0_, phoneY0_, phoneX1_, phoneY1_, phoneQuadFromProp_ ? 1 : 0);
+            logLine(buf);
+        }
     }
 
-    // Calibrated GTA VI right-bottom smartphone viewport coordinates (normalized 0..1).
-    hasScreenRect_ = phoneActive_;
-    phoneX0_ = 0.725f;
-    phoneY0_ = 0.340f;
-    phoneX1_ = 0.945f;
-    phoneY1_ = 0.915f;
+    if (phoneActive_ || appOpen_) {
+        updatePhoneProjection3D(me, now);
+        pollNativeUiBridge(me, now);
+    } else {
+        hasScreenRect_ = false;
+        hasWorldQuad_ = false;
+        phoneQuadFromProp_ = false;
+        nativeVmTiles_ = false;
+        buckMePartnerInjected_ = false;
+        focusedTileIdx_ = -1;
+    }
+}
+
+void PhoneTradeController::updatePhoneProjection3D(Entity me, uint32_t /*now*/) {
+    auto projectWorldPt = [](Vec3 worldPos, float& outX, float& outY) -> bool {
+        if (luzlink::projectLiveWorldPoint(worldPos, outX, outY, 0.25f)) return true;
+        if (nativeExists(kNatGetScreenCoordFromWorld)) {
+            alignas(16) float sxBuf[4] = {-1.f};
+            alignas(16) float syBuf[4] = {-1.f};
+            if (GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(toGame(worldPos), reinterpret_cast<Any>(sxBuf),
+                                                            reinterpret_cast<Any>(syBuf)) != FALSE &&
+                std::isfinite(sxBuf[0]) && std::isfinite(syBuf[0])) {
+                outX = sxBuf[0];
+                outY = syBuf[0];
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const bool hadValidRect = hasScreenRect_;
+    bool updatedFromProp = false;
+
+    const Entity phoneEnt =
+        nativeExists(kNatGetPedRightHandEntity) ? ENTITY::_GET_PED_RIGHT_HAND_ENTITY(me) : Entity{};
+    if (exists(phoneEnt) && nativeExists(kNatGetOffsetInWorldCoords)) {
+        const uint64_t mdl = modelOf(phoneEnt);
+        if (!hasCachedPhoneDims_ || mdl != cachedPhoneModel_) {
+            cachedPhoneModel_ = mdl;
+            cachedPhoneMin_ = Vec3{-0.043f, -0.008f, -0.088f};
+            cachedPhoneMax_ = Vec3{0.043f, 0.008f, 0.088f};
+            if (mdl != 0 && nativeExists(kNatGetModelDimensions)) {
+                alignas(16) Vector3 dmin{}, dmax{};
+                MISC::GET_MODEL_DIMENSIONS(static_cast<Hash>(mdl), reinterpret_cast<Any>(&dmin),
+                                           reinterpret_cast<Any>(&dmax));
+                const float ex = dmax.x - dmin.x, ey = dmax.y - dmin.y, ez = dmax.z - dmin.z;
+                const float mx = std::max({ex, ey, ez});
+                const float mn = std::min({ex, ey, ez});
+                if (std::isfinite(ex) && std::isfinite(ey) && std::isfinite(ez) &&
+                    mx >= 0.07f && mx <= 0.45f && mn >= 0.003f && mn <= 0.10f) {
+                    cachedPhoneMin_ = fromGame(dmin);
+                    cachedPhoneMax_ = fromGame(dmax);
+                }
+            }
+            hasCachedPhoneDims_ = true;
+        }
+
+        const Vec3 ext = cachedPhoneMax_ - cachedPhoneMin_;
+        const Vec3 center = (cachedPhoneMin_ + cachedPhoneMax_) * 0.5f;
+        const float eArr[3] = {std::fabs(ext.x), std::fabs(ext.y), std::fabs(ext.z)};
+        int order[3] = {0, 1, 2};
+        std::sort(order, order + 3, [&](int a, int b) { return eArr[a] < eArr[b]; });
+        const int iThick = order[0];
+        const int iWidth = order[1];
+        const int iHeight = order[2];
+
+        auto axisVec = [](int axis, float mag) -> Vec3 {
+            return Vec3{axis == 0 ? mag : 0.f, axis == 1 ? mag : 0.f, axis == 2 ? mag : 0.f};
+        };
+
+        const Vec3 wC = fromGame(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(phoneEnt, toGame(center)));
+        Vec3 wW = fromGame(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                      phoneEnt, toGame(center + axisVec(iWidth, 0.5f * eArr[iWidth])))) -
+                  wC;
+        Vec3 wH = fromGame(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                      phoneEnt, toGame(center + axisVec(iHeight, 0.5f * eArr[iHeight])))) -
+                  wC;
+        const Vec3 wT = fromGame(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                            phoneEnt, toGame(center + axisVec(iThick, 0.5f * eArr[iThick])))) -
+                        wC;
+
+        float signT = 1.f;
+        if (nativeExists(kNatGetFinalCamCoord)) {
+            const Vec3 camPos = fromGame(CAM::GET_FINAL_RENDERED_CAM_COORD());
+            const Vec3 toCam = camPos - wC;
+            if ((toCam.x * wT.x + toCam.y * wT.y + toCam.z * wT.z) < 0.f) signT = -1.f;
+        }
+        const Vec3 faceC = wC + wT * signT;
+
+        float sxPlusW = 0.f, syPlusW = 0.f, sxMinusW = 0.f, syMinusW = 0.f;
+        float sxPlusH = 0.f, syPlusH = 0.f, sxMinusH = 0.f, syMinusH = 0.f;
+        if (projectWorldPt(faceC + wW, sxPlusW, syPlusW) && projectWorldPt(faceC - wW, sxMinusW, syMinusW) &&
+            projectWorldPt(faceC + wH, sxPlusH, syPlusH) && projectWorldPt(faceC - wH, sxMinusH, syMinusH)) {
+            if (syPlusH > syMinusH) wH = wH * -1.f;  // Ensure +wH always points UP on screen
+            if (sxPlusW < sxMinusW) wW = wW * -1.f;  // Ensure +wW always points RIGHT on screen
+
+            // Glass screen sits inside the outer red bumper + speaker notch + chin bezel (~8% X, ~7.5% Y).
+            const Vec3 sW = wW * 0.915f;
+            const Vec3 sH = wH * 0.925f;
+            const Vec3 corners[4] = {
+                faceC - sW + sH,  // TL
+                faceC + sW + sH,  // TR
+                faceC + sW - sH,  // BR
+                faceC - sW - sH,  // BL
+            };
+
+            float xs[4]{}, ys[4]{};
+            bool allOk = true;
+            for (int i = 0; i < 4; ++i) {
+                if (!projectWorldPt(corners[i], xs[i], ys[i])) {
+                    allOk = false;
+                    break;
+                }
+            }
+            if (allOk) {
+                const float nx0 = std::clamp(std::min({xs[0], xs[1], xs[2], xs[3]}), 0.02f, 0.92f);
+                const float ny0 = std::clamp(std::min({ys[0], ys[1], ys[2], ys[3]}), 0.02f, 0.86f);
+                const float nx1 = std::clamp(std::max({xs[0], xs[1], xs[2], xs[3]}), 0.08f, 0.98f);
+                const float ny1 = std::clamp(std::max({ys[0], ys[1], ys[2], ys[3]}), 0.14f, 0.98f);
+                const float pw = nx1 - nx0;
+                const float ph = ny1 - ny0;
+                if (pw >= 0.10f && pw <= 0.65f && ph >= 0.22f && ph <= 0.95f) {
+                    for (int i = 0; i < 4; ++i) worldCorners_[i] = corners[i];
+                    const bool smooth = hadValidRect && phoneQuadFromProp_ &&
+                                        std::fabs(nx0 - phoneX0_) < 0.05f && std::fabs(ny0 - phoneY0_) < 0.05f;
+                    const float a = smooth ? 0.55f : 1.0f;
+                    phoneX0_ = phoneX0_ + (nx0 - phoneX0_) * a;
+                    phoneY0_ = phoneY0_ + (ny0 - phoneY0_) * a;
+                    phoneX1_ = phoneX1_ + (nx1 - phoneX1_) * a;
+                    phoneY1_ = phoneY1_ + (ny1 - phoneY1_) * a;
+                    hasWorldQuad_ = true;
+                    phoneQuadFromProp_ = true;
+                    hasScreenRect_ = true;
+                    updatedFromProp = true;
+
+                    if (!(loggedGeomMask_ & 1u)) {
+                        loggedGeomMask_ |= 1u;
+                        char buf[224];
+                        std::snprintf(buf, sizeof(buf),
+                                      "LuzLink S15: 3D prop anchor mdl=0x%llX dims=(%.3f,%.3f,%.3f) rect=(%.3f,%.3f)-(%.3f,%.3f)",
+                                      static_cast<unsigned long long>(mdl), ext.x, ext.y, ext.z, phoneX0_, phoneY0_,
+                                      phoneX1_, phoneY1_);
+                        logLine(buf);
+                    }
+                }
+            }
+        }
+    }
+
+    if (updatedFromProp) return;
+
+    // Layer 2: Ped right-hand bone anchor if the handheld prop pointer is hidden/unavailable in current camera mode.
+    hasWorldQuad_ = false;
+    phoneQuadFromProp_ = false;
+    if (nativeExists(kNatGetPedBoneCoords)) {
+        const Vec3 handPos = fromGame(PED::GET_PED_BONE_COORDS(me, static_cast<int>(kBonePhRHandHash), Vector3{}));
+        float hx = 0.f, hy = 0.f;
+        if (length(handPos) > 0.1f && projectWorldPt(handPos, hx, hy) && hx >= 0.35f && hx <= 0.94f &&
+            hy >= 0.25f && hy <= 0.95f) {
+            const float ph = 0.76f;
+            const float pw = 0.245f;
+            const float x1 = std::clamp(hx - 0.025f, pw + 0.04f, 0.76f);
+            const float x0 = x1 - pw;
+            const float y0 = std::clamp(hy - ph * 0.58f, 0.10f, 0.94f - ph);
+            const float y1 = y0 + ph;
+            phoneX0_ = x0;
+            phoneY0_ = y0;
+            phoneX1_ = x1;
+            phoneY1_ = y1;
+            hasScreenRect_ = true;
+            if (!(loggedGeomMask_ & 2u)) {
+                loggedGeomMask_ |= 2u;
+                char buf[160];
+                std::snprintf(buf, sizeof(buf), "LuzLink S15: R_Hand bone anchor (%.3f,%.3f) -> rect=(%.3f,%.3f)-(%.3f,%.3f)",
+                              hx, hy, phoneX0_, phoneY0_, phoneX1_, phoneY1_);
+                logLine(buf);
+            }
+            return;
+        }
+    }
+
+    // Layer 3: Non-overlapping center-left fallback (never overlaps bottom-right SELECT/EXIT prompts).
+    hasScreenRect_ = phoneActive_ || appOpen_;
+    if (!hadValidRect) {
+        phoneX0_ = 0.36f;
+        phoneY0_ = 0.14f;
+        phoneX1_ = 0.605f;
+        phoneY1_ = 0.91f;
+    }
+}
+
+void PhoneTradeController::pollNativeUiBridge(Entity /*me*/, uint32_t /*now*/) {
+    const auto fn = hookApi().pollPhoneUi;
+    if (!fn) {
+        nativeVmTiles_ = false;
+        buckMePartnerInjected_ = false;
+        focusedTileIdx_ = -1;
+        return;
+    }
+    int focused = -1, appCnt = -1, payeeCnt = -1;
+    const int wantTiles = (engine_.config().nativeTiles && homeScreenActive_) ? 1 : 0;
+    const int wantPayee = (engine_.config().buckMePrompt && buckMeActive_) ? 1 : 0;
+    const int mask = fn(wantTiles, wantPayee, nullptr, &focused, &appCnt, &payeeCnt);
+    focusedTileIdx_ = focused;
+    nativeVmTiles_ = (mask & 4) != 0;
+    buckMePartnerInjected_ = (mask & 8) != 0;
 }
 
 void PhoneTradeController::refreshBalances(Entity me, uint32_t now, bool force) {
@@ -1294,14 +1554,22 @@ void PhoneTradeController::rebuildView(const PhoneTradeFiberContext* ctx) {
     view_.buckMeActive = buckMeActive_;
     view_.appOpen = appOpen_;
     view_.activeTab = activeTab_;
-    view_.tilesInjected = cfg.nativeTiles && (homeScreenActive_ || (phoneActive_ && !buckMeActive_));
-    view_.luzLinkTileIdx = view_.tilesInjected ? 0 : -1;
-    view_.luzMenuTileIdx = (view_.tilesInjected && cfg.luzMenuTile && luzMenuAvail_) ? 1 : -1;
+    view_.tilesInjected = cfg.nativeTiles && homeScreenActive_ && !buckMeActive_;
+    view_.nativeVmTiles = nativeVmTiles_;
+    view_.buckMePartnerInjected = buckMePartnerInjected_;
+    view_.focusedTileIdx = focusedTileIdx_;
+    view_.luzLinkTileIdx = view_.tilesInjected ? 14 : -1;
+    view_.luzMenuTileIdx = (view_.tilesInjected && cfg.luzMenuTile && luzMenuAvail_) ? 15 : -1;
     view_.hasScreenRect = hasScreenRect_;
+    view_.hasWorldQuad = hasWorldQuad_;
+    view_.phoneQuadFromProp = phoneQuadFromProp_;
+    for (int i = 0; i < 4; ++i) view_.worldCorners[i] = worldCorners_[i];
     view_.phoneX0 = phoneX0_;
     view_.phoneY0 = phoneY0_;
     view_.phoneX1 = phoneX1_;
     view_.phoneY1 = phoneY1_;
+    view_.clockHour = clockHour_;
+    view_.clockMinute = clockMinute_;
 
     view_.hasPocket = hasPocket_;
     view_.hasBank = hasBank_;

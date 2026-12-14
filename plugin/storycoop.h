@@ -69,9 +69,17 @@ public:
     bool onStoryCoopEvent(const StoryCoopEvent& ev, uint32_t now);
     bool onStreamFrame(const StorySyncState& s, uint32_t now);
 
+    struct BlipExcludeContext {
+        int32_t partnerBlip = 0;
+        int32_t partnerMarkerBlip = 0;
+        bool haveLocalWp = false;
+        Vec3 localWpPos{};
+    };
+
     // Main script-fiber tick.
     void tick(Link& link, const SharedWorld& shared, uint32_t now, bool connected, bool missionActive,
-              bool suspended, const FlyToFn& flyTo, const NotifyFn& notify = {});
+              bool suspended, const FlyToFn& flyTo, const NotifyFn& notify = {},
+              const BlipExcludeContext& blipEx = {});
 
     // S8.4* puppet release check (cutscene active OR 500 ms quiet window).
     bool shouldReleasePuppet(uint32_t now) const { return sync_.shouldReleasePuppet(now); }
@@ -97,11 +105,25 @@ private:
     void stopCurtain();
     void tryStartNativeCutscene(uint32_t sceneHash, uint32_t playbackListHash, uint32_t now);
 
-    // S8.8 objective blip lifecycle (with alignas(16) REMOVE_BLIP & INI leak guard).
+    // S8.8 objective & mirrored world blip lifecycle (with alignas(16) REMOVE_BLIP & INI leak guard).
     void syncObjectiveBlips();
     void removeAllObjectiveBlips();
     void rememberObjectiveBlips() const;
     void forgetStaleObjectiveBlips();
+    void syncMirroredWorldBlips();
+    void removeAllMirroredWorldBlips();
+    void rememberMirroredWorldBlips() const;
+    void forgetStaleMirroredWorldBlips();
+
+    struct MirroredWorldBlip {
+        uint32_t sourceHandle = 0;
+        int32_t localHandle = 0;
+        Vec3 pos{};
+        uint32_t spriteHash = 0;
+        uint32_t styleHash = 0;
+        uint32_t colorHash = 0;
+        uint32_t labelKeyHash = 0;
+    };
 
     // S8.9 spectator camera lifecycle.
     void updateSpectatorCamera(uint32_t now);
@@ -128,8 +150,9 @@ private:
     // S8.7 curtain fade state
     bool curtainActive_ = false;
 
-    // S8.8 mission objective blips (up to 4) & Host checkpoint auto-detection
+    // S8.8 mission objective blips (up to 4), mirrored world/map blips (up to 32) & Host checkpoint auto-detection
     std::array<int, kMaxMissionBlips> objBlips_{};
+    std::vector<MirroredWorldBlip> mirroredBlips_;
     bool havePrevHostPos_ = false;
     Vec3 prevHostPos_{};
     uint32_t prevHostPosAtMs_ = 0;

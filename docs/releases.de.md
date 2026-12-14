@@ -6,6 +6,18 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.18.0 · 2-PC-Parität: Outfit/Haare/Nägel, Fahrzeug-Presets & Polizei, Welt-Blips, Stimmen/Untertitel, Hand-Props & flüssiges Gehen
+
+**Release Candidate** · 14. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0) *(beide PCs brauchen `0.18.x`)*
+
+- 👗 **Aussehen: Kleidung, Haare, Haarfarbe & Nägel (`dev/luzhook` `src/outfit.cpp`, `plugin/appearance.*`, `core/include/luzlink/appearance.h`)**: ruft `_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `_ADD_INVENTORY_ITEM_TO_PED` (`equippedAtMs`-Release-Guard + `pollPendingOutfitsBridge()`) auf, ergänzt `{kit, 0}`-Fallback & Container-`extra`-Auflösung (`0x02776420` Typ `0x3DF4026D`) und erzwingt Reapply nach Ped-Wechsel (`forceReapplyOutfit()`)
+- 🚗 **Fahrzeug-Presets/-Tuning, asynchrone Spawns, Polizei & Schalldämpfer (`dev/luzhook` `src/spawn.cpp` + `src/outfit.cpp`, `shared.cpp`, `safe_ecs.h`, `shops.cpp`, `entities.*`, `vehowner.*`)**: trennt `presetHash` (`vehComp+0x2E4` via `readVehiclePresetHashSafe` & `_APPLY_VEHICLE_PRESET_BY_HASH`) von `baseItem` (`vehComp+0x2E0`), nutzt Non-Blocking-Spawns (`beginSpawn*` / `pollSpawn` / `cancelSpawn`) gegen Spawn-Ruckler, priorisiert Polizei-/Missions-Entitäten und prüft Schalldämpfer über `ecs::isWeaponObjectSilencedSafe(weapObj)` + `_IS_WEAPON_SILENT`
+- 🗣️ **Charakterstimme, echte GXT-Untertitel, Hand-Props & flüssiges Gehen (`dev/luzhook` `text.cpp`, `speech.*`, `dialogue.*`, `animation.*`, `gestures.*`, `game.*`, `gxt_hook.*`, `card.cpp`)**: entsperrt Ped-Sprachausgabe & sendet `voiceHash` (`GET_AMBIENT_VOICE_NAME_HASH` -> `+0x4C` / `+0x47`), liest `_GET_PLAYING_SPEECH_CONTEXT`, erfasst echte GXT-/Cutscene-Untertitel per `LuzHook::textLookupGxtHash`/`textPopRecentSubtitle` (inkl. `unfinalizeJoaat`) ohne rohe `#Hex`-Banner; synct Hand-Props (`_GET_PED_RIGHT_HAND_ENTITY` / `_GET_PED_LEFT_HAND_ENTITY`, 53/55-B-`Animation`, abwärtskompatibel zu 40/42 B) per Bone-Attachment (`PH_R_Hand`/`PH_L_Hand`) & `TASK_START_SCENARIO_IN_PLACE_HASH`-Fallback, lässt Oberkörper-Posen flüssig mitlaufen (`>= 2,4 m` Lookahead, `>= 1,35 m` Velocity-Schwelle, `> 1,15 rad` Yaw-Guard) und entprellt Stufen-Sprünge (`airStreak`)
+- 🗺️ **Welt-Blips (`32`), `240` IPLs, Story-Abfrage & `S15` (`storycoop.*`, `worldstate.*`, `ghost.cpp`, `phonetrade.cpp`, `card_phonetrade.cpp`)**: spiegelt bis zu `32` aktive Host-Blips (`StoryCoopOp::WorldBlipsSync = 27`, `live_world_blips`-Bereinigung), hebt `kMaxSyncedIpls` auf `240`, korrigiert *„Story übernehmen“*-UTF-8 & `S15`-`getUiBindingRoot`/`pollNativePhoneUi`-Fixes
+- `kLinkVersion = 0x001200` (`0.18.0`), Discord RPC (`v0.18`), **`8.394` Core-Checks**, **`34/34` UDP-Suiten `ALL PASSED`**, **`499/499` YSC-Natives (`0` Warnungen)**
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.17.0 · 2-PC-Kopier-/IP-Fixes, `1.0.2.1`-Rad/Deg- & YSC-`477/477`-Audit & `S14`-VODKA-Finish
 
 **Release Candidate** · 13. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0) *(beide PCs brauchen `0.17.x`)*

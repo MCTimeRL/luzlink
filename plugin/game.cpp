@@ -210,24 +210,66 @@ bool deleteEntity(Entity& e) {
 
 namespace {
 
-Move moveOf(Entity p, bool inVehicle) {
+Move moveOf(Entity p, bool inVehicle, uint8_t* airStreak = nullptr, float velZ = 0.f) {
     const auto& lf = localFrame();
     const bool dead = (lf.valid && p == lf.me) ? lf.meDead : (ENTITY::IS_ENTITY_DEAD(p) != FALSE);
-    if (dead) return Move::Dead;
-    if (inVehicle) return Move::Vehicle;
-    if (PED::IS_PED_RAGDOLL(p)) return Move::Ragdoll;
-    if (PED::IS_PED_SWIMMING(p))
+    if (dead) {
+        if (airStreak) *airStreak = 0;
+        return Move::Dead;
+    }
+    if (inVehicle) {
+        if (airStreak) *airStreak = 0;
+        return Move::Vehicle;
+    }
+    if (PED::IS_PED_RAGDOLL(p)) {
+        if (airStreak) *airStreak = 0;
+        return Move::Ragdoll;
+    }
+    if (PED::IS_PED_SWIMMING(p)) {
+        if (airStreak) *airStreak = 0;
         return PED::IS_PED_SWIMMING_UNDER_WATER(p) ? Move::Dive : Move::Swim;
-    if (PED::_IS_PED_CLIMBING_LADDER(p)) return Move::Ladder;
-    if (PED::IS_PED_VAULTING(p)) return Move::Vault;
-    if (PED::IS_PED_CLIMBING(p)) return Move::Climb;
+    }
+    if (PED::_IS_PED_CLIMBING_LADDER(p)) {
+        if (airStreak) *airStreak = 0;
+        return Move::Ladder;
+    }
+    if (PED::IS_PED_VAULTING(p)) {
+        if (airStreak) *airStreak = 0;
+        return Move::Vault;
+    }
+    if (PED::IS_PED_CLIMBING(p)) {
+        if (airStreak) *airStreak = 0;
+        return Move::Climb;
+    }
     const bool air = ENTITY::IS_ENTITY_IN_AIR(p) != FALSE;
     if (air) {
-        if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) return Move::FreeFall;
-        if (ecs::canUsePedIntelligence(p) && PED::GET_PED_PARACHUTE_STATE(p) == 2) return Move::Parachute;
-        if (PED::IS_PED_JUMPING(p)) return Move::Jump;
-        if (PED::IS_PED_FALLING(p)) return Move::Fall;
-        return Move::Jump;  // IS_PED_JUMPING can stay false under larp
+        if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) {
+            if (airStreak) *airStreak = 3;
+            return Move::FreeFall;
+        }
+        if (ecs::canUsePedIntelligence(p) && PED::GET_PED_PARACHUTE_STATE(p) == 2) {
+            if (airStreak) *airStreak = 3;
+            return Move::Parachute;
+        }
+        if (PED::IS_PED_JUMPING(p)) {
+            if (airStreak) *airStreak = 3;
+            return Move::Jump;
+        }
+        if (PED::IS_PED_FALLING(p)) {
+            if (airStreak) *airStreak = 3;
+            return Move::Fall;
+        }
+        // Debounce bare IS_ENTITY_IN_AIR to avoid 1-2 frame jump glitches on stairs, curbs, and slopes.
+        if (airStreak) {
+            if (*airStreak < 255) ++(*airStreak);
+            if (*airStreak >= 3 || std::fabs(velZ) > 1.8f) {
+                return velZ < -2.2f ? Move::Fall : Move::Jump;
+            }
+        } else {
+            return Move::Jump;
+        }
+    } else if (airStreak) {
+        *airStreak = 0;
     }
     if (PED::IS_PED_JUMPING(p)) return Move::Jump;
     if (PED::IS_PED_GOING_INTO_COVER(p) || PED::IS_PED_AIMING_FROM_COVER(p)) return Move::Cover;
@@ -359,10 +401,19 @@ bool LocalReader::readCombat(uint32_t now, CombatState& out) {
             logLine(b);
         }
     }
-    // S5.2: a silencer on it (weapon object flag, docs/research/combat.md §6): the partner hears no bang.
-    // No silencer check yet: the "_IS_PED_CURRENT_WEAPON_SILENCED" hash is _IS_PED_CURRENT_WEAPON_HOLSTERED in VI
-    // (natives check 2026-12-13), so it marked holstered guns as silenced. The partner always hears the shot.
-    const bool silenced = false;
+    // S5.2: Verified GTA VI 1.0.2.1 suppressor component (0x2FD10230 via CWeapon +0x754/+0x758) & intrinsic silence flag (+0x35E & 8).
+    bool silenced = false;
+    if (out.weapon != 0) {
+        constexpr uint64_t kGetCurrentWeaponObj = 0x650F4A03C4C6F56Cull;
+        constexpr uint64_t kIsWeaponSilent = 0xF5C837D4A7F62435ull;
+        if (nativeExists(kGetCurrentWeaponObj)) {
+            const Entity weapObj = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(me, 0);
+            if (weapObj.valid() && ecs::isWeaponObjectSilencedSafe(weapObj)) silenced = true;
+        }
+        if (!silenced && nativeExists(kIsWeaponSilent)) {
+            silenced = WEAPON::_IS_WEAPON_SILENT(out.weapon) != FALSE;
+        }
+    }
     out.flags = static_cast<uint8_t>((out.weapon ? kArmed : 0) | (aiming ? kAiming : 0) |
                                      (reloading ? kReloading : 0) | (silenced ? kSilenced : 0));
     // The point aimed at: 50 m along the camera. Its rotation came as radians in T-W1 (pitch -0.39, yaw -1.00);
@@ -475,7 +526,7 @@ bool LocalReader::read(uint32_t now, PedState& ped, VehicleState& veh, bool& has
     ped.health = static_cast<uint8_t>(max > 0 ? std::fmin(100.f, std::fmax(0.f, 100.f * hp / max)) : 100);
 
     const bool inVehicle = lf.valid ? lf.inVehicle : (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) != FALSE);
-    ped.move = moveOf(me, inVehicle);
+    ped.move = moveOf(me, inVehicle, &airStreak_, ped.vel.z);
     if (coverPed_ != me) cover_ = {};
     coverPed_ = me;
     if (holdCover) ped.move = cover_.sample(ped.move, ped.pos, ped.vel);
@@ -707,16 +758,64 @@ bool Puppet::pollHit(Entity local, uint32_t now, PuppetHit& out) {
 
 bool Puppet::alive() const { return ped_.valid() && ENTITY::DOES_ENTITY_EXIST(ped_); }
 
-bool Puppet::ensureVehicle(const VehicleState& v) {
-    if (veh_.valid() && vehId_ == v.id && vehModel_ == v.model && ENTITY::DOES_ENTITY_EXIST(veh_)) return true;
+void cancelPuppetVehSpawn(uint32_t& task, uint64_t& model) {
+    if (task != 0) {
+        if (HMODULE h = GetModuleHandleW(L"LuzHook.dll")) {
+            using CancelFn = void (*)(uint32_t);
+            if (auto fn = reinterpret_cast<CancelFn>(GetProcAddress(h, "cancelSpawn"))) fn(task);
+        }
+        task = 0;
+        model = 0;
+    }
+}
+
+bool stepPuppetVehSpawn(uint64_t modelKey, Vector3 pos, float headingRad, uint32_t& task, uint64_t& taskModel,
+                        Vehicle& out) {
+    out = {};
+    HMODULE h = GetModuleHandleW(L"LuzHook.dll");
+    using BeginFn = uint32_t (*)(uint64_t, Vector3, float);
+    using PollFn = int (*)(uint32_t, Entity*);
+    auto beginFn = h ? reinterpret_cast<BeginFn>(GetProcAddress(h, "beginSpawnVehicle")) : nullptr;
+    auto pollFn = h ? reinterpret_cast<PollFn>(GetProcAddress(h, "pollSpawn")) : nullptr;
+    if (!beginFn || !pollFn) {
+        cancelPuppetVehSpawn(task, taskModel);
+        return spawnVehicle(modelKey, pos, headingRad, &out) != FALSE && out.valid();
+    }
+    if (task != 0 && taskModel != modelKey) cancelPuppetVehSpawn(task, taskModel);
+    if (task == 0) {
+        task = beginFn(modelKey, pos, headingRad);
+        taskModel = task != 0 ? modelKey : 0;
+        return false;
+    }
+    const int st = pollFn(task, &out);
+    if (st == 1) {
+        task = 0;
+        taskModel = 0;
+        return out.valid();
+    }
+    if (st < 0) {
+        task = 0;
+        taskModel = 0;
+        out = {};
+    }
+    return false;
+}
+
+bool Puppet::ensureVehicle(const VehicleState& v, const Description* vehDesc) {
+    if (veh_.valid() && vehId_ == v.id && vehModel_ == v.model && ENTITY::DOES_ENTITY_EXIST(veh_)) {
+        cancelPuppetVehSpawn(vehSpawnTask_, vehSpawnModel_);
+        return true;
+    }
     if (prewarmModel64(v.model, nowMs()) == WarmState::Loading) return false;
     if (seated_ && alive()) TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped_, FALSE, FALSE);  // out first: the old car goes
     if (veh_.valid() && !sharedCar_) deleteEntity(veh_);
     sharedCar_ = false;
     veh_ = {};
     seated_ = false;
-    Vehicle car;
-    if (!spawnVehicle(v.model, toGame(v.pos), v.rot.z * (kPi / 180.f), &car) || !car.valid()) return false;  // spawnVehicle takes radians
+    Vehicle car{};
+    if (!stepPuppetVehSpawn(v.model, toGame(v.pos), v.rot.z * (kPi / 180.f), vehSpawnTask_, vehSpawnModel_, car) ||
+        !car.valid())
+        return false;  // spawnVehicle takes radians
     veh_ = car;
     entityTrack(veh_);
     vehModel_ = v.model;
@@ -724,6 +823,9 @@ bool Puppet::ensureVehicle(const VehicleState& v) {
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(veh_, TRUE, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(veh_, TRUE);
     VEHICLE::SET_VEHICLE_ENGINE_ON(veh_, TRUE, TRUE, FALSE);
+    if (vehDesc && vehDesc->kind == Thing::Vehicle && vehDesc->model == v.model) {
+        applyVehicleModsBridge(veh_, vehDesc->presetHash, vehDesc->modItems, vehDesc->dirt);
+    }
     return true;
 }
 
@@ -769,9 +871,16 @@ Vec3 Puppet::position() const {
 }
 
 void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, Entity local,
-                   const Animation& pose, const GestureReader& gestures, Entity sharedCar) {
+                   const Animation& pose, const GestureReader& gestures, Entity sharedCar,
+                   const Description* vehDesc, bool waitSharedCar) {
     if (!alive()) return;
     keepInvincible();
+    if (sharedCar.valid() || s.move != Move::Vehicle || !veh) {
+        cancelPuppetVehSpawn(vehSpawnTask_, vehSpawnModel_);
+    }
+    if (sharedCar.valid() || s.move != Move::Vehicle) {
+        sharedCarWaitAt_ = 0;
+    }
     if (boarding_.car && (s.move != Move::Vehicle || !veh || sharedCar != veh_ ||
                           boarding_.car != s.vehicle || !ENTITY::DOES_ENTITY_EXIST(veh_))) {
         TASK::CLEAR_PED_TASKS(ped_, FALSE, FALSE);
@@ -840,6 +949,25 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
     }
     placed_ = false;
     snapped_ = false;
+    if (equipPending_ && weapon_ != 0 && weapon_ != 0xFFFFFFFF && !seated_) {
+        if (WEAPON::GET_SELECTED_PED_WEAPON(ped_) == weapon_) {
+            equipPending_ = false;
+        } else {
+            const uint32_t eqNow = nowMs();
+            if (timeDiff(eqNow, equipDeadlineMs_) >= 0) {
+                equipPending_ = false;
+            } else if (timeDiff(eqNow, equipRetryAtMs_) >= 0) {
+                equipRetryAtMs_ = eqNow + 100u;
+                if (!equipRegave_ && timeDiff(eqNow, equipRegiveAtMs_) >= 0 &&
+                    !WEAPON::HAS_PED_GOT_WEAPON(ped_, weapon_, 0, FALSE)) {
+                    giveWeapon(ped_, weapon_);
+                    equipRegave_ = true;
+                }
+                WEAPON::SET_CURRENT_PED_WEAPON(ped_, weapon_, TRUE, 0, FALSE, FALSE, 0);
+                WEAPON::SET_PED_INFINITE_AMMO_CLIP(ped_, TRUE);
+            }
+        }
+    }
     stepAim(s);
 
     if ((crouching_ && s.move != Move::Duck) || (leaning_ && s.move != Move::Cover) ||
@@ -849,7 +977,14 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
         poses_.stop(ped_);
     if (s.move == Move::Vehicle && veh && s.vehicle == veh->id) {
         lastMove_ = Move::Vehicle;
-        if (!sharedCar_ && !ensureVehicle(*veh)) return;
+        if (!sharedCar_) {
+            if (waitSharedCar) {
+                const uint32_t tNow = nowMs();
+                if (!sharedCarWaitAt_) sharedCarWaitAt_ = tNow ? tNow : 1u;
+                if (timeDiff(tNow, sharedCarWaitAt_) < 1200) return;
+            }
+            if (!ensureVehicle(*veh, vehDesc)) return;
+        }
         const int seat = s.seat == kNoSeat ? -1 : static_cast<int>(s.seat) - 1;
         if (seat < kSeatDriver || seat > kSeatMaxPassenger) return;
         const bool seatChanged = seated_ && (seat != seatedSeat_);
@@ -1023,55 +1158,78 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
         const bool down = fallen || busy;
         if (actionMove(lastMove_)) lastOrder_ = 0;
         if (down || pose.pose == Pose::Off) poses_.stop(ped_);
-        if (!aiming_ && !borrowed_ && !down && ground(s.move) && pose.pose != Pose::Off && poses_.apply(ped_, pose, gestures, now, at)) {
-            lastOrder_ = 0;
-            // Do not cancel a pose with a go-to or a stand-still task. A scenario anchors its own body,
-            // and Door/Item own their own facing towards the target object.
-            if (pose.pose != Pose::Scenario) {
-                if (!correctPosition() && (length(miss) > .3f || lengthXY(s.vel) > .1f))
-                    ENTITY::SET_ENTITY_VELOCITY(ped_, toGame(correction.velocity));
-                if (pose.pose != Pose::Door && pose.pose != Pose::Item)
-                    PED::SET_PED_DESIRED_HEADING(ped_, headingDeg);
-            }
-            break;
-        }
         const bool moving = ground(s.move) && s.move != Move::Still;
+        const bool fullBodyPose =
+            pose.pose == Pose::Scenario || pose.pose == Pose::Door ||
+            (pose.pose == Pose::Item && pose.model != 0 && !moving);
+        if (!aiming_ && !borrowed_ && !down && ground(s.move) && pose.pose != Pose::Off && poses_.apply(ped_, pose, gestures, now, at)) {
+            if (fullBodyPose) {
+                lastOrder_ = 0;
+                lastGoPace_ = 0.f;
+                // Do not cancel a full-body anchor pose with a go-to or a stand-still task.
+                if (pose.pose != Pose::Scenario) {
+                    if (!correctPosition() && (length(miss) > .3f || lengthXY(s.vel) > .1f))
+                        ENTITY::SET_ENTITY_VELOCITY(ped_, toGame(correction.velocity));
+                    if (pose.pose != Pose::Door && pose.pose != Pose::Item)
+                        PED::SET_PED_DESIRED_HEADING(ped_, headingDeg);
+                }
+                break;
+            }
+        }
         // Its heading in radians from a direction across the ground, by the offset learnt from your own walking
         // (T05: radians; the game counts them anticlockwise, so only the zero point is learnt).
         auto headingOf = [&](Vec3 d) { return std::atan2(d.y, d.x) + headingOffset_; };
-        if (moving && lengthXY(s.vel) > 1.5f) {
+        if (moving && !aiming_ && lengthXY(s.vel) > 1.5f) {
             const float d = std::remainder(s.heading * kHeadingScale - std::atan2(s.vel.y, s.vel.x), 2.f * kPi);
-            offSin_ += (std::sin(d) - offSin_) * 0.05f;
-            offCos_ += (std::cos(d) - offCos_) * 0.05f;
-            headingOffset_ = std::atan2(offSin_, offCos_);
+            if (std::fabs(std::remainder(d + 1.5707964f, 2.f * kPi)) < 0.7f) {
+                offSin_ += (std::sin(d) - offSin_) * 0.05f;
+                offCos_ += (std::cos(d) - offCos_) * 0.05f;
+                headingOffset_ = std::atan2(offSin_, offCos_);
+            }
         }
         Vec3 go{};
         float face = s.heading * kHeadingScale;
         bool steer = false;
         if (!down && !correctPosition() && (moving || missXY > .6f || std::fabs(miss.z) > .45f)) {
             go = correction.velocity;
+            // Grounded movement: preserve local Z gravity unless vertical drift > 0.75 m (stairs/drops) so feet
+            // stay planted and foot IK never floats or sinks.
+            if (ground(s.move) && std::fabs(miss.z) <= 0.75f) {
+                const Vec3 curVel = entityVelocity(ped_);
+                go.z = curVel.z;
+            }
             // Facing: your heading, turned towards the pull by at most 50 degrees while you move, so a small
-            // correction never spins it round (T22: it still turned now and then). Only catching up from standing
-            // (you still, it off) faces wholly where it goes, and only from 1.2 m/s on.
+            // correction never spins it round. Also blend gait whenever moving (even slow walks < 0.8 m/s).
             const float speed = lengthXY(go);
-            if (moving && lengthXY(s.vel) > 1.f && speed > 0.8f) {
-                const float d = std::remainder(headingOf(go) - face, 2.f * kPi);
-                face += std::fmax(-0.87f, std::fmin(0.87f, d));
+            if (moving) {
                 steer = true;
+                if (lengthXY(s.vel) > 1.f && speed > 0.8f) {
+                    const float d = std::remainder(headingOf(go) - face, 2.f * kPi);
+                    face += std::fmax(-0.87f, std::fmin(0.87f, d));
+                }
             } else if (speed > 1.2f) {
                 face = headingOf(go);
                 steer = true;
             }
-            ENTITY::SET_ENTITY_VELOCITY(ped_, toGame(go));
-            // LuzLink's own puppet has no walk of its own (the game's lead has its companion's): pushed only, it stood
-            // in its idle, shook and jumped after you (T33). A go-to task, renewed every 0.4 s towards a point half a
-            // second ahead, gives it legs; the push above keeps it on your path (T34: the task alone made it run).
+            // Let TASK_GO_TO_COORD_ANY_MEANS drive natural leg motion on foot; apply velocity nudge
+            // only when noticeably lagging behind (>= 1.35 m XY or significant Z correction) so legs never skate.
+            if (!moving || missXY >= 1.35f || std::fabs(miss.z) > 0.75f || borrowed_ || aiming_) {
+                ENTITY::SET_ENTITY_VELOCITY(ped_, toGame(go));
+            }
             if (!borrowed_ && !aiming_) {  // aiming: the aim task walks it
                 const uint32_t t = nowMs();
-                if (!lastOrder_ || timeDiff(t, lastOrder_) > 400) {
+                const Vec3 dir = speed > 0.05f ? Vec3{go.x / speed, go.y / speed, 0.f} : Vec3{std::cos(face), std::sin(face), 0.f};
+                const float lookAhead = std::fmax(2.4f, speed * 1.35f);
+                const Vec3 to = s.pos + Vec3{dir.x * lookAhead, dir.y * lookAhead, 0.f};
+                const float pace =
+                    s.move == Move::Sprint ? 3.f : s.move == Move::Run ? 2.f : std::fmax(1.f, std::fmin(3.f, gaitFor(lengthXY(go))));
+                const bool paceChanged = std::fabs(pace - lastGoPace_) > 0.65f;
+                const bool goalShifted = lengthXY(to - lastGoGoal_) > 2.2f;
+                if (!lastOrder_ || timeDiff(t, lastOrder_) >= 900 ||
+                    (timeDiff(t, lastOrder_) >= 250 && (paceChanged || goalShifted))) {
                     lastOrder_ = t ? t : 1;
-                    const Vec3 to = s.pos + Vec3{go.x, go.y, 0} * 0.5f;
-                    const float pace = std::fmax(1.f, std::fmin(3.f, gaitFor(lengthXY(go))));
+                    lastGoGoal_ = to;
+                    lastGoPace_ = pace;
                     TASK::TASK_GO_TO_COORD_ANY_MEANS(ped_, toGame(to), pace, Entity{}, FALSE, 0, 0.f);
                 }
             } else if (!borrowed_ && aimMode_ == AimMode::Walking) {
@@ -1091,18 +1249,20 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
         if (!down && !snapped_ && !borrowed_ && !aiming_ && !steer && lastOrder_) {  // arrived: stand, no task left
             TASK::TASK_STAND_STILL(ped_, 500);
             lastOrder_ = 0;
+            lastGoGoal_ = {};
+            lastGoPace_ = 0.f;
         }
-        // Standing where it should: left alone (T16b: it looked odd standing, pushed every frame), only turned to
-        // your heading by its own animation.
-        // The gait from the speed it goes, eased over ~0.2 s.
-        const float want = fallen || !steer ? 0.f : gaitFor(lengthXY(go));
+        // The gait from the speed it goes, eased over ~0.2 s (floor at 1.0 when walking so legs never freeze).
+        const float rawWant = !steer ? 0.f : std::fmax(moving ? 1.f : 0.f, gaitFor(lengthXY(go)));
+        const float want = fallen ? 0.f : rawWant;
         gait_ += (want - gait_) * std::fmin(1.f, dt * 5.f);
         TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(ped_, gait_);
         if (aiming_ && !down && lengthXY(aim_ - at) > 0.5f) face = headingOf(aim_ - at);  // S5.3: at the target
         if (!down) {
             PED::SET_PED_DESIRED_HEADING(ped_, face);
-            if (steer || !aiming_ || aimMode_ == AimMode::Standing) {
-                const float cur = ENTITY::GET_ENTITY_HEADING(ped_);
+            const float cur = ENTITY::GET_ENTITY_HEADING(ped_);
+            const float yawErr = std::fabs(std::remainder(face - cur, 2.f * kPi));
+            if (aiming_ || yawErr > 1.15f) {
                 ENTITY::SET_ENTITY_HEADING(ped_, turnTowards(cur, face, dt, steer ? 8.f : 4.f));
             }
         }
@@ -1124,16 +1284,38 @@ bool g_lookOn = true;  // [ghost] look=1 (S2.5 re-enabled with LookSmoother, dea
 void setLook(bool on) { g_lookOn = on; }
 bool lookEnabled() { return g_lookOn; }
 
+Vec3 entityVelocity(Entity ped) {
+    constexpr uint64_t kGetEntitySpeedVector = 0x95BE623A0D24F67Eull;  // ENTITY::GET_ENTITY_SPEED_VECTOR(Entity, FALSE)
+    if (!ped.valid() || !ENTITY::DOES_ENTITY_EXIST(ped) || !nativeExists(kGetEntitySpeedVector)) return {};
+    return fromGame(lh::invoke<Vector3>(kGetEntitySpeedVector, ped, FALSE));
+}
+
+uint32_t activeVoice(Entity ped) {
+    constexpr uint64_t kGetAmbientVoiceNameHash = 0xAB0564C417F0A05Full;
+    if (!ped.valid() || !ENTITY::DOES_ENTITY_EXIST(ped) || !nativeExists(kGetAmbientVoiceNameHash)) return 0;
+    return AUDIO::GET_AMBIENT_VOICE_NAME_HASH(ped);
+}
+
 uint32_t lastSpeech(Entity ped) {
+    constexpr uint64_t kGetPlayingSpeechContext = 0x56C92433B5671DD7ull;
     if (!ped.valid() || !ENTITY::DOES_ENTITY_EXIST(ped)) return 0;
+    if (nativeExists(kGetPlayingSpeechContext)) {
+        const uint32_t playing = AUDIO::_GET_PLAYING_SPEECH_CONTEXT(ped);
+        if (playing != 0) return playing;
+    }
     return AUDIO::_GET_LAST_PLAYED_SPEECH_FOR_PED(ped);
 }
 
-// PLAY_PED_AMBIENT_SPEECH_NATIVE (docs/research/s28s8.md: 0x04BF3050 -> 0x04C0D280 -> 0x02AAA9E0 -> 0x02A9E610):
-// Request starts at P+8: +0x10 contextHash, +0x14 voiceHash (0=ped's own), +0x18 variation, +0x1C speechParamHash
-// (looked up null-safely via 0x4E7E0F0 -> 0x591B310 to populate audibility/priority/volume), +0x45 allowRepeat flag.
-bool speak(Entity ped, uint32_t context) {
+// PLAY_PED_AMBIENT_SPEECH_NATIVE (0x04BF3050 -> 0x04C0D280 -> 0x02AAA9E0 -> 0x02A9E610):
+// Request struct: +0x10 contextHash, +0x18 variation, +0x1C speechParamHash,
+// +0x45 allowRepeat, +0x47 requestedFromScript, +0x4C voiceNameHash ([rdi+0x44] -> 0x008B2630).
+bool speak(Entity ped, uint32_t context, uint32_t voiceHash) {
+    constexpr uint64_t kSetSpeechDisabledForPed = 0xEF70C8D858ADD389ull;
+    constexpr uint64_t kSetIsScriptedSpeechDisabled = 0x1CEEAF1D4D21C514ull;
     if (!context || !ped.valid() || !ENTITY::DOES_ENTITY_EXIST(ped)) return false;
+    if (nativeExists(kSetSpeechDisabledForPed)) AUDIO::_SET_SPEECH_DISABLED_FOR_PED(ped, FALSE);
+    if (nativeExists(kSetIsScriptedSpeechDisabled)) AUDIO::SET_IS_SCRIPTED_SPEECH_DISABLED(ped, FALSE);
+    const uint32_t effectiveVoice = voiceHash != 0 ? voiceHash : activeVoice(ped);
     static constexpr uint32_t kSpeechParams[3] = {
         0x5BDE1482u,  // joaat("SPEECH_PARAMS_FORCE_NORMAL")
         0xB53AC261u,  // joaat("SPEECH_PARAMS_ALLOW_REPEAT")
@@ -1144,6 +1326,8 @@ bool speak(Entity ped, uint32_t context) {
         std::memcpy(p + 0x10, &context, 4);
         std::memcpy(p + 0x1C, &paramHash, 4);
         p[0x45] = 1;  // [rsi + 0x1A2]: allow repeat on puppet ped
+        p[0x47] = 1;  // requestedFromScript
+        if (effectiveVoice != 0) std::memcpy(p + 0x4C, &effectiveVoice, 4);
         if (AUDIO::PLAY_PED_AMBIENT_SPEECH_NATIVE(ped, reinterpret_cast<Any>(p)) != 0) return true;
     }
     return false;
@@ -1209,6 +1393,7 @@ void Puppet::equip(uint32_t weapon) {
     weapon_ = weapon;
     char b[200];
     if (!weapon) {
+        equipPending_ = false;
         const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(ped_);
         WEAPON::SET_CURRENT_PED_WEAPON(ped_, unarmed, TRUE, 0, FALSE, FALSE, 0);
         snprintf(b, sizeof(b), "LuzLink: combat: puppet unarmed (0x%08X), holds 0x%08X now", unarmed,
@@ -1220,8 +1405,15 @@ void Puppet::equip(uint32_t weapon) {
     const bool given = had || giveWeapon(ped_, weapon);
     WEAPON::SET_CURRENT_PED_WEAPON(ped_, weapon, TRUE, 0, FALSE, FALSE, 0);
     WEAPON::SET_PED_INFINITE_AMMO_CLIP(ped_, TRUE);
+    const uint32_t heldNow = WEAPON::GET_SELECTED_PED_WEAPON(ped_);
+    const uint32_t eqNow = nowMs();
+    equipPending_ = (heldNow != weapon);
+    equipRegave_ = false;
+    equipRetryAtMs_ = eqNow + 80u;
+    equipRegiveAtMs_ = eqNow + 450u;
+    equipDeadlineMs_ = eqNow + 3000u;
     snprintf(b, sizeof(b), "LuzLink: combat: puppet weapon 0x%08X: %s, holds 0x%08X now", weapon,
-             had ? "had it" : given ? "given" : "giveWeapon refused", WEAPON::GET_SELECTED_PED_WEAPON(ped_));
+             had ? "had it" : given ? "given" : "giveWeapon refused", heldNow);
     logLine(b);
 }
 
@@ -1455,6 +1647,8 @@ void Puppet::resetAlpha() {
 }
 
 void Puppet::destroy() {
+    cancelPuppetVehSpawn(vehSpawnTask_, vehSpawnModel_);
+    sharedCarWaitAt_ = 0;
     boarding_ = {};
     setPaused(false);
     endPosture();
@@ -1506,6 +1700,8 @@ void Puppet::destroy() {
     pedBias_ = vehBias_ = gait_ = 0;
     placed_ = false;
     lastApply_ = lastOrder_ = 0;
+    lastGoGoal_ = {};
+    lastGoPace_ = 0.f;
     lastMove_ = Move::Still;
     ragRequested_ = false;
     weapon_ = 0xFFFFFFFF;

@@ -37,12 +37,12 @@ public:
     void configure(const SpeechConfig& cfg) { cfg_ = cfg; }
     const SpeechConfig& config() const { return cfg_; }
 
-    // Observes local ped's _GET_LAST_PLAYED_SPEECH_FOR_PED(me).
+    // Observes local ped's speech context hash (+ optional ambient voice hash).
     // First observation establishes baseline without sending pre-session speech.
-    bool observeLocal(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent);
+    bool observeLocal(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent, uint32_t voiceHash = 0);
 
     // Explicit F4 test speech trigger (bypasses baseline check, still honours enabled).
-    bool makeTestEvent(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent);
+    bool makeTestEvent(uint32_t contextHash, uint32_t now, SpeechEvent& outEvent, uint32_t voiceHash = 0);
 
     // Validates incoming Ev::Speech (dedup, 3D hearing distance, flood limit).
     // Returns true if plugin should invoke game::speak(puppet, ev.context).

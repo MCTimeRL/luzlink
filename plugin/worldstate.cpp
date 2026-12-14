@@ -420,14 +420,19 @@ void WorldStateController::tick(Link& link, uint32_t now, bool suspended) {
 
         std::vector<InteriorSetEntry> observedSets;
         if (sync_.config().syncInteriors && nativeExists(kGetInteriorFromEntity)) {
-            const int curIid = INTERIOR::GET_INTERIOR_FROM_ENTITY(me);
+            int curIid = INTERIOR::GET_INTERIOR_FROM_ENTITY(me);
+            Vec3 setAnchor = here;
+            if (curIid <= 0 && nativeExists(kGetInteriorAtCoords)) {
+                const int nearIid = INTERIOR::GET_INTERIOR_AT_COORDS(toGame(here));
+                if (nearIid > 0) curIid = nearIid;
+            }
             if (curIid > 0) {
                 std::array<uint32_t, 64> setBuf{};
                 const int nSets = readInteriorSets(curIid, setBuf.data(), static_cast<int>(setBuf.size()));
                 if (nSets >= 0) {
                     RememberedInterior& ri = hostInteriors_[curIid];
                     ri.interiorId = curIid;
-                    ri.anchorPos = here;
+                    ri.anchorPos = setAnchor;
                     ri.lastSeenMs = now;
                     ri.activeSets.clear();
                     const int take = std::min<int>(nSets, static_cast<int>(setBuf.size()));
@@ -472,12 +477,12 @@ void WorldStateController::tick(Link& link, uint32_t now, bool suspended) {
         return;
     }
 
-    // Guest: retry any pending interior entity sets when the guest approaches their anchor (< 60 m).
+    // Guest: retry any pending interior entity sets when the guest approaches their anchor (< 120 m).
     if (!pendingGuestSets_.empty() && (!nextRetrySetsMs_ || timeDiff(now, nextRetrySetsMs_) >= 0)) {
         nextRetrySetsMs_ = now + 1000;
         std::vector<InteriorSetEntry> stillPending;
         for (const auto& s : pendingGuestSets_) {
-            if (length(here - s.anchorPos) > 60.f) {
+            if (length(here - s.anchorPos) > 120.f) {
                 stillPending.push_back(s);
                 continue;
             }

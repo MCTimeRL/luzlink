@@ -6,6 +6,18 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.18.0 · 2-PC Parity: outfit/hair/nails kits, vehicle presets & police, 32 world blips, character voice/GXT subtitles, held props & smooth walk
+
+**Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0) *(requires both players on `0.18.x`)*
+
+- 👗 **Outfit, Hair, Colour & Nails Parity (`dev/luzhook` `src/outfit.cpp`, `plugin/appearance.*`, `core/include/luzlink/appearance.h`)**: calls `_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `_ADD_INVENTORY_ITEM_TO_PED` (`equippedAtMs` release guard + `pollPendingOutfitsBridge()`) instead of collection filtering alone, adds `{kit, 0}` fallback and explicit container `extra` kit resolution (`0x02776420` type `0x3DF4026D`) for hair/colour/nails, and forces reapply on ped swaps (`forceReapplyOutfit()`)
+- 🚗 **Vehicle Presets/Mods, Async Spawns, Police & Suppressor (`dev/luzhook` `src/spawn.cpp` + `src/outfit.cpp`, `shared.cpp`, `safe_ecs.h`, `shops.cpp`, `entities.*`, `vehowner.*`)**: splits `presetHash` (`vehComp+0x2E4` via `readVehiclePresetHashSafe` & `_APPLY_VEHICLE_PRESET_BY_HASH`) from `baseItem` (`vehComp+0x2E0`), runs non-blocking async spawns (`beginSpawn*` / `pollSpawn` / `cancelSpawn`) eliminating spawn hitches, prioritizes law-enforcement & mission entities, and checks real suppressor state via `ecs::isWeaponObjectSilencedSafe(weapObj)` + `_IS_WEAPON_SILENT`
+- 🗣️ **Character Voices, Live GXT Subtitles, Held Props & Fluid Locomotion (`dev/luzhook` `text.cpp`, `speech.*`, `dialogue.*`, `animation.*`, `gestures.*`, `game.*`, `gxt_hook.*`, `card.cpp`)**: unlocks ped speech & passes `voiceHash` (`GET_AMBIENT_VOICE_NAME_HASH` -> `+0x4C` / `+0x47`), polls `_GET_PLAYING_SPEECH_CONTEXT`, captures localized GXT/cutscene subtitles via `LuzHook::textLookupGxtHash`/`textPopRecentSubtitle` (with exact `unfinalizeJoaat` inverse) and suppresses raw `#hex` fallback banners when ambient speech has no text; syncs handheld objects (`_GET_PED_RIGHT_HAND_ENTITY` / `_GET_PED_LEFT_HAND_ENTITY`) attached async to hand bones (`53/55`-byte extended `Animation` packet, legacy `40/42`-byte compatible) with `TASK_START_SCENARIO_IN_PLACE_HASH` fallback, lets upper-body poses walk cleanly, smooths `TASK_GO_TO_COORD_ANY_MEANS` (`>= 2.4 m`, `900 ms`) & yaw/velocity guards, and adds `airStreak` stair-jump debounce
+- 🗺️ **World Blips (`32`), `240` IPLs, Story Prompt & `S15` (`storycoop.*`, `worldstate.*`, `ghost.cpp`, `phonetrade.cpp`, `card_phonetrade.cpp`)**: mirrors up to `32` host map blips (`StoryCoopOp::WorldBlipsSync = 27`, crash-safe `live_world_blips` cleanup), expands `kMaxSyncedIpls` to `240`, fixes UTF-8 *„Story übernehmen“* prompt & integrates `S15` `getUiBindingRoot`/`pollNativePhoneUi` fixes
+- `kLinkVersion = 0x001200` (`0.18.0`), Discord RPC (`v0.18`), **`8,394` core checks**, **`34/34` UDP suites `ALL PASSED`**, **`499/499` YSC-confirmed natives (`0` warnings)**
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.17.0 · 2-PC connection/paste & IP display fixes, `1.0.2.1` rad/deg & YSC `477/477` audit & S14 VODKA finish
 
 **Release candidate** · 13 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0) *(requires both players on `0.17.x`)*

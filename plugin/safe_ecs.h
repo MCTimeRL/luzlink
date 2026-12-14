@@ -338,6 +338,14 @@ inline uint32_t readCurrentVehicleItemSafe(Entity veh) {
     return safeReadVal(comp + 0x2E0ull, item) ? item : 0;
 }
 
+// Lock-free reader for applied _APPLY_VEHICLE_PRESET_BY_HASH (0x4E68150 + 0x2E4; distinct from +0x2E0 baseItem).
+inline uint32_t readVehiclePresetHashSafe(Entity veh) {
+    const uint64_t comp = ecsVehComp(veh, 0x1Eu);
+    if (!comp) return 0;
+    uint32_t preset = 0;
+    return safeReadVal(comp + 0x2E4ull, preset) ? preset : 0;
+}
+
 // Lock-free replacement for _IS_PED_A_COP (0xCC532654BF7AE433 -> unguarded 0x4E59150 -> 0x4EF62D5).
 inline bool isPedACopSafe(Entity ped) {
     if (!ped.valid() || ENTITY::DOES_ENTITY_EXIST(ped) == FALSE || PED::IS_PED_HUMAN(ped) == FALSE) return false;
@@ -448,6 +456,179 @@ inline bool canQueryLawVehicle(Entity veh) {
     if (!veh.valid() || ENTITY::DOES_ENTITY_EXIST(veh) == FALSE || ENTITY::IS_ENTITY_A_VEHICLE(veh) == FALSE)
         return false;
     return ecsVehComp(veh, 0x0Du) != 0 || hasLawVehModelInfo(veh);
+}
+
+// Lock-free Object/Weapon ECS component 0x1D lookup (0x04EAA5C0 in build 1794606036).
+inline uint64_t ecsObjComp1D(Entity obj) {
+    if (!obj.valid() || !buildSupported()) return 0;
+    const uint64_t entPtr = safeEntityPtr(obj);
+    if (!entPtr) return 0;
+    uint32_t ecsId = 0;
+    if (!safeReadVal(entPtr + 0x9Cull, ecsId) || (ecsId & 0x3E0000u) != 0x80000u) return 0;
+    const uint64_t base = gameBaseAddr();
+    uint32_t stride = 0;
+    uint64_t slotArr = 0, compTbl = 0;
+    if (!safeReadVal(base + 0x0ABBE024ull, stride) || !safeReadVal(base + 0x0ABBE030ull, slotArr) ||
+        !safeReadVal(base + 0x0ABBE040ull, compTbl) || !slotArr || !compTbl || stride == 0 || stride > 512u) {
+        return 0;
+    }
+    const uint32_t idx = ecsId & 0x1FFFFu;
+    uint16_t slot = 0xFFFFu;
+    if (!safeReadVal(slotArr + (static_cast<uint64_t>(idx) * stride + 0x1Du) * 2ull, slot) || slot == 0xFFFFu) {
+        return 0;
+    }
+    uint64_t dataBase = 0, elemStride = 0;
+    if (!safeReadVal(compTbl + 0x1D0ull, dataBase) || !safeReadVal(compTbl + 0x1D8ull, elemStride) ||
+        !dataBase || elemStride < 0x1F10ull || elemStride > 0x20000ull) {
+        return 0;
+    }
+    return dataBase + static_cast<uint64_t>(slot) * elemStride;
+}
+
+// Lock-free build-1794606036 check for CWeaponComponentSuppressor (0x2FD10230, verified via 0x005F4EF0 & 0x004EA631)
+// or intrinsically silent CWeaponInfo (+0x35E bit 3) on an active weapon entity.
+inline bool isWeaponObjectSilencedSafe(Entity weapObj) {
+    const uint64_t objComp = ecsObjComp1D(weapObj);
+    if (!objComp) return false;
+    uint64_t cweapon = 0;
+    if (!safeReadVal(objComp + 0x1F08ull, cweapon) || !cweapon) return false;
+
+    uint32_t compCount = 0;
+    uint64_t compArr = 0;
+    if (safeReadVal(cweapon + 0x754ull, compCount) && safeReadVal(cweapon + 0x758ull, compArr) &&
+        compCount > 0 && compArr) {
+        const uint32_t capped = std::min<uint32_t>(compCount, 32u);
+        for (uint32_t i = 0; i < capped; ++i) {
+            uint64_t compObj = 0, vtbl = 0, getter = 0;
+            if (!safeReadVal(compArr + static_cast<uint64_t>(i) * 8ull, compObj) || !compObj) continue;
+            if (!safeReadVal(compObj, vtbl) || !vtbl) continue;
+            if (!safeReadVal(vtbl + 0x10ull, getter) || !getter) continue;
+            uint8_t code[10]{};
+            if (!safeRead(getter, code, sizeof(code))) continue;
+            // Matches 0x02533550: mov rax, rdx (48 89 D0); mov dword ptr [rdx], imm32 (C7 02 <imm32>); ret (C3)
+            if (code[0] == 0x48u && code[1] == 0x89u && code[2] == 0xD0u &&
+                code[3] == 0xC7u && code[4] == 0x02u && code[9] == 0xC3u) {
+                uint32_t classHash = 0;
+                std::memcpy(&classHash, code + 5, 4);
+                if (classHash == 0x2FD10230u) return true;
+            }
+        }
+    }
+
+    uint64_t wBag = 0, wData = 0, wInfo = 0;
+    uint8_t flags35E = 0;
+    if (safeReadVal(cweapon + 0x28ull, wBag) && wBag &&
+        safeReadVal(wBag + 0x28ull, wData) && wData &&
+        safeReadVal(wData + 0x10ull, wInfo) && wInfo &&
+        safeReadVal(wInfo + 0x35Eull, flags35E)) {
+        if ((flags35E & 0x08u) != 0u) return true;
+    }
+    return false;
+}
+
+// Binary-search check against GTA VI 1.0.2.1's sorted blip_sprite table [base+0x0999A9C8 / +0x0999A9D0] (0x01CC3750).
+inline bool isValidBlipSpriteSafe(uint32_t spriteHash) {
+    if (!spriteHash || !buildSupported()) return false;
+    const uint64_t base = gameBaseAddr();
+    uint16_t count = 0;
+    uint64_t arr = 0;
+    if (!safeReadVal(base + 0x0999A9D0ull, count) || !safeReadVal(base + 0x0999A9C8ull, arr)) return false;
+    if (!count || count > 8192u || !arr) return false;
+    uint16_t lo = 0, hi = count;
+    while (lo < hi) {
+        const uint16_t mid = static_cast<uint16_t>(lo + ((hi - lo) >> 1u));
+        uint32_t h = 0;
+        if (!safeReadVal(arr + static_cast<uint64_t>(mid) * 16ull, h)) return false;
+        if (h < spriteHash) lo = static_cast<uint16_t>(mid + 1u);
+        else hi = mid;
+    }
+    if (lo >= count) return false;
+    uint32_t found = 0;
+    return safeReadVal(arr + static_cast<uint64_t>(lo) * 16ull, found) && found == spriteHash;
+}
+
+// Binary-search check against GTA VI 1.0.2.1's sorted blip_style table [base+0x0999AA00 / +0x0999AA08] (0x013CAC80).
+inline bool isValidBlipStyleSafe(uint32_t styleHash) {
+    if (!styleHash || !buildSupported()) return false;
+    const uint64_t base = gameBaseAddr();
+    uint16_t count = 0;
+    uint64_t arr = 0;
+    if (!safeReadVal(base + 0x0999AA08ull, count) || !safeReadVal(base + 0x0999AA00ull, arr)) return false;
+    if (!count || count > 8192u || !arr) return false;
+    uint16_t lo = 0, hi = count;
+    while (lo < hi) {
+        const uint16_t mid = static_cast<uint16_t>(lo + ((hi - lo) >> 1u));
+        uint32_t h = 0;
+        if (!safeReadVal(arr + static_cast<uint64_t>(mid) * 40ull, h)) return false;
+        if (h < styleHash) lo = static_cast<uint16_t>(mid + 1u);
+        else hi = mid;
+    }
+    if (lo >= count) return false;
+    uint32_t found = 0;
+    return safeReadVal(arr + static_cast<uint64_t>(lo) * 40ull, found) && found == styleHash;
+}
+
+struct RawBlipEntry {
+    int32_t handle = 0;
+    uint32_t spriteHash = 0;
+    uint32_t styleHash = 0;
+    uint32_t labelKeyHash = 0;
+    bool hasMods = false;
+};
+
+// Lock-free reader over CBlipPool [base + 0x07BC6828] (verified in 0x00C1A91C, 0x00C1BA21, 0x00C1B7D2, 0x02A57FAC).
+inline bool scanActiveBlipsSafe(std::vector<RawBlipEntry>& out, size_t maxOut = 96u) {
+    out.clear();
+    if (!buildSupported()) return false;
+    const uint64_t base = gameBaseAddr();
+    uint64_t poolPtr = 0;
+    if (!safeReadVal(base + 0x07BC6828ull, poolPtr) || !poolPtr) return false;
+    uint64_t poolData = 0, genArr = 0;
+    uint32_t stride = 0, cap = 0, activeMask = 0;
+    if (!safeReadVal(poolPtr + 0x00ull, poolData) || !safeReadVal(poolPtr + 0x08ull, stride) ||
+        !safeReadVal(poolPtr + 0x0Cull, cap) || !safeReadVal(poolPtr + 0x28ull, genArr) ||
+        !safeReadVal(poolPtr + 0x30ull, activeMask)) {
+        return false;
+    }
+    if (!poolData || !genArr || stride < 0x150u || stride > 0x2000u || cap == 0 || cap > 4096u) return false;
+
+    out.reserve(std::min<size_t>(cap, maxOut));
+    for (uint32_t idx = 0; idx < cap && out.size() < maxOut; ++idx) {
+        uint32_t flag = 0;
+        if (!safeReadVal(genArr + static_cast<uint64_t>(idx) * 4ull, flag)) continue;
+        if (((~flag) & activeMask) != 0u) continue;
+        const uint64_t blip = poolData + static_cast<uint64_t>(idx) * stride;
+        uint8_t inactive = 1, active14B = 0;
+        if (!safeReadVal(blip + 0x14Aull, inactive) || inactive != 0u) continue;
+        if (!safeReadVal(blip + 0x14Bull, active14B) || active14B != 1u) continue;
+        int32_t handle = 0;
+        if (!safeReadVal(blip + 0x140ull, handle) || handle <= 0) continue;
+        if (static_cast<uint32_t>(handle >> 8) != idx ||
+            static_cast<uint32_t>(handle & 0x7F) != ((flag >> 24) & 0x7Fu)) {
+            continue;
+        }
+
+        RawBlipEntry e{};
+        e.handle = handle;
+        uint64_t spritePtr = 0;
+        if (safeReadVal(blip + 0x128ull, spritePtr) && spritePtr) {
+            (void)safeReadVal(spritePtr + 0x08ull, e.spriteHash);
+        }
+        uint64_t labelPtr = 0;
+        if (safeReadVal(blip + 0x130ull, labelPtr) && labelPtr) {
+            (void)safeReadVal(labelPtr + 0x10ull, e.labelKeyHash);
+        }
+        uint32_t modCount = 0;
+        uint64_t modArr = 0;
+        if (safeReadVal(blip + 0x44ull, modCount) && safeReadVal(blip + 0x48ull, modArr) &&
+            modCount > 0 && modCount <= 64u && modArr) {
+            e.hasMods = true;
+            uint32_t h0 = 0;
+            if (safeReadVal(modArr, h0) && h0 != 0) e.styleHash = h0;
+        }
+        out.push_back(e);
+    }
+    return true;
 }
 
 inline bool isAnimalSafe(Entity ped) {
@@ -692,13 +873,18 @@ public:
                 uint8_t etype = 0;
                 if (!safeReadVal(entPtr + 0x30ull, etype)) continue;
                 if (etype != kEntityTypeVehicle && etype != kEntityTypePed) continue;
-                if (etype == kEntityTypeVehicle && buildingVehs_.size() >= kMaxHitsPerKind) continue;
-                if (etype == kEntityTypePed && buildingPeds_.size() >= kMaxHitsPerKind) continue;
 
                 uint32_t ecsId = 0;
                 if (!safeReadVal(entPtr + 0x9Cull, ecsId)) continue;
                 if (etype == kEntityTypeVehicle && (ecsId & 0x3E0000u) != 0x40000u) continue;
                 if (etype == kEntityTypePed && (ecsId & 0x3E0000u) != 0x60000u) continue;
+
+                uint32_t flagsE8 = 0;
+                (void)safeReadVal(entPtr + 0xE8ull, flagsE8);
+                const bool isMission = decodeIsMission(flagsE8);
+                const size_t hitCap = isMission ? (kMaxHitsPerKind + 64u) : kMaxHitsPerKind;
+                if (etype == kEntityTypeVehicle && buildingVehs_.size() >= hitCap) continue;
+                if (etype == kEntityTypePed && buildingPeds_.size() >= hitCap) continue;
 
                 uint8_t posRaw[16]{};
                 if (!safeRead(entPtr + 0x70ull, posRaw, sizeof(posRaw))) continue;
@@ -707,11 +893,9 @@ public:
                 const float dx = px - cx, dy = py - cy, dz = pz - cz;
                 if (dx * dx + dy * dy + dz * dz > r2) continue;
 
-                uint32_t flagsE8 = 0;
-                (void)safeReadVal(entPtr + 0xE8ull, flagsE8);
                 const Entity e{sl.a, sl.b};
                 detail::cachePutPtr(e, entPtr, tickNow);
-                SwissEntityHit hit{e, etype, decodePopType(flagsE8), decodeIsMission(flagsE8), px, py, pz};
+                SwissEntityHit hit{e, etype, decodePopType(flagsE8), isMission, px, py, pz};
                 if (etype == kEntityTypeVehicle) buildingVehs_.push_back(hit);
                 else buildingPeds_.push_back(hit);
             }

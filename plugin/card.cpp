@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.17.0";
+constexpr wchar_t kVersion[] = L"0.18.0";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -834,9 +834,9 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.17.0)", L"Versionshinweise (0.17.0)"),
-            tr(L"Highlights of LuzLink 0.17.0 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.17.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        add(K::ReleaseNotes, tr(L"Release notes (0.18.0)", L"Versionshinweise (0.18.0)"),
+            tr(L"Highlights of LuzLink 0.18.0 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.18.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
     } else if (tab_ == 2) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
@@ -2686,8 +2686,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.17.0")) {
-            say(tr(L"Copied release URL for v0.17.0", L"Release-Link zu v0.17.0 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.18.0")) {
+            say(tr(L"Copied release URL for v0.18.0", L"Release-Link zu v0.18.0 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -3918,7 +3918,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
                    std::to_wstring(dg.speechReplaysQueued) + L"/" + std::to_wstring(view_->dlgSpeechReplayed) + L"/" +
                    std::to_wstring(view_->dlgSpeechSilent) + tr(L" · dup/rate ", L" · Dup/Limit ") +
                    std::to_wstring(dg.dupesBlocked) + L"/" + std::to_wstring(dg.rateLimited) +
-                   (view_->dlgSubtitle.active
+                   ((view_->dlgSubtitle.active && !view_->dlgSubtitle.text.empty())
                         ? L"\n" + tr(L"Active subtitle: ", L"Aktiver Untertitel: ") + wide(view_->dlgSubtitle.speaker) +
                               L": " + wide(view_->dlgSubtitle.text)
                         : L"") +
@@ -4355,17 +4355,17 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.17.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.17.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.18.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.18.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• 0.17.0 2-PC & Audit Release: reliable Ctrl+V / Shift+Ins / Enter auto-paste, wrapped codeIn fix, Host Public/LAN IP view & Private+Public firewall rule.\n"
-                L"• Native 1.0.2.1 & S14 Fixes: true rad/deg vehicle/entity rotation, IS_PED_DUCKING blacklisted, GET_CLOSEST_OBJECT_OF_TYPE ABI, VODKA getGameBase() for S14 GXT/Viewport, global prompt suppression & lock-on quiet Greet.\n"
-                L"• Story Co-op & Phone Bridge (S8 / S15 / S16): ASLR-free flowDigest, real guest save restore, Preflight mods\\Luz\\saves, 3-tab PhoneTrade + BuckMe Co-op & dual waypoints.\n"
-                L"• Verified offline: 8,346 checks, 34/34 UDP suites ALL PASSED, 477/477 YSC-confirmed natives (0 warnings). Both PCs must run 0.17.x.",
-                L"• 0.17.0 2-PC- & Audit-Release: robustes Strg+V / Umschalt+Einfg / Enter-Auto-Paste, Umbruch-CodeIn, direkte Host-IP-Anzeige (Öffentlich/LAN) & Firewall Privat+Öffentlich.\n"
-                L"• Native 1.0.2.1 & S14-Fixes: echte Rad/Deg-Rotation, IS_PED_DUCKING-Blacklist, GET_CLOSEST_OBJECT_OF_TYPE-ABI, VODKA getGameBase() für S14-GXT/Viewport & ruhiges Grüßen.\n"
-                L"• Story-Koop & Handy-Brücke (S8 / S15 / S16): ASLR-freier flowDigest, Gast-Save-Rückkehr, Preflight mods\\Luz\\saves, PhoneTrade + BuckMe Koop & Dual-Wegpunkte.\n"
-                L"• Offline geprüft: 8.346 Checks, 34/34 UDP-Suiten ALL PASSED, 477/477 YSC-Natives (0 Warnungen). Beide PCs brauchen 0.17.x.");
+                L"• 0.18.0 Appearance, Vehicles & World Parity: _FETCH_OUTFIT_COLLECTION_KITS_ASYNC outfit/hair/colour/nails sync (+ extra kit resolution & {kit,0} fallback), separated vehicle presetHash (+0x2E4) & mod sync, async non-blocking spawns (beginSpawn*/pollSpawn), police/mission entity parity & weapon suppressor sync.\n"
+                L"• Voice, Live Subtitles, Held Props & Locomotion: character voiceHash + speech-disable unlock, real GXT/cutscene subtitle capture via LuzHook (no raw #hex fallback banners), cigarette/hand prop attachment + in-place scenario fallback, fluid foot/pose blending & stair-jump debounce.\n"
+                L"• Story World & Phone Trade (S8 / S15): 32 host world/mission map blips (WorldBlipsSync), 240 IPLs, clean Story-übernehmen prompt & S15 PhoneTrade UI/inventory fixes.\n"
+                L"• Verified offline: 8,394 checks, 34/34 UDP suites ALL PASSED, 499/499 YSC-confirmed natives (0 warnings). Both PCs must run 0.18.x.",
+                L"• 0.18.0 Aussehen-, Fahrzeug- & Welt-Parität: _FETCH_OUTFIT_COLLECTION_KITS_ASYNC Outfit-/Haar-/Farb-/Nägel-Sync (+ Extra-Kits & {kit,0}-Fallback), getrenntes Fahrzeug-presetHash (+0x2E4) & Tuning, asynchrones Spawn-Streaming (beginSpawn*/pollSpawn), Polizei-/Missions-Parität & Schalldämpfer-Sync.\n"
+                L"• Stimme, echte Untertitel, Hand-Props & Bewegung: Charakter-voiceHash + entsperrte Ped-Sprachausgabe, echte GXT-/Cutscene-Untertitel über LuzHook (keine rohen #Hex-Banner), Zigaretten-/Hand-Props + In-Place-Szenarien, flüssiges Gehen mit Oberkörper-Posen & Stufen-Sprung-Entprellung.\n"
+                L"• Story-Welt & Handy-Handel (S8 / S15): 32 Host-Karten-Symbole (WorldBlipsSync), 240 IPLs, Story-übernehmen-Abfrage & S15-PhoneTrade-Fixes.\n"
+                L"• Offline geprüft: 8.394 Checks, 34/34 UDP-Suiten ALL PASSED, 499/499 YSC-Natives (0 Warnungen). Beide PCs brauchen 0.18.x.");
             break;
         case K::Join:
         case K::Last:

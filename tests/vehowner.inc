@@ -107,6 +107,7 @@ static void testVehOwner() {
         rec.windowTint = 2;
         rec.plateType = 0x11223344u;
         rec.plateText = "  vice06 ";
+        rec.presetHash = 0x99887766u;
         rec.modItems = {0x3333u, 0u, 0x1111u, 0x3333u, 0x2222u};
 
         const Description d = rec.toDescription();
@@ -114,6 +115,7 @@ static void testVehOwner() {
         CHECK((d.flags & kDescHasVehicleMods) != 0);
         CHECK((d.flags & kDescHasPlateText) != 0);
         CHECK(d.plateText == "VICE06");
+        CHECK(d.presetHash == 0x99887766u);
         CHECK(d.modItems.size() == 3 && d.modItems[0] == 0x1111u && d.modItems[2] == 0x3333u);
 
         // Verify EntityMessage Create packet preserves kDescPersonalVehicle bit 7 over the wire!
@@ -129,6 +131,7 @@ static void testVehOwner() {
         CHECK(readEntity(wirePkt, true, emDec));
         CHECK((emDec.desc.flags & kDescPersonalVehicle) != 0);
         CHECK(emDec.desc.plateText == "VICE06");
+        CHECK(emDec.desc.presetHash == 0x99887766u);
         CHECK(emDec.desc.modItems == d.modItems);
 
         // INI persistence round-trip.

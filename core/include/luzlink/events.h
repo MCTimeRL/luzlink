@@ -75,11 +75,13 @@ struct PauseEvent {
     bool paused = false;
 };
 
-// S2.8: a line the sender's figure spoke, as the game's speech context hash (_GET_LAST_PLAYED_SPEECH_FOR_PED). The
-// puppet speaks the same context in its own voice (it is that character).
+// S2.8: a line the sender's figure spoke, as the game's speech context hash (_GET_LAST_PLAYED_SPEECH_FOR_PED /
+// _GET_PLAYING_SPEECH_CONTEXT) plus optional ped voice hash (GET_AMBIENT_VOICE_NAME_HASH). The puppet speaks the
+// same context using that voice hash (falling back to its own voice when 0).
 struct SpeechEvent {
     uint32_t context = 0;
     uint32_t timeMs = 0;  // the sender's clock: a line older than 2 s when it arrives is not said any more
+    uint32_t voiceHash = 0;
 };
 std::vector<uint8_t> encodeEvent(const SpeechEvent& e);
 bool decodeEvent(const std::vector<uint8_t>& message, SpeechEvent& out);

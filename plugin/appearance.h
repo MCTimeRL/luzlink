@@ -17,6 +17,7 @@ int readPedOutfitKitsBridge(Entity ped, std::vector<OutfitKit>& outKits, uint32_
                             uint32_t* outAppearanceHash = nullptr);
 bool applyPedOutfitKitsBridge(Entity ped, uint32_t baseOutfitHash, const std::vector<OutfitKit>& kits,
                               std::string* methodOut = nullptr);
+void pollPendingOutfitsBridge();
 
 class AppearanceSync {
 public:
@@ -85,6 +86,11 @@ private:
     std::string lastMethod_;
     int probeReadLogs_ = 0;
     int probeApplyLogs_ = 0;
+    uint64_t verifyPedA_ = 0;
+    uint64_t verifyPedB_ = 0;
+    uint32_t verifyRevision_ = 0;
+    uint32_t verifyAtMs_ = 0;
+    uint8_t verifyTries_ = 0;
 };
 
 }  // namespace luzlink::game

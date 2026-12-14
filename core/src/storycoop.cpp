@@ -208,6 +208,7 @@ const char* storyCoopOpName(StoryCoopOp op) {
     case StoryCoopOp::StoryDigest: return "StoryDigest";
     case StoryCoopOp::SaveStageStatus: return "SaveStageStatus";
     case StoryCoopOp::SpectatorMode: return "SpectatorMode";
+    case StoryCoopOp::WorldBlipsSync: return "WorldBlipsSync";
     default: return "?";
     }
 }
@@ -303,6 +304,21 @@ std::vector<uint8_t> encodeEvent(const StoryCoopEvent& e) {
         w.u8(static_cast<uint8_t>(e.active ? 1u : 0u));
         break;
     }
+    case StoryCoopOp::WorldBlipsSync: {
+        const uint8_t n = static_cast<uint8_t>(std::min(e.worldBlips.size(), kMaxWorldBlips));
+        w.u8(n);
+        for (uint8_t i = 0; i < n; ++i) {
+            const auto& b = e.worldBlips[i];
+            w.u32(b.sourceHandle);
+            writeVec3(w, b.pos);
+            w.u32(b.spriteHash);
+            w.u32(b.styleHash);
+            w.u32(b.colorHash);
+            w.u32(b.labelKeyHash);
+            w.u8(b.kind);
+        }
+        break;
+    }
     }
     return w.bytes();
 }
@@ -311,9 +327,9 @@ bool decodeEvent(const std::vector<uint8_t>& message, StoryCoopEvent& out) {
     if (eventKind(message) != static_cast<uint8_t>(Ev::MissionState)) return false;
     if (message.size() < 7) return false;
     const uint8_t opByte = message[2];
-    // Strictly disjoint from S8.2 MissionOp 1..7.
+    // Strictly disjoint from S8.2 MissionOp 1..9.
     if (opByte < static_cast<uint8_t>(StoryCoopOp::ObjectivesSync) ||
-        opByte > static_cast<uint8_t>(StoryCoopOp::SpectatorMode))
+        opByte > static_cast<uint8_t>(StoryCoopOp::WorldBlipsSync))
         return false;
     Reader r(message.data() + 2, message.size() - 2);
     StoryCoopEvent e;
@@ -393,6 +409,25 @@ bool decodeEvent(const std::vector<uint8_t>& message, StoryCoopEvent& out) {
         const uint8_t act = r.u8();
         if (!r.ok() || !r.atEnd() || act > 1) return false;
         e.active = act != 0;
+        break;
+    }
+    case StoryCoopOp::WorldBlipsSync: {
+        const uint8_t n = r.u8();
+        if (!r.ok() || n > kMaxWorldBlips) return false;
+        e.worldBlips.reserve(n);
+        for (uint8_t i = 0; i < n; ++i) {
+            WorldBlipEntry b;
+            b.sourceHandle = r.u32();
+            if (!readVec3(r, b.pos)) return false;
+            b.spriteHash = r.u32();
+            b.styleHash = r.u32();
+            b.colorHash = r.u32();
+            b.labelKeyHash = r.u32();
+            b.kind = r.u8();
+            if (!r.ok() || b.sourceHandle == 0 || b.kind > 1) return false;
+            e.worldBlips.push_back(b);
+        }
+        if (!r.ok() || !r.atEnd()) return false;
         break;
     }
     }
@@ -500,9 +535,11 @@ void StoryCoopSync::reset(bool host, uint32_t now) {
     localSkipAt_ = peerSkipAt_ = 0;
     cutscenesSynced_ = cutscenesNative_ = cutscenesCurtain_ = cutscenesSkipped_ = 0;
     objectives_.clear();
+    worldBlips_.clear();
     objectiveText_.clear();
     lastObjSentAt_ = 0;
-    objectiveUpdates_ = checkpointsSynced_ = 0;
+    lastWorldBlipsSentAt_ = 0;
+    objectiveUpdates_ = worldBlipUpdates_ = checkpointsSynced_ = 0;
     soloMissionActive_ = soloManual_ = soloCandActive_ = false;
     soloMissionId_ = 0;
     soloReason_.clear();
@@ -843,6 +880,55 @@ void StoryCoopSync::clearHostObjectives(uint32_t now) {
     if (!host_) return;
     if (objectives_.empty() && objectiveText_.empty()) return;
     setHostObjectives({}, {}, now);
+}
+
+void StoryCoopSync::setHostWorldBlips(const std::vector<WorldBlipEntry>& blips, uint32_t now) {
+    if (!host_ || !cfg_.worldBlipsSync) return;
+    std::vector<WorldBlipEntry> clean;
+    clean.reserve(std::min(blips.size(), kMaxWorldBlips));
+    for (const auto& b : blips) {
+        if (b.sourceHandle == 0 || !finiteVec3(b.pos)) continue;
+        clean.push_back(b);
+        if (clean.size() >= kMaxWorldBlips) break;
+    }
+    std::sort(clean.begin(), clean.end(), [](const WorldBlipEntry& a, const WorldBlipEntry& b) {
+        return a.sourceHandle < b.sourceHandle;
+    });
+
+    bool changed = (clean.size() != worldBlips_.size());
+    if (!changed) {
+        for (size_t i = 0; i < clean.size(); ++i) {
+            const auto& a = clean[i];
+            const auto& b = worldBlips_[i];
+            if (a.sourceHandle != b.sourceHandle || a.spriteHash != b.spriteHash || a.styleHash != b.styleHash ||
+                a.colorHash != b.colorHash || a.labelKeyHash != b.labelKeyHash || a.kind != b.kind ||
+                distSq(a.pos, b.pos) > 16.f) {
+                changed = true;
+                break;
+            }
+        }
+    }
+    if (!changed) return;
+    if (lastWorldBlipsSentAt_ != 0 && timeDiff(now, lastWorldBlipsSentAt_) < 450 &&
+        clean.size() == worldBlips_.size()) {
+        return;
+    }
+
+    worldBlips_ = std::move(clean);
+    lastWorldBlipsSentAt_ = now ? now : 1u;
+    worldBlipUpdates_++;
+
+    StoryCoopEvent ev;
+    ev.op = StoryCoopOp::WorldBlipsSync;
+    ev.seq = nextSeq_++;
+    ev.worldBlips = worldBlips_;
+    pending_.outgoingEvents.push_back(std::move(ev));
+    coopEventsOut_++;
+}
+
+void StoryCoopSync::clearHostWorldBlips(uint32_t now) {
+    if (!host_ || worldBlips_.empty()) return;
+    setHostWorldBlips({}, now);
 }
 
 bool StoryCoopSync::triggerCheckpointReset(Vec3 pos, float headingRad, CheckpointReason reason,
@@ -1240,6 +1326,12 @@ bool StoryCoopSync::onStoryCoopEvent(const StoryCoopEvent& ev, uint32_t now) {
             peerSpectating_ = ev.active;
         }
         return true;
+
+    case StoryCoopOp::WorldBlipsSync:
+        if (host_ || !cfg_.worldBlipsSync) return true;
+        worldBlips_ = ev.worldBlips;
+        worldBlipUpdates_++;
+        return true;
     }
     return false;
 }
@@ -1294,9 +1386,11 @@ StoryCoopStats StoryCoopSync::stats(uint32_t now) const {
     s.cutscenesCurtain = cutscenesCurtain_;
     s.cutscenesSkipped = cutscenesSkipped_;
     s.objectiveCount = static_cast<uint8_t>(objectives_.size());
+    s.worldBlipCount = static_cast<uint8_t>(worldBlips_.size());
     s.objectiveText = objectiveText_;
     s.havePrimaryObjective = primaryObjectivePos(s.primaryObjectivePos);
     s.objectiveUpdates = objectiveUpdates_;
+    s.worldBlipUpdates = worldBlipUpdates_;
     s.checkpointsSynced = checkpointsSynced_;
     s.soloMissionActive = soloMissionActive_;
     s.soloMissionReason = soloReason_;

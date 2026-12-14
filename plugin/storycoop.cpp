@@ -28,6 +28,8 @@ constexpr uint64_t kSetBlipCoords = 0x1DC2B631B0098B0Aull;
 constexpr uint64_t kDoesBlipExist = 0xBF7F4C4E327D05E8ull;
 constexpr uint64_t kRemoveBlip = 0xB8555AB50D3C3625ull;
 constexpr uint64_t kOverrideBlipColour = 0xB8122E322D15FD34ull;
+constexpr uint64_t kSetBlipSprite = 0xF812ADA38B08B2CDull;
+constexpr uint64_t kSetBlipLabelKey = 0xDDBB343E2839E45Eull;
 constexpr uint64_t kGetBlipFromEntity = 0x4292902F92D3BE57ull;
 constexpr uint64_t kGetBlipCoords = 0x684259FCDFE3CE68ull;
 constexpr uint64_t kIsWaypointActive = 0x3954A11BDFD4E440ull;
@@ -163,12 +165,14 @@ void StoryCoopController::load(const std::wstring& dataDir, const std::wstring& 
     cfg_.cutsceneSync = readIniBool(iniPath_, L"cutscene_sync", true);
     cfg_.cutsceneSkipMutual = readIniBool(iniPath_, L"cutscene_skip_mutual", true);
     cfg_.missionObjectives = readIniBool(iniPath_, L"mission_objectives", true);
+    cfg_.worldBlipsSync = readIniBool(iniPath_, L"world_blips", true);
     cfg_.soloAutoSpectate = readIniBool(iniPath_, L"solo_auto_spectate", true);
     cfg_.storyProbe = readIniBool(iniPath_, L"story_probe", false);
     sync_.configure(cfg_);
 
     recoverStaleSaveGuard();
     forgetStaleObjectiveBlips();
+    forgetStaleMirroredWorldBlips();
 }
 
 void StoryCoopController::setAutosaveLock(bool on, const std::wstring& iniPath) {
@@ -234,6 +238,7 @@ void StoryCoopController::onConnected(bool host, uint32_t now) {
     sync_.reset(host, now);
     sync_.configure(cfg_);
     removeAllObjectiveBlips();
+    removeAllMirroredWorldBlips();
     stopCurtain();
     destroySpectatorCamera();
 
@@ -258,6 +263,7 @@ void StoryCoopController::onLeave(uint32_t now) {
     stopCurtain();
     destroySpectatorCamera();
     removeAllObjectiveBlips();
+    removeAllMirroredWorldBlips();
     if (!host_) releaseSaveGuard();
     sync_.reset(host_, now);
     sync_.configure(cfg_);
@@ -637,6 +643,139 @@ void StoryCoopController::syncObjectiveBlips() {
     if (changed) rememberObjectiveBlips();
 }
 
+void StoryCoopController::rememberMirroredWorldBlips() const {
+    if (iniPath_.empty()) return;
+    std::wstring line = std::to_wstring(GetCurrentProcessId()) + L":";
+    bool first = true;
+    for (const auto& mb : mirroredBlips_) {
+        if (mb.localHandle == 0) continue;
+        if (!first) line += L",";
+        line += std::to_wstring(mb.localHandle);
+        first = false;
+    }
+    WritePrivateProfileStringW(L"story", L"live_world_blips", line.c_str(), iniPath_.c_str());
+}
+
+void StoryCoopController::forgetStaleMirroredWorldBlips() {
+    if (iniPath_.empty()) return;
+    wchar_t b[512]{};
+    GetPrivateProfileStringW(L"story", L"live_world_blips", L"", b, 512, iniPath_.c_str());
+    const unsigned long pid = wcstoul(b, nullptr, 10);
+    const wchar_t* colon = wcschr(b, L':');
+    if (colon && pid == GetCurrentProcessId()) {
+        const wchar_t* p = colon + 1;
+        while (*p != L'\0') {
+            wchar_t* end = nullptr;
+            const long h = wcstol(p, &end, 10);
+            if (end == p) break;
+            if (h != 0 && blipExists(static_cast<int>(h)) && nativeExists(kRemoveBlip)) {
+                alignas(16) uint64_t cell = static_cast<uint32_t>(h);
+                HUD::REMOVE_BLIP(reinterpret_cast<uint64_t>(&cell));
+            }
+            p = (*end == L',') ? (end + 1) : end;
+        }
+    }
+    WritePrivateProfileStringW(L"story", L"live_world_blips",
+                               (std::to_wstring(GetCurrentProcessId()) + L":").c_str(), iniPath_.c_str());
+}
+
+void StoryCoopController::removeAllMirroredWorldBlips() {
+    bool any = false;
+    for (auto& mb : mirroredBlips_) {
+        if (mb.localHandle != 0) {
+            any = true;
+            if (blipExists(mb.localHandle) && nativeExists(kRemoveBlip)) {
+                alignas(16) uint64_t cell = static_cast<uint32_t>(mb.localHandle);
+                HUD::REMOVE_BLIP(reinterpret_cast<uint64_t>(&cell));
+            }
+            mb.localHandle = 0;
+        }
+    }
+    mirroredBlips_.clear();
+    if (any) rememberMirroredWorldBlips();
+}
+
+void StoryCoopController::syncMirroredWorldBlips() {
+    if (host_ || !cfg_.worldBlipsSync) {
+        removeAllMirroredWorldBlips();
+        return;
+    }
+    const auto& want = sync_.activeWorldBlips();
+    if (want.empty()) {
+        removeAllMirroredWorldBlips();
+        return;
+    }
+    bool changed = false;
+    // Remove blips no longer present on Host.
+    for (size_t i = 0; i < mirroredBlips_.size();) {
+        const uint32_t src = mirroredBlips_[i].sourceHandle;
+        const bool keep = std::any_of(want.begin(), want.end(), [src](const WorldBlipEntry& e) {
+            return e.sourceHandle == src;
+        });
+        if (!keep) {
+            if (mirroredBlips_[i].localHandle != 0 && blipExists(mirroredBlips_[i].localHandle) &&
+                nativeExists(kRemoveBlip)) {
+                alignas(16) uint64_t cell = static_cast<uint32_t>(mirroredBlips_[i].localHandle);
+                HUD::REMOVE_BLIP(reinterpret_cast<uint64_t>(&cell));
+                changed = true;
+            }
+            mirroredBlips_.erase(mirroredBlips_.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        ++i;
+    }
+
+    for (const auto& w : want) {
+        auto it = std::find_if(mirroredBlips_.begin(), mirroredBlips_.end(), [&](const MirroredWorldBlip& m) {
+            return m.sourceHandle == w.sourceHandle;
+        });
+        if (it != mirroredBlips_.end()) {
+            if (!blipExists(it->localHandle)) it->localHandle = 0;
+            const bool metaChanged = (it->spriteHash != w.spriteHash) || (it->styleHash != w.styleHash) ||
+                                     (it->colorHash != w.colorHash) || (it->labelKeyHash != w.labelKeyHash);
+            if (metaChanged && it->localHandle != 0 && nativeExists(kRemoveBlip)) {
+                alignas(16) uint64_t cell = static_cast<uint32_t>(it->localHandle);
+                HUD::REMOVE_BLIP(reinterpret_cast<uint64_t>(&cell));
+                it->localHandle = 0;
+                changed = true;
+            }
+        } else {
+            mirroredBlips_.push_back(MirroredWorldBlip{w.sourceHandle, 0, w.pos, w.spriteHash, w.styleHash,
+                                                       w.colorHash, w.labelKeyHash});
+            it = std::prev(mirroredBlips_.end());
+        }
+
+        if (it->localHandle == 0 && nativeExists(kBlipAddForCoords)) {
+            const Hash style = (w.styleHash != 0 && ecs::isValidBlipStyleSafe(w.styleHash))
+                                   ? w.styleHash
+                                   : kObjectiveBlipStyle;
+            const int h = lh::invoke<int>(kBlipAddForCoords, style, toGame(w.pos));
+            if (h != 0) {
+                if (w.spriteHash != 0 && ecs::isValidBlipSpriteSafe(w.spriteHash) && nativeExists(kSetBlipSprite)) {
+                    HUD::SET_BLIP_SPRITE(h, w.spriteHash, TRUE);
+                }
+                if (w.colorHash != 0 && nativeExists(kOverrideBlipColour) && ecs::hasScriptThreadTable()) {
+                    lh::invoke<void>(kOverrideBlipColour, h, TRUE, static_cast<int>(w.colorHash));
+                }
+                if (w.labelKeyHash != 0 && nativeExists(kSetBlipLabelKey)) {
+                    _UNNAMED::_SET_BLIP_LABEL_KEY(h, static_cast<int>(w.labelKeyHash));
+                }
+                it->localHandle = h;
+                it->pos = w.pos;
+                it->spriteHash = w.spriteHash;
+                it->styleHash = w.styleHash;
+                it->colorHash = w.colorHash;
+                it->labelKeyHash = w.labelKeyHash;
+                changed = true;
+            }
+        } else if (it->localHandle != 0 && length(w.pos - it->pos) > 1.5f && nativeExists(kSetBlipCoords)) {
+            lh::invoke<BOOL>(kSetBlipCoords, it->localHandle, toGame(w.pos));
+            it->pos = w.pos;
+        }
+    }
+    if (changed) rememberMirroredWorldBlips();
+}
+
 bool StoryCoopController::markObjectiveHere(uint32_t now, const NotifyFn& notify) {
     if (!host_) return false;
     const Entity me = activeLocalPed();
@@ -780,7 +919,8 @@ bool StoryCoopController::onStreamFrame(const StorySyncState& s, uint32_t now) {
 }
 
 void StoryCoopController::tick(Link& link, const SharedWorld& shared, uint32_t now, bool connected, bool missionActive,
-                               bool suspended, const FlyToFn& flyTo, const NotifyFn& notify) {
+                               bool suspended, const FlyToFn& flyTo, const NotifyFn& notify,
+                               const BlipExcludeContext& blipEx) {
     if (!connected || suspended) {
         if (!connected) {
             stopCurtain();
@@ -847,10 +987,86 @@ void StoryCoopController::tick(Link& link, const SharedWorld& shared, uint32_t n
         sync_.observeHostSoloMission(soloCand, missionActive ? 1u : 0u,
                                      "Zweite Hauptfigur in dieser Mission gesperrt", now);
 
-        // S8.8 Auto objective discovery (Host waypoint while mission active, unless manually overridden)
+        // S8.8 Auto objective + active World/Mission/Activity Blip discovery (lock-free CBlipPool scan)
+        std::vector<MissionObjectiveBlip> poolObjectives;
+        std::vector<WorldBlipEntry> poolWorldBlips;
+        if (ecs::buildSupported() && nativeExists(kGetBlipCoords)) {
+            std::vector<ecs::RawBlipEntry> rawBlips;
+            if (ecs::scanActiveBlipsSafe(rawBlips, 96u)) {
+                constexpr uint32_t kSynthPartnerLabel = 0x7A4C0010u;
+                constexpr uint32_t kSynthPartnerWpLabel = 0x7A4C0011u;
+                auto isOwnBlipHandle = [&](int32_t h) {
+                    if (h == blipEx.partnerBlip || h == blipEx.partnerMarkerBlip) return true;
+                    for (int oh : objBlips_) {
+                        if (oh != 0 && h == oh) return true;
+                    }
+                    for (const auto& mb : mirroredBlips_) {
+                        if (mb.localHandle != 0 && h == mb.localHandle) return true;
+                    }
+                    return false;
+                };
+                for (const auto& raw : rawBlips) {
+                    if (isOwnBlipHandle(raw.handle)) continue;
+                    if (raw.labelKeyHash == kSynthPartnerLabel || raw.labelKeyHash == kSynthPartnerWpLabel) continue;
+                    const Vec3 bpos = fromGame(HUD::GET_BLIP_COORDS(raw.handle));
+                    if (!std::isfinite(bpos.x) || !std::isfinite(bpos.y) || !std::isfinite(bpos.z) ||
+                        std::fabs(bpos.x) > kWorldLimit || std::fabs(bpos.y) > kWorldLimit ||
+                        std::fabs(bpos.z) > kWorldLimit ||
+                        (std::fabs(bpos.x) < 0.1f && std::fabs(bpos.y) < 0.1f)) {
+                        continue;
+                    }
+                    if (blipEx.haveLocalWp) {
+                        const float dxw = bpos.x - blipEx.localWpPos.x;
+                        const float dyw = bpos.y - blipEx.localWpPos.y;
+                        if (dxw * dxw + dyw * dyw < 16.f) continue;
+                    }
+                    if (meOk && !raw.hasMods && raw.spriteHash == 0) {
+                        const float dxm = bpos.x - myPos.x;
+                        const float dym = bpos.y - myPos.y;
+                        if (dxm * dxm + dym * dym < 16.f) continue;
+                    }
+
+                    const bool isObjectiveBlip =
+                        missionActive && (raw.styleHash == kObjectiveBlipStyle || (raw.spriteHash == 0 && raw.hasMods));
+                    if (isObjectiveBlip && !manualObjectivesActive_ && poolObjectives.size() < kMaxMissionBlips) {
+                        MissionObjectiveBlip ob;
+                        ob.pos = bpos;
+                        ob.radiusM = 12.f;
+                        ob.colorHash = static_cast<uint32_t>(kColorObjective);
+                        ob.styleHash = kObjectiveBlipStyle;
+                        ob.flags = kObjBlipFlagPrimary | kObjBlipFlagRoute;
+                        poolObjectives.push_back(ob);
+                        continue;
+                    }
+                    if ((raw.spriteHash != 0 || raw.labelKeyHash != 0 || raw.styleHash != 0) &&
+                        poolWorldBlips.size() < kMaxWorldBlips) {
+                        const bool dupNearby = std::any_of(poolWorldBlips.begin(), poolWorldBlips.end(), [&](const WorldBlipEntry& ex) {
+                            const float dx = ex.pos.x - bpos.x;
+                            const float dy = ex.pos.y - bpos.y;
+                            return ex.spriteHash == raw.spriteHash && (dx * dx + dy * dy) < 6.25f;
+                        });
+                        if (dupNearby) continue;
+                        WorldBlipEntry wb;
+                        wb.sourceHandle = static_cast<uint32_t>(raw.handle);
+                        wb.pos = bpos;
+                        wb.spriteHash = raw.spriteHash;
+                        wb.styleHash = raw.styleHash != 0 ? raw.styleHash : kObjectiveBlipStyle;
+                        wb.colorHash = isObjectiveBlip ? static_cast<uint32_t>(kColorObjective) : 0u;
+                        wb.labelKeyHash = raw.labelKeyHash;
+                        wb.kind = isObjectiveBlip ? 1u : 0u;
+                        poolWorldBlips.push_back(wb);
+                    }
+                }
+            }
+        }
+        if (cfg_.worldBlipsSync) {
+            sync_.setHostWorldBlips(poolWorldBlips, now);
+        }
+
+        // S8.8 Auto objective discovery (pool objectives first, fallback to Host waypoint while mission active)
         if (cfg_.missionObjectives && missionActive && !manualObjectivesActive_) {
-            std::vector<MissionObjectiveBlip> blips;
-            if (nativeExists(kIsWaypointActive) && nativeExists(kGetWaypointCoords) &&
+            std::vector<MissionObjectiveBlip> blips = std::move(poolObjectives);
+            if (blips.empty() && nativeExists(kIsWaypointActive) && nativeExists(kGetWaypointCoords) &&
                 HUD::IS_WAYPOINT_ACTIVE() != FALSE) {
                 MissionObjectiveBlip wp;
                 wp.pos = fromGame(lh::invoke<Vector3>(kGetWaypointCoords));
@@ -920,6 +1136,7 @@ void StoryCoopController::tick(Link& link, const SharedWorld& shared, uint32_t n
     // Maintain Guest blips & spectator camera.
     if (!host_) {
         syncObjectiveBlips();
+        syncMirroredWorldBlips();
         updateSpectatorCamera(now);
     }
 }

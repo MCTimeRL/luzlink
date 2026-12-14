@@ -68,7 +68,10 @@ public:
 private:
     static int64_t readWalletCash(Entity me);
     static void readWeaponObjectComponents(Entity weapObj, std::vector<uint32_t>& out);
-    static void applyWeaponObjectComponents(Entity weapObj, const std::vector<uint32_t>& comps, bool flashlightOn);
+    static void readWeaponInventoryComponents(Entity ped, uint32_t weaponHash, std::vector<uint32_t>& out);
+    static void applyWeaponObjectComponents(Entity weapObj, const std::vector<uint32_t>& desiredComps,
+                                            const std::vector<uint32_t>& currentComps,
+                                            const std::vector<uint32_t>& prevAppliedComps, bool flashlightOn);
     bool chargeFallbackCost(Entity me, int32_t cost, bool& paidRealCash, const NotifyFn& notify);
     void flushPendingCash(Entity me, uint32_t now);
     bool loadGarageFromDisk();
@@ -90,8 +93,15 @@ private:
     uint32_t nextPollAt_ = 0;
     bool lastInInterior_ = false;
     uint32_t lastInteriorId_ = 0;
+    uint32_t lastLocalWeaponHash_ = 0;
+    Entity lastLocalWeapObj_{};
     Entity lastAppliedPuppetWeapObj_{};
+    uint32_t lastAppliedPuppetWeapHash_ = 0;
     uint32_t lastAppliedPuppetWeapSeq_ = 0;
+    std::vector<uint32_t> lastAppliedPuppetComps_;
+    bool lastAppliedPuppetFlash_ = false;
+    uint32_t puppetModRetryAt_ = 0;
+    uint8_t puppetModRetryCount_ = 0;
 };
 
 }  // namespace luzlink::game

@@ -136,15 +136,61 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
     }
     if (wasDownBefore) return;
     if (!shift && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
-        if (key == 'L' && (g_bridge.phoneDockActive.load(std::memory_order_acquire) ||
-                           g_bridge.buckMePromptActive.load(std::memory_order_acquire))) {
+        const bool dockAct = g_bridge.phoneDockActive.load(std::memory_order_acquire);
+        const bool buckAct = g_bridge.buckMePromptActive.load(std::memory_order_acquire);
+        const bool lmAvail = g_bridge.phoneLuzMenuAvail.load(std::memory_order_acquire);
+        if (key == 'L' && (dockAct || buckAct)) {
+            g_bridge.phoneVirtualSlot.store(-1, std::memory_order_release);
             g_bridge.push({luzlink::Cmd::PhoneTradeOpenApp, "", 0});
             return;
         }
-        if (key == 'M' && g_bridge.phoneDockActive.load(std::memory_order_acquire) &&
-            g_bridge.phoneLuzMenuAvail.load(std::memory_order_acquire)) {
+        if (key == 'M' && dockAct && lmAvail) {
+            g_bridge.phoneVirtualSlot.store(-1, std::memory_order_release);
             g_bridge.push({luzlink::Cmd::PhoneTradeToggleLuzMenu, "", 0});
             return;
+        }
+        // Native Row-4 grid slot navigation extension (from Settings #13 /Weather #10 /Home #11 into Slots 14 & 15).
+        if (dockAct) {
+            const int vs = g_bridge.phoneVirtualSlot.load(std::memory_order_acquire);
+            const int nf = g_bridge.phoneNativeFocusIdx.load(std::memory_order_acquire);
+            const bool kRight = (key == VK_RIGHT || key == 'D' || key == VK_GAMEPAD_DPAD_RIGHT);
+            const bool kLeft = (key == VK_LEFT || key == 'A' || key == VK_GAMEPAD_DPAD_LEFT);
+            const bool kUp = (key == VK_UP || key == 'W' || key == VK_GAMEPAD_DPAD_UP);
+            const bool kDown = (key == VK_DOWN || key == 'S' || key == VK_GAMEPAD_DPAD_DOWN);
+            const bool kSel = (key == VK_RETURN || key == VK_SPACE || key == VK_GAMEPAD_A);
+            const bool kBack = (key == VK_ESCAPE || key == VK_BACK || key == VK_GAMEPAD_B);
+            if (vs == -1) {
+                if (nf == 13 && kRight) {
+                    g_bridge.phoneVirtualSlot.store(14, std::memory_order_release);
+                    return;
+                }
+                if (nf == 10 && kDown) {
+                    g_bridge.phoneVirtualSlot.store(14, std::memory_order_release);
+                    return;
+                }
+                if (nf == 11 && kDown) {
+                    g_bridge.phoneVirtualSlot.store(lmAvail ? 15 : 14, std::memory_order_release);
+                    return;
+                }
+            } else {
+                if (vs == 14 && kRight && lmAvail) {
+                    g_bridge.phoneVirtualSlot.store(15, std::memory_order_release);
+                    return;
+                }
+                if (vs == 15 && kLeft) {
+                    g_bridge.phoneVirtualSlot.store(14, std::memory_order_release);
+                    return;
+                }
+                if ((vs == 14 && kLeft) || kUp || kBack) {
+                    g_bridge.phoneVirtualSlot.store(-1, std::memory_order_release);
+                    return;
+                }
+                if (kSel) {
+                    g_bridge.phoneVirtualSlot.store(-1, std::memory_order_release);
+                    g_bridge.push({vs == 15 ? luzlink::Cmd::PhoneTradeToggleLuzMenu : luzlink::Cmd::PhoneTradeOpenApp, "", 0});
+                    return;
+                }
+            }
         }
     }
     if (key == g_bridge.chatKey && g_bridge.chatReady && !shift && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
@@ -279,7 +325,7 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.17.0, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
+    logLine("LuzLink: loaded (0.18.0, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
             "F11 line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
@@ -611,17 +657,33 @@ void scriptBody() {
             const auto& pt = ghost.status().phoneTrade;
             const bool appNow = pt.enabled && pt.appOpen;
             const bool buckNow = pt.enabled && !appNow && pt.buckMeActive && pt.buckMePrompt;
-            const bool dockNow = pt.enabled && !appNow && !buckNow && pt.phoneActive;
+            const bool dockNow = pt.enabled && !appNow && !buckNow && pt.homeScreenActive && pt.tilesInjected;
             g_bridge.phoneAppOpen.store(appNow, std::memory_order_release);
             g_bridge.buckMePromptActive.store(buckNow, std::memory_order_release);
             g_bridge.phoneDockActive.store(dockNow, std::memory_order_release);
             g_bridge.phoneLuzMenuAvail.store(pt.luzMenuTile && pt.luzMenuAvailable, std::memory_order_release);
+            g_bridge.phoneNativeFocusIdx.store(pt.focusedTileIdx, std::memory_order_release);
+            if (!dockNow) g_bridge.phoneVirtualSlot.store(-1, std::memory_order_release);
             if (!g_bridge.open && !g_bridge.chatOpen) {
                 if (appNow) {
                     blockGameInput(LH_BLOCK_KEYBOARD | LH_BLOCK_PAD_NAV | LH_BLOCK_MOUSE);
                 } else if (dockNow || buckNow) {
                     blockGameKey('L');
                     if (dockNow && pt.luzMenuTile && pt.luzMenuAvailable) blockGameKey('M');
+                    if (dockNow && g_bridge.phoneVirtualSlot.load(std::memory_order_acquire) >= 14) {
+                        blockGameInput(LH_BLOCK_PAD_NAV);
+                        blockGameKey(VK_RETURN);
+                        blockGameKey(VK_SPACE);
+                        blockGameKey(VK_ESCAPE);
+                        blockGameKey(VK_BACK);
+                        blockGameKey(VK_LEFT);
+                        blockGameKey(VK_RIGHT);
+                        blockGameKey(VK_UP);
+                        blockGameKey(VK_DOWN);
+                    } else if (dockNow && pt.focusedTileIdx >= 10 && pt.focusedTileIdx <= 13) {
+                        if (pt.focusedTileIdx == 13) blockGameKey(VK_RIGHT);
+                        else if (pt.focusedTileIdx == 10 || pt.focusedTileIdx == 11) blockGameKey(VK_DOWN);
+                    }
                 }
             }
         }

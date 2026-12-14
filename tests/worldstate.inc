@@ -211,4 +211,23 @@ static void testWorldState() {
         CHECK(hdr.find("ev_wstate_in,ev_wstate_out") != std::string::npos);
         CHECK(std::count(hdr.begin(), hdr.end(), ',') == std::count(row.begin(), row.end(), ','));
     }
+
+    // 4. 0.18.0: kMaxSyncedIpls == 240 scales smoothly across Host -> Guest snapshot.
+    {
+        static_assert(kMaxSyncedIpls == 240, "kMaxSyncedIpls must be 240");
+        WorldStateSync hSync, gSync;
+        hSync.reset(true);
+        gSync.reset(false);
+        std::vector<IplEntry> manyIpls;
+        manyIpls.reserve(200);
+        for (uint64_t i = 1; i <= 200; ++i) manyIpls.push_back({0x7F00000000000000ull + i, (i % 3) != 0});
+        WorldStateEvent snap{};
+        CHECK(hSync.updateHost(manyIpls, {}, 0x11223344u, false, snap));
+        CHECK(snap.ipls.size() == 200);
+        WorldStateEvent dec{};
+        CHECK(decodeEvent(encodeEvent(snap), dec) && dec.ipls.size() == 200);
+        WorldStateApplyOps ops{};
+        CHECK(gSync.onRemoteEvent(dec, ops));
+        CHECK(gSync.worldDigest() == hSync.worldDigest());
+    }
 }

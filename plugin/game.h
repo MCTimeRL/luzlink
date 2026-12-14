@@ -6,6 +6,7 @@
 #include <string>
 
 #include "luzlink/state.h"
+#include "luzlink/entities.h"
 #include "luzlink/vehicles.h"
 #include "luzlink/reconcile.h"
 #include "luzlink/aim.h"
@@ -80,8 +81,11 @@ void setLook(bool on);
 bool lookEnabled();
 // S2.8: the line PED spoke last (its speech context hash, 0: none yet).
 uint32_t lastSpeech(Entity ped);
+uint32_t activeVoice(Entity ped);
 // S2.8: PED says CONTEXT in its own voice (PLAY_PED_AMBIENT_SPEECH_NATIVE). True when the game took it.
-bool speak(Entity ped, uint32_t context);
+bool speak(Entity ped, uint32_t context, uint32_t voiceHash = 0);
+// World-space linear velocity [m/s] via verified GET_ENTITY_SPEED_VECTOR(Entity, FALSE).
+Vec3 entityVelocity(Entity ped);
 uint64_t nowUs();
 Move movementOf(Entity ped, bool inVehicle);
 
@@ -101,6 +105,7 @@ void wakeLead(Entity shell, uint64_t model);
 // Deletes an entity this script created (DELETE_ENTITY takes a pointer to the 16-byte reference and clears it).
 // False when the game kept it (not ours): it is then moved away, hidden and released.
 bool deleteEntity(Entity& e);
+bool applyVehicleModsBridge(Vehicle v, uint32_t presetHash, const std::vector<uint32_t>& items, uint8_t dirt);
 
 // The world (0.4.0): the host reads its time and weather, the guest takes them.
 WorldState readWorld(uint32_t now);
@@ -153,6 +158,7 @@ private:
     std::string lastArmourProbe_;
     uint32_t lastArmourLogAt_ = 0;
     int armourProbeLogs_ = 0;
+    uint8_t airStreak_ = 0;
 };
 
 enum class PuppetMode : uint8_t {
@@ -172,7 +178,8 @@ public:
     bool borrowed() const { return borrowed_; }
     // Moves it to STATE (and its vehicle to VEH when it sits in one).
     void apply(const PedState& state, const VehicleState* veh, PuppetMode mode, Entity local,
-               const Animation& pose, const GestureReader& gestures, Entity sharedCar = {});
+               const Animation& pose, const GestureReader& gestures, Entity sharedCar = {},
+               const Description* vehDesc = nullptr, bool waitSharedCar = false);
     // The other player's weapon, aim, shots and reload (M3 + S4.2 drive-by + S5.10 reload replay), before apply.
     void setCombat(const CombatState& c, bool drivebySync = true, uint32_t* drivebyShotsOut = nullptr,
                    bool reloadSync = true, bool* reloadTriggeredOut = nullptr);
@@ -215,7 +222,7 @@ private:
     GesturePlayer poses_;
     void setupPed();
     void keepInvincible();
-    bool ensureVehicle(const VehicleState& v);
+    bool ensureVehicle(const VehicleState& v, const Description* vehDesc);
     bool applyVehicle(const VehicleState& v, Vec3 at, PuppetMode mode);  // true: placed (not driven) this frame
 
     Entity ped_{}, veh_{};
@@ -223,6 +230,9 @@ private:
     bool keep_ = false;  // the game's own lead taken on in a swap: never deleted
     uint64_t vehModel_ = 0;
     uint16_t vehId_ = 0;
+    uint32_t vehSpawnTask_ = 0;
+    uint64_t vehSpawnModel_ = 0;
+    uint32_t sharedCarWaitAt_ = 0;
     Boarding boarding_;
     bool seated_ = false;
     int seatedSeat_ = -2;
@@ -239,6 +249,8 @@ private:
     float offSin_ = -1.f, offCos_ = 0.f;
     uint32_t leaving_ = 0;             // when it began to climb out of the car
     uint32_t lastOrder_ = 0;           // when our own puppet was last told where to walk
+    Vec3 lastGoGoal_{};
+    float lastGoPace_ = 0.f;
     // Combat (M3)
     void equip(uint32_t weapon);
     bool haveCombat_ = false;
@@ -261,6 +273,8 @@ private:
     AimMode aimMode_ = AimMode::Off;
     AimWalkOrder aimWalk_;
     uint32_t aimAt_ = 0, aimFlagAt_ = 0, vehAimAt_ = 0, pendingAimShots_ = 0, shotSeed_ = 1;
+    uint32_t equipRetryAtMs_ = 0, equipDeadlineMs_ = 0, equipRegiveAtMs_ = 0;
+    bool equipPending_ = false, equipRegave_ = false;
     bool aimFlag_ = false, aimEnabled_ = true, armIk_ = true;
     GunplayStats gunplay_;
     int aimModeLogs_ = 0;

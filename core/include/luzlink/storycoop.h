@@ -24,6 +24,7 @@ namespace luzlink {
 
 constexpr uint32_t kStorySyncStateKey = 11;
 constexpr size_t kMaxMissionBlips = 4;
+constexpr size_t kMaxWorldBlips = 32;
 constexpr size_t kMaxStoryLabelBytes = 48;
 constexpr size_t kMaxStoryObjectiveBytes = 80;
 constexpr size_t kMaxCompanionHintBytes = 64;
@@ -106,6 +107,7 @@ enum class StoryCoopOp : uint8_t {
     StoryDigest = 24,      // S8.1*/S1.3*: story flow digest + H10/F9 protection flags
     SaveStageStatus = 25,  // S8.1*: guest staged/restored status acknowledgement
     SpectatorMode = 26,    // S8.9: guest reports Spectator vs FreeRoam mode
+    WorldBlipsSync = 27,   // 0.18.0: Host -> Guest active mission/world/shop/activity map blips (<= 32)
 };
 
 enum class CheckpointReason : uint8_t {
@@ -138,11 +140,28 @@ struct MissionObjectiveBlip {
     uint8_t flags = 0;
 };
 
+struct WorldBlipEntry {
+    uint32_t sourceHandle = 0;
+    Vec3 pos{};
+    uint32_t spriteHash = 0;
+    uint32_t styleHash = 0x1857A152u;
+    uint32_t colorHash = 0;
+    uint32_t labelKeyHash = 0;
+    uint8_t kind = 0;  // 0 = world/activity/shop, 1 = mission objective
+    bool operator==(const WorldBlipEntry& o) const {
+        return sourceHandle == o.sourceHandle && pos.x == o.pos.x && pos.y == o.pos.y && pos.z == o.pos.z &&
+               spriteHash == o.spriteHash && styleHash == o.styleHash && colorHash == o.colorHash &&
+               labelKeyHash == o.labelKeyHash && kind == o.kind;
+    }
+};
+
 struct StoryCoopEvent {
     StoryCoopOp op = StoryCoopOp::ObjectivesSync;
     uint32_t seq = 0;
     // ObjectivesSync (20)
     std::vector<MissionObjectiveBlip> blips;  // 0..4
+    // WorldBlipsSync (27)
+    std::vector<WorldBlipEntry> worldBlips;   // 0..32
     // CheckpointReset (21)
     Vec3 pos{};
     float headingRad = 0.f;
@@ -204,6 +223,7 @@ struct StoryCoopConfig {
     bool cutsceneSync = true;         // S8.7 fwAnimScene lockstep + curtain fallback
     bool cutsceneSkipMutual = true;   // S8.7 both players must agree to skip (false = host decides)
     bool missionObjectives = true;    // S8.8 up to 4 yellow blips, banner, SkyCam fly & checkpoint reset
+    bool worldBlipsSync = true;       // 0.18.0 Host CBlipPool world/mission/activity map icons -> Guest
     bool soloAutoSpectate = true;     // S8.9 auto-enter host spectator camera on solo missions
     bool storyProbe = false;          // Verbose diagnostic logging
 };
@@ -264,10 +284,12 @@ struct StoryCoopStats {
     uint32_t cutscenesSkipped = 0;
     // S8.8
     uint8_t objectiveCount = 0;
+    uint8_t worldBlipCount = 0;
     std::string objectiveText;
     bool havePrimaryObjective = false;
     Vec3 primaryObjectivePos{};
     uint32_t objectiveUpdates = 0;
+    uint32_t worldBlipUpdates = 0;
     uint32_t checkpointsSynced = 0;
     // S8.9
     bool soloMissionActive = false;
@@ -340,9 +362,12 @@ public:
     void reportGuestCutsceneMode(bool nativeLoaded, uint32_t now);
     bool requestSkipCutscene(uint32_t now);
 
-    // S8.8: mission objectives & checkpoints.
+    // S8.8: mission objectives, active world/mission map blips & checkpoints.
     void setHostObjectives(const std::vector<MissionObjectiveBlip>& blips, const std::string& text, uint32_t now);
     void clearHostObjectives(uint32_t now);
+    void setHostWorldBlips(const std::vector<WorldBlipEntry>& blips, uint32_t now);
+    void clearHostWorldBlips(uint32_t now);
+    const std::vector<WorldBlipEntry>& activeWorldBlips() const { return worldBlips_; }
     bool triggerCheckpointReset(Vec3 pos, float headingRad, CheckpointReason reason, const std::string& label,
                                 uint32_t now);
     const std::vector<MissionObjectiveBlip>& activeObjectives() const { return objectives_; }
@@ -437,9 +462,12 @@ private:
 
     // S8.8
     std::vector<MissionObjectiveBlip> objectives_;
+    std::vector<WorldBlipEntry> worldBlips_;
     std::string objectiveText_;
     uint32_t lastObjSentAt_ = 0;
+    uint32_t lastWorldBlipsSentAt_ = 0;
     uint32_t objectiveUpdates_ = 0;
+    uint32_t worldBlipUpdates_ = 0;
     uint32_t checkpointsSynced_ = 0;
 
     // S8.9

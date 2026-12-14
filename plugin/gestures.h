@@ -33,7 +33,13 @@ class GesturePlayer {
     Animation active_{};
     uint32_t requestedAt_ = 0, renewed_ = 0, startedAt_ = 0, loggedFailSerial_ = 0;
     bool requested_ = false, started_ = false, verified_ = false;
+    uint32_t propTask_ = 0;
+    uint64_t propTaskModel_ = 0, propEntModel_ = 0;
+    uint8_t propSlot_ = 0;
+    Entity propEnt_{};
     bool faceTarget(Entity p, const Animation& a, const GestureReader& local) const;
+    void clearProp(Entity p);
+    void syncProp(Entity p, uint64_t propModel, uint8_t propSlot, uint32_t now);
 public:
     void stop(Entity ped);
     bool apply(Entity ped, const Animation& a, const GestureReader& local, uint32_t now, Vec3 at);

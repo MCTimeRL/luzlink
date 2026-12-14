@@ -16,6 +16,9 @@ struct Animation {
     Vec3 point{};               // scenario or object anchor
     uint16_t targetId = 0;      // S3.1 session ID, only for a door or item
     uint16_t phase = 0;         // normalized clip progress, 0..65535
+    uint64_t propModel = 0;     // S2.4: held hand prop model hash (cigarette, bottle, bag, etc.)
+    uint32_t propItem = 0;      // optional item-interaction item ID / prop hint
+    uint8_t propSlot = 0;       // 0=none, 1=right hand, 2=left hand, 3=both/interaction
 };
 
 constexpr uint32_t kRefreshMs = 400, kPoseTimeout = 1200;

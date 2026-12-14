@@ -43,7 +43,8 @@ struct DialogueEvent {
     uint8_t flags = 0;
     uint8_t phoneMode = 0;
     std::string speaker;  // <= 32 B UTF-8
-    std::string text;     // <= 160 B UTF-8
+    std::string text;     // <= 160 B UTF-8 (empty when only voice/context should play without fake subtitle)
+    uint32_t voiceHash = 0;
 };
 
 std::vector<uint8_t> encodeEvent(const DialogueEvent& e);
@@ -81,6 +82,7 @@ struct SpeechReplayRequest {
     uint32_t seq = 0;
     uint32_t speechContext = 0;
     uint32_t receivedAtMs = 0;
+    uint32_t voiceHash = 0;
 };
 
 struct DialogueStats {
@@ -118,11 +120,12 @@ public:
 
     // Local 2 Hz audio/phone observer (called from script fiber).
     void observeLocal(bool inConversation, bool scriptedSpeech, uint32_t speechContext, uint8_t phoneMode,
-                      const std::string& localSpeaker, uint32_t now);
+                      const std::string& localSpeaker, uint32_t now,
+                      const std::string& resolvedText = {}, uint32_t voiceHash = 0);
 
     // Explicit subtitle / line push (scripted, phone transcript, or F4 test line).
     bool sendLine(const std::string& speaker, const std::string& text, uint32_t speechContext, uint16_t durationMs,
-                  uint8_t flags, uint32_t now);
+                  uint8_t flags, uint32_t now, uint32_t voiceHash = 0);
 
     // Explicit local phone call edge helper (used by tests & plugin if needed).
     void setLocalPhone(bool onPhone, uint8_t phoneMode, const std::string& caller, uint32_t now);
@@ -155,6 +158,7 @@ private:
     bool localConvClearPending_ = false;
     uint32_t localConvClearSince_ = 0;
     uint32_t lastLocalSpeechCtx_ = 0;
+    std::string lastLocalText_;
 
     bool localPhone_ = false;
     uint8_t localPhoneMode_ = 0;

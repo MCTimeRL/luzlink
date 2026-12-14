@@ -29,6 +29,11 @@ public:
     static void clear();
     // Cleanly remove local MinHook fallback (if used) on unload / Einfg hot-reload.
     static void shutdown();
+
+    // S8.6: Direct GXT hash lookup & live subtitle capture via LuzHook.dll exports (safe no-op if unavailable).
+    static const char* lookupGxtHash(uint32_t gxtHash);
+    static void setSubtitleCapture(bool on);
+    static bool popRecentSubtitle(uint32_t* outHash, char* outUtf8, int capUtf8);
 };
 
 }  // namespace luzlink

@@ -23,12 +23,18 @@ using FnSetHash = void (*)(uint32_t, const char*);
 using FnSetMatch = void (*)(const char*, const char*);
 using FnSetActive = void (*)(BOOL);
 using FnClear = void (*)();
+using FnLookupGxtHash = const char* (*)(uint32_t);
+using FnCaptureSubtitles = void (*)(BOOL);
+using FnPopRecentSubtitle = BOOL (*)(uint32_t*, char*, int);
 
 FnInit g_sdkInit = nullptr;
 FnSetHash g_sdkSetHash = nullptr;
 FnSetMatch g_sdkSetMatch = nullptr;
 FnSetActive g_sdkSetActive = nullptr;
 FnClear g_sdkClear = nullptr;
+FnLookupGxtHash g_sdkLookupGxtHash = nullptr;
+FnCaptureSubtitles g_sdkCaptureSubtitles = nullptr;
+FnPopRecentSubtitle g_sdkPopRecentSubtitle = nullptr;
 
 std::atomic<bool> g_sdkResolved{false};
 std::atomic<bool> g_sdkReady{false};
@@ -42,6 +48,9 @@ bool tryBindSdk() {
         g_sdkSetMatch = reinterpret_cast<FnSetMatch>(GetProcAddress(lh, "textOverrideSetMatch"));
         g_sdkSetActive = reinterpret_cast<FnSetActive>(GetProcAddress(lh, "textOverrideSetActive"));
         g_sdkClear = reinterpret_cast<FnClear>(GetProcAddress(lh, "textOverrideClear"));
+        g_sdkLookupGxtHash = reinterpret_cast<FnLookupGxtHash>(GetProcAddress(lh, "textLookupGxtHash"));
+        g_sdkCaptureSubtitles = reinterpret_cast<FnCaptureSubtitles>(GetProcAddress(lh, "textCaptureSubtitles"));
+        g_sdkPopRecentSubtitle = reinterpret_cast<FnPopRecentSubtitle>(GetProcAddress(lh, "textPopRecentSubtitle"));
         if (g_sdkInit && g_sdkSetHash && g_sdkSetMatch && g_sdkSetActive && g_sdkClear) {
             const bool ok = g_sdkInit() != FALSE;
             g_sdkReady.store(ok, std::memory_order_release);
@@ -471,6 +480,7 @@ void GxtTextHook::clear() {
 }
 
 void GxtTextHook::shutdown() {
+    setSubtitleCapture(false);
     clear();
 #ifdef LUZLINK_HAS_MINHOOK
     bool removedAny = false;
@@ -501,6 +511,26 @@ void GxtTextHook::shutdown() {
         Sleep(15);
     }
 #endif
+}
+
+const char* GxtTextHook::lookupGxtHash(uint32_t gxtHash) {
+    if (gxtHash == 0) return nullptr;
+    (void)tryBindSdk();
+    if (g_sdkLookupGxtHash) return g_sdkLookupGxtHash(gxtHash);
+    return nullptr;
+}
+
+void GxtTextHook::setSubtitleCapture(bool on) {
+    if (on) (void)tryBindSdk();
+    if (g_sdkCaptureSubtitles) g_sdkCaptureSubtitles(on ? TRUE : FALSE);
+}
+
+bool GxtTextHook::popRecentSubtitle(uint32_t* outHash, char* outUtf8, int capUtf8) {
+    if (!outUtf8 || capUtf8 <= 1) return false;
+    outUtf8[0] = '\0';
+    if (outHash) *outHash = 0;
+    if (!g_sdkPopRecentSubtitle) return false;
+    return g_sdkPopRecentSubtitle(outHash, outUtf8, capUtf8) != FALSE && outUtf8[0] != '\0';
 }
 
 }  // namespace luzlink

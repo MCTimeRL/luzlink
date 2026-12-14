@@ -21,7 +21,7 @@ enum class WorldStateAction : uint8_t {
     AckRequest = 3,  // Guest -> Host resync request (S12.6 / reconnect hook)
 };
 
-constexpr size_t kMaxSyncedIpls = 128;
+constexpr size_t kMaxSyncedIpls = 240;
 constexpr size_t kMaxSyncedInteriorSets = 128;
 
 // One 64-bit IPL entry (GTA VI STREAMING::REQUEST_IPL_HASH / REMOVE_IPL / IS_IPL_ACTIVE_HASH take full 64-bit keys).

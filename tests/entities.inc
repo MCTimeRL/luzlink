@@ -22,6 +22,7 @@ static void testEntityCodec() {
     car.dirt = 180;
     car.windowTint = 3;
     car.plateType = 0xAABBCCDDu;
+    car.presetHash = 0x55667788u;
     car.modItems = {0x300u, 0x100u, 0u, 0x100u, 0x200u};
     for (auto kind : {Thing::Vehicle, Thing::Ped, Thing::Object, Thing::Pickup}) {
         auto desc = car;
@@ -41,7 +42,9 @@ static void testEntityCodec() {
             CHECK(m.desc.kind == kind && (!event || m.desc == desc));
             if (kind == Thing::Vehicle) {
                 CHECK(m.frame.seats == f.seats && m.frame.vehFlags == f.vehFlags && near(m.frame.steering, f.steering, .0001f));
-                if (event) CHECK(m.desc.modItems.size() == 3 && m.desc.modItems[0] == 0x100u && m.desc.dirt == 180);
+                if (event)
+                    CHECK(m.desc.modItems.size() == 3 && m.desc.modItems[0] == 0x100u && m.desc.dirt == 180 &&
+                          m.desc.presetHash == 0x55667788u);
             }
             if (kind == Thing::Ped) {
                 CHECK(m.frame.gait == f.gait && m.frame.pedFlags == f.pedFlags &&

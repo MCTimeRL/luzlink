@@ -845,7 +845,13 @@ static Lead becameOf(Roles& r) {
 // S2.8: a spoken line goes over as its context.
 static void testSpeech() {
     SpeechEvent e{0x72B039E7u, 1234}, back;
-    CHECK(decodeEvent(encodeEvent(e), back) && back.context == 0x72B039E7u && back.timeMs == 1234);
+    CHECK(decodeEvent(encodeEvent(e), back) && back.context == 0x72B039E7u && back.timeMs == 1234 &&
+          back.voiceHash == 0);
+    SpeechEvent voiced{0x72B039E7u, 1234, 0xCAFEBABEu}, voicedBack;
+    const auto vw = encodeEvent(voiced);
+    CHECK(vw.size() == encodeEvent(e).size() + 4);
+    CHECK(decodeEvent(vw, voicedBack) && voicedBack.context == voiced.context &&
+          voicedBack.timeMs == voiced.timeMs && voicedBack.voiceHash == 0xCAFEBABEu);
     CHECK(!decodeEvent(encodeEvent(SpeechEvent{0, 5}), back));  // no context: nothing to say
     std::vector<uint8_t> m = encodeEvent(e);
     m.push_back(0);
@@ -1087,12 +1093,17 @@ static void testAnimations() {
     other.point = {};
     CHECK(!validAnimation(other));
     Animation back;
-    for (const auto& state : {object, start, refresh, stop, Animation{110, 4, Pose::Scenario, 12},
+    Animation heldProp{135, 8, Pose::Item, 0, 0, 0, {0.f, 0.f, 0.f}, 0, 0, 0x0102030405060708ull, 0x11223344u, 1};
+    Animation smokeScenario{140, 9, Pose::Scenario, 0x99887766u, 0, 0, {1.f, 2.f, 3.f}, 0, 0, 0xAABBCCDDEEFF0011ull, 0, 2};
+    for (const auto& state : {object, start, refresh, stop, heldProp, smokeScenario,
+                              Animation{110, 4, Pose::Scenario, 12},
                               Animation{120, 5, Pose::Door}, Animation{130, 6, Pose::Phone, 3}, a}) {
         for (bool reliable : {false, true}) {
             auto bytes = animationPacket(state, reliable);
             CHECK(readAnimation(bytes, back, reliable) && samePose(state, back) &&
-                  back.serial == state.serial && back.phase == state.phase && state.timeMs == back.timeMs);
+                  back.serial == state.serial && back.phase == state.phase && state.timeMs == back.timeMs &&
+                  back.propModel == state.propModel && back.propItem == state.propItem &&
+                  back.propSlot == state.propSlot);
             CHECK(!readAnimation(bytes, back, !reliable));
             bytes.front() = 0xff;
             CHECK(!readAnimation(bytes, back, reliable));
@@ -1112,6 +1123,8 @@ static void testAnimations() {
     CHECK(!validAnimation({100, 1, Pose::Phone, 256}));
     CHECK(!validAnimation({100, 0, Pose::Hands}));
     CHECK(!validAnimation({100, 1, Pose::Scenario}));
+    CHECK(!validAnimation({100, 1, Pose::Off, 0, 0, 0, {}, 0, 0, 0x1234ull, 0, 1}));
+    CHECK(!validAnimation({100, 1, Pose::Item, 0, 0, 0, {}, 0, 0, 0x1234ull, 0, 4}));
     CHECK(msgKindOf(static_cast<uint8_t>(Msg::Animation)) == MsgKind::Animation);
     CHECK(evKindOf(static_cast<uint8_t>(Ev::Animation)) == EvKind::Animation);
     Recording rec, replay;

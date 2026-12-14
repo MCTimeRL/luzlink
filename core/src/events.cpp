@@ -171,6 +171,7 @@ std::vector<uint8_t> encodeEvent(const SpeechEvent& e) {
     Writer w = head(Ev::Speech);
     w.u32(e.context);
     w.u32(e.timeMs);
+    if (e.voiceHash != 0) w.u32(e.voiceHash);
     return w.bytes();
 }
 
@@ -180,6 +181,7 @@ bool decodeEvent(const std::vector<uint8_t>& message, SpeechEvent& out) {
     SpeechEvent e;
     e.context = r.u32();
     e.timeMs = r.u32();
+    if (r.ok() && !r.atEnd()) e.voiceHash = r.u32();
     if (!r.ok() || !r.atEnd() || !e.context) return false;
     out = e;
     return true;

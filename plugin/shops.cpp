@@ -8,6 +8,7 @@
 
 #include "main.h"
 #include "natives.h"
+#include "safe_ecs.h"
 
 namespace luzlink::game {
 
@@ -23,10 +24,18 @@ constexpr uint64_t kSetVehicleFixed = 0x562E51A9867EED7Dull;         // VEHICLE:
 constexpr uint64_t kSetVehicleDirtLevel = 0x116EA2F58A73CB9Full;     // VEHICLE::SET_VEHICLE_DIRT_LEVEL
 constexpr uint64_t kAddToClockTime = 0x88FE2CC95483DAE3ull;          // CLOCK::ADD_TO_CLOCK_TIME
 constexpr uint64_t kForceSetPedArmourZone = 0xD4074D363491668Full;   // PED::_FORCE_SET_PED_ARMOUR_ON_BODY_PART
-// Verified null-safe S7.4 weapon attachment & flashlight natives (docs/research/laeden.md §2b).
+// Verified null-safe S7.4 weapon attachment & flashlight natives (docs/research/laeden.md §2b & S15/0.18 binary audit).
 constexpr uint64_t kGetCurrentWeaponEntity = 0x650F4A03C4C6F56Cull;  // WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX
 constexpr uint64_t kGetWeaponObjComponents = 0x27977681D72C2E0Bull;  // WEAPON::_GET_CURRENT_WEAPON_OBJECT_COMPONENTS
 constexpr uint64_t kAddWeaponObjComponents = 0x7EB4D8252084C7E1ull;  // WEAPON::_ADD_WEAPON_OBJECT_COMPONENTS
+constexpr uint64_t kRemoveWeaponObjComps = 0x6F96CA1470CDD36Dull;    // WEAPON::_REMOVE_WEAPON_OBJECT_COMPONENTS
+constexpr uint64_t kPreloadModItemAsset = 0x813BB26FB97959B2ull;     // VEHICLE::_PRELOAD_MOD_ITEM_ASSET
+constexpr uint64_t kIsWeaponSilent = 0xF5C837D4A7F62435ull;          // WEAPON::_IS_WEAPON_SILENT
+constexpr uint64_t kGetCurWeaponGuid = 0xC498B5E24B6DE1D7ull;        // WEAPON::_GET_CURRENT_PED_WEAPON_GUID
+constexpr uint64_t kGetWeaponTypeOfGuid = 0xDCE05283B904C370ull;     // WEAPON::_GET_WEAPONTYPE_OF_PED_WEAPON_GUID
+constexpr uint64_t kGetWeaponGuidAtAttach = 0xA71ADD9A96D61DDEull;   // WEAPON::GET_PED_WEAPON_GUID_AT_ATTACH_POINT
+constexpr uint64_t kInvGetItem = 0x3B546F7668FF1710ull;              // INVENTORY::INVENTORY_GET_INVENTORY_ITEM
+constexpr uint64_t kInvGetItemChild = 0xD4C7C4BB3265B7A0ull;         // INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_CHILD
 constexpr uint64_t kIsFlashlightOnWeapon = 0x0EDAF24C4F42011Dull;    // WEAPON::_IS_FLASHLIGHT_ON_WEAPON_OBJECT
 constexpr uint64_t kSetFlashlightOnWeapon = 0xF293FF178DF6CD4Bull;   // WEAPON::_SET_FLASHLIGHT_ON_WEAPON_OBJECT
 constexpr uint32_t kAmmoAddReasonDefault = 0xE4DF46D5u;
@@ -114,7 +123,14 @@ void ShopController::reset(bool host, uint32_t now) {
     lastInInterior_ = false;
     lastInteriorId_ = 0;
     lastAppliedPuppetWeapObj_ = {};
+    lastAppliedPuppetWeapHash_ = 0;
     lastAppliedPuppetWeapSeq_ = 0;
+    lastAppliedPuppetComps_.clear();
+    lastAppliedPuppetFlash_ = false;
+    puppetModRetryAt_ = 0;
+    puppetModRetryCount_ = 0;
+    lastLocalWeaponHash_ = 0;
+    lastLocalWeapObj_ = {};
 }
 
 void ShopController::setShopsEnabled(bool on, const std::wstring& iniPath) {
@@ -380,7 +396,7 @@ bool ShopController::saveGarageSlot(uint8_t slot, SharedWorld& shared, const Not
     g.occupied = true;
     g.model = desc.model;
     g.baseItem = desc.baseItem;
-    g.presetHash = desc.baseItem;  // Description stores the applied preset in baseItem.
+    g.presetHash = desc.presetHash;
     g.dirt = desc.dirt;
     g.windowTint = desc.windowTint;
     g.plateText = desc.plateText;
@@ -417,7 +433,8 @@ bool ShopController::summonGarageSlot(uint8_t slot, SharedWorld& shared, Link* e
     Description desc{};
     desc.kind = Thing::Vehicle;
     desc.model = g.model;
-    desc.baseItem = g.baseItem ? g.baseItem : g.presetHash;
+    desc.baseItem = g.baseItem;
+    desc.presetHash = g.presetHash;
     desc.dirt = g.dirt;
     desc.windowTint = g.windowTint;
     desc.plateText = g.plateText;
@@ -477,14 +494,108 @@ void ShopController::readWeaponObjectComponents(Entity weapObj, std::vector<uint
     }
 }
 
-void ShopController::applyWeaponObjectComponents(Entity weapObj, const std::vector<uint32_t>& comps,
-                                                 bool flashlightOn) {
+void ShopController::readWeaponInventoryComponents(Entity ped, uint32_t weaponHash, std::vector<uint32_t>& out) {
+    if (!exists(ped) || weaponHash == 0) return;
+    if (!nativeExists(kInventoryOfPed) || !nativeExists(kInvGetItem) || !nativeExists(kInvGetItemChild)) return;
+    const int invId = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(ped);
+    if (invId == 0 || invId == -1) return;
+
+    alignas(16) uint8_t guid[16]{};
+    bool haveGuid = false;
+    if (nativeExists(kGetCurWeaponGuid) &&
+        WEAPON::_GET_CURRENT_PED_WEAPON_GUID(ped, reinterpret_cast<Any>(guid)) != FALSE) {
+        uint64_t a = 0, b = 0;
+        std::memcpy(&a, guid, 8);
+        std::memcpy(&b, guid + 8, 8);
+        if ((a | b) != 0) {
+            if (!nativeExists(kGetWeaponTypeOfGuid) ||
+                static_cast<uint32_t>(WEAPON::_GET_WEAPONTYPE_OF_PED_WEAPON_GUID(ped, reinterpret_cast<Any>(guid))) ==
+                    weaponHash) {
+                haveGuid = true;
+            }
+        }
+    }
+    if (!haveGuid && nativeExists(kGetWeaponGuidAtAttach) && nativeExists(kGetWeaponTypeOfGuid)) {
+        for (int ap = 0; ap < 18; ++ap) {
+            std::memset(guid, 0, sizeof(guid));
+            if (lh::invoke<BOOL>(kGetWeaponGuidAtAttach, ped, reinterpret_cast<Any>(guid), ap, FALSE) == FALSE)
+                continue;
+            uint64_t a = 0, b = 0;
+            std::memcpy(&a, guid, 8);
+            std::memcpy(&b, guid + 8, 8);
+            if ((a | b) == 0) continue;
+            if (static_cast<uint32_t>(WEAPON::_GET_WEAPONTYPE_OF_PED_WEAPON_GUID(ped, reinterpret_cast<Any>(guid))) ==
+                weaponHash) {
+                haveGuid = true;
+                break;
+            }
+        }
+    }
+    if (!haveGuid) return;
+
+    alignas(16) uint8_t itemBuf[128]{};
+    alignas(16) uint8_t guidCopy[16]{};
+    std::memcpy(guidCopy, guid, 16);
+    if (INVENTORY::INVENTORY_GET_INVENTORY_ITEM(invId, reinterpret_cast<Any>(guidCopy),
+                                                reinterpret_cast<Any>(itemBuf), FALSE) == FALSE) {
+        return;
+    }
+    int32_t childCount = 0;
+    std::memcpy(&childCount, itemBuf + 0x38, sizeof(childCount));
+    if (childCount <= 0) return;
+    const int32_t capped = std::min<int32_t>(childCount, 32);
+    for (int32_t i = 0; i < capped && out.size() < kMaxWeaponComponents; ++i) {
+        alignas(16) uint8_t childBuf[64]{};
+        if (INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_CHILD(invId, reinterpret_cast<Any>(guidCopy), i,
+                                                           reinterpret_cast<Any>(childBuf)) == FALSE) {
+            continue;
+        }
+        uint32_t compHash = 0;
+        std::memcpy(&compHash, childBuf + 0x10, sizeof(compHash));
+        if (compHash == 0) continue;
+        if (std::find(out.begin(), out.end(), compHash) == out.end()) {
+            out.push_back(compHash);
+        }
+    }
+}
+
+void ShopController::applyWeaponObjectComponents(Entity weapObj, const std::vector<uint32_t>& desiredComps,
+                                                 const std::vector<uint32_t>& currentComps,
+                                                 const std::vector<uint32_t>& prevAppliedComps, bool flashlightOn) {
     if (!exists(weapObj)) return;
-    if (!comps.empty() && nativeExists(kAddWeaponObjComponents)) {
-        alignas(16) ManagedU32Array16 arr{};
-        arr.count = static_cast<uint32_t>(std::min<size_t>(comps.size(), kMaxWeaponComponents));
-        for (uint32_t i = 0; i < arr.count; ++i) arr.elems[i] = comps[i];
-        WEAPON::_ADD_WEAPON_OBJECT_COMPONENTS(weapObj, reinterpret_cast<Any>(&arr));
+
+    auto containsHash = [](const std::vector<uint32_t>& v, uint32_t h) {
+        return std::find(v.begin(), v.end(), h) != v.end();
+    };
+
+    std::vector<uint32_t> toRemove;
+    for (uint32_t h : currentComps) {
+        if (h != 0 && !containsHash(desiredComps, h) && !containsHash(toRemove, h)) toRemove.push_back(h);
+    }
+    for (uint32_t h : prevAppliedComps) {
+        if (h != 0 && !containsHash(desiredComps, h) && !containsHash(toRemove, h)) toRemove.push_back(h);
+    }
+    if (!toRemove.empty() && nativeExists(kRemoveWeaponObjComps)) {
+        alignas(16) ManagedU32Array16 remArr{};
+        remArr.count = static_cast<uint32_t>(std::min<size_t>(toRemove.size(), kMaxWeaponComponents));
+        for (uint32_t i = 0; i < remArr.count; ++i) remArr.elems[i] = toRemove[i];
+        WEAPON::_REMOVE_WEAPON_OBJECT_COMPONENTS(weapObj, reinterpret_cast<Any>(&remArr));
+    }
+
+    std::vector<uint32_t> toAdd;
+    for (uint32_t h : desiredComps) {
+        if (h != 0 && !containsHash(currentComps, h) && !containsHash(toAdd, h)) toAdd.push_back(h);
+    }
+    if (!toAdd.empty()) {
+        if (nativeExists(kPreloadModItemAsset)) {
+            for (uint32_t h : toAdd) VEHICLE::_PRELOAD_MOD_ITEM_ASSET(static_cast<int>(h));
+        }
+        if (nativeExists(kAddWeaponObjComponents)) {
+            alignas(16) ManagedU32Array16 addArr{};
+            addArr.count = static_cast<uint32_t>(std::min<size_t>(toAdd.size(), kMaxWeaponComponents));
+            for (uint32_t i = 0; i < addArr.count; ++i) addArr.elems[i] = toAdd[i];
+            WEAPON::_ADD_WEAPON_OBJECT_COMPONENTS(weapObj, reinterpret_cast<Any>(&addArr));
+        }
     }
     if (nativeExists(kSetFlashlightOnWeapon)) {
         WEAPON::_SET_FLASHLIGHT_ON_WEAPON_OBJECT(weapObj, flashlightOn ? TRUE : FALSE);
@@ -510,6 +621,45 @@ void ShopController::tick(Link& link, SharedWorld& shared, uint32_t now, Entity 
 
     flushPendingCash(me, now);
 
+    // Fast edge detection for weapon swap / new weapon object so mods broadcast immediately (< 1 tick latency).
+    uint32_t fastActiveWeap = 0;
+    Entity fastWeapObj{};
+    bool fastWeaponChanged = false;
+    if (cfg_.weaponModsEnabled) {
+        const uint32_t weap = WEAPON::GET_SELECTED_PED_WEAPON(me);
+        const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me);
+        fastActiveWeap = (weap != unarmed) ? weap : 0u;
+        if (fastActiveWeap != 0 && nativeExists(kGetCurrentWeaponEntity)) {
+            fastWeapObj = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(me, 0);
+        }
+        fastWeaponChanged = (fastActiveWeap != lastLocalWeaponHash_) || (fastWeapObj != lastLocalWeapObj_);
+    }
+
+    auto pollLocalWeaponMods = [&](uint32_t activeWeap, Entity weapObj) {
+        std::vector<uint32_t> comps;
+        bool flashOn = false;
+        bool silenced = false;
+        if (activeWeap != 0) {
+            if (exists(weapObj)) {
+                readWeaponObjectComponents(weapObj, comps);
+                if (nativeExists(kIsFlashlightOnWeapon))
+                    flashOn = WEAPON::_IS_FLASHLIGHT_ON_WEAPON_OBJECT(weapObj) != FALSE;
+                if (ecs::isWeaponObjectSilencedSafe(weapObj)) silenced = true;
+            }
+            readWeaponInventoryComponents(me, activeWeap, comps);
+            if (!silenced && nativeExists(kIsWeaponSilent)) {
+                silenced = WEAPON::_IS_WEAPON_SILENT(activeWeap) != FALSE;
+            }
+        }
+        lastLocalWeaponHash_ = activeWeap;
+        lastLocalWeapObj_ = weapObj;
+        sync_.updateLocalWeaponMods(activeWeap, 0, comps, flashOn, silenced, now);
+    };
+
+    if (fastWeaponChanged) {
+        pollLocalWeaponMods(fastActiveWeap, fastWeapObj);
+    }
+
     // 2 Hz low-overhead interior, shop, workshop, S7.4 weapon-attachment & wallet-spend polling.
     if (nextPollAt_ == 0 || timeDiff(now, nextPollAt_) >= 500) {
         nextPollAt_ = now;
@@ -522,22 +672,9 @@ void ShopController::tick(Link& link, SharedWorld& shared, uint32_t now, Entity 
         const bool inCar = exists(car);
         const NetId carId = inCar ? shared.idOf(car) : 0;
 
-        // S7.4: read local weapon attachments/finishes & flashlight state on weapon switch or purchase.
-        if (cfg_.weaponModsEnabled) {
-            const uint32_t weap = WEAPON::GET_SELECTED_PED_WEAPON(me);
-            const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me);
-            const uint32_t activeWeap = (weap != unarmed) ? weap : 0u;
-            std::vector<uint32_t> comps;
-            bool flashOn = false;
-            if (activeWeap != 0 && nativeExists(kGetCurrentWeaponEntity)) {
-                const Entity weapObj = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(me, 0);
-                if (exists(weapObj)) {
-                    readWeaponObjectComponents(weapObj, comps);
-                    if (nativeExists(kIsFlashlightOnWeapon))
-                        flashOn = WEAPON::_IS_FLASHLIGHT_ON_WEAPON_OBJECT(weapObj) != FALSE;
-                }
-            }
-            sync_.updateLocalWeaponMods(activeWeap, 0, comps, flashOn, false, now);
+        // S7.4: periodic weapon attachments / suppressor / flashlight refresh (covers in-hand toggle & shop edits).
+        if (cfg_.weaponModsEnabled && !fastWeaponChanged) {
+            pollLocalWeaponMods(fastActiveWeap, fastWeapObj);
         }
 
         // S7.2 native purchase detection via currency_cash decrease while inside an interior.
@@ -579,15 +716,50 @@ void ShopController::tick(Link& link, SharedWorld& shared, uint32_t now, Entity 
     for (const auto& wm : d.outgoingWeaponMods) link.post(encodeEvent(wm));
     for (const auto& cmd : d.workshopCommands) applyWorkshopCommand(cmd, shared);
 
-    // S7.4: apply partner's weapon attachments & flashlight whenever puppet holds the matching weapon object.
+    // S7.4: apply partner's weapon attachments & flashlight ONLY once puppet holds the matching weapon, with verify+retry.
     if (cfg_.weaponModsEnabled && sync_.hasPeerWeaponMods() && exists(puppet) && nativeExists(kGetCurrentWeaponEntity)) {
         const WeaponModsEvent& pwm = sync_.peerWeaponMods();
-        if (pwm.weaponHash != 0) {
+        const uint32_t puppetHeld = WEAPON::GET_SELECTED_PED_WEAPON(puppet);
+        if (pwm.weaponHash != 0 && puppetHeld == pwm.weaponHash) {
             const Entity pWeapObj = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(puppet, 0);
-            if (exists(pWeapObj) && (pWeapObj != lastAppliedPuppetWeapObj_ || pwm.seq != lastAppliedPuppetWeapSeq_)) {
-                applyWeaponObjectComponents(pWeapObj, pwm.components, (pwm.flags & kWepModFlagFlashlight) != 0);
-                lastAppliedPuppetWeapObj_ = pWeapObj;
-                lastAppliedPuppetWeapSeq_ = pwm.seq;
+            if (exists(pWeapObj)) {
+                const bool targetChanged = (pWeapObj != lastAppliedPuppetWeapObj_) ||
+                                           (pwm.weaponHash != lastAppliedPuppetWeapHash_) ||
+                                           (pwm.seq != lastAppliedPuppetWeapSeq_);
+                if (targetChanged) {
+                    puppetModRetryAt_ = 0;
+                    puppetModRetryCount_ = 0;
+                }
+                const bool flashOn = (pwm.flags & kWepModFlagFlashlight) != 0;
+                const bool retryDue = (puppetModRetryCount_ < 8u) &&
+                                      (puppetModRetryAt_ == 0 || timeDiff(now, puppetModRetryAt_) >= 0);
+                if (targetChanged || retryDue || flashOn != lastAppliedPuppetFlash_) {
+                    std::vector<uint32_t> curComps;
+                    readWeaponObjectComponents(pWeapObj, curComps);
+                    applyWeaponObjectComponents(pWeapObj, pwm.components, curComps, lastAppliedPuppetComps_, flashOn);
+
+                    std::vector<uint32_t> afterComps;
+                    readWeaponObjectComponents(pWeapObj, afterComps);
+                    auto isSuperset = [](const std::vector<uint32_t>& have, const std::vector<uint32_t>& want) {
+                        for (uint32_t h : want) {
+                            if (h != 0 && std::find(have.begin(), have.end(), h) == have.end()) return false;
+                        }
+                        return true;
+                    };
+                    const bool converged = isSuperset(afterComps, pwm.components);
+                    lastAppliedPuppetWeapObj_ = pWeapObj;
+                    lastAppliedPuppetWeapHash_ = pwm.weaponHash;
+                    lastAppliedPuppetWeapSeq_ = pwm.seq;
+                    lastAppliedPuppetComps_ = pwm.components;
+                    lastAppliedPuppetFlash_ = flashOn;
+                    if (converged) {
+                        puppetModRetryCount_ = 8u;
+                        puppetModRetryAt_ = 0;
+                    } else {
+                        ++puppetModRetryCount_;
+                        puppetModRetryAt_ = now + 120u;
+                    }
+                }
             }
         }
     }

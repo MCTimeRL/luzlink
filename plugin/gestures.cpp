@@ -12,6 +12,29 @@ namespace {
 // Verified GTA VI 1.0.2.1 GET_CLOSEST_OBJECT_OF_TYPE: arg0=Vector3 coords (16B), arg2=uint64_t 64-bit model hash.
 // natives.h declares arg0 as Entity and arg2 as 32-bit Hash, so invoke directly with nativeExists() guard.
 constexpr uint64_t kGetClosestObjectOfType = 0xB6C9BC961EBC05DDull;
+constexpr uint64_t kGetCurrentWeaponEntity = 0x650F4A03C4C6F56Cull;
+constexpr uint64_t kGetPedRightHandEntity = 0x562E4C2A72A20A2Full;
+constexpr uint64_t kGetPedLeftHandEntity = 0xECDA45FE2912BC38ull;
+constexpr uint64_t kTaskStartScenarioInPlaceHash = 0xEDD6EAB0ADB4ABC9ull;
+constexpr uint64_t kGetPedBoneIndex = 0x41A551CEC0BD72F7ull;
+constexpr uint64_t kAttachEntityToEntity = 0x54F86920946442C7ull;
+constexpr uint64_t kDetachEntity = 0x4071352C9B321629ull;
+constexpr uint64_t kSetEntityCollision = 0xF6BAC47309907DF6ull;
+
+int resolveHandBoneIndex(Entity p, uint8_t slot) {
+    if (!nativeExists(kGetPedBoneIndex)) return -1;
+    // Try PH_*_Hand JOAAT, SKEL_*_Hand JOAAT, then classic RAGE bone tags.
+    static constexpr int kRightCandidates[4] = {
+        static_cast<int>(0x81D2D8BEu), static_cast<int>(0xB35ABA83u), 0x6F06, 0xDEAD};
+    static constexpr int kLeftCandidates[4] = {
+        static_cast<int>(0x3331F5D7u), static_cast<int>(0xA49BBD43u), 0xEB95, 0x49D9};
+    const int* candidates = (slot == 2) ? kLeftCandidates : kRightCandidates;
+    for (int i = 0; i < 4; ++i) {
+        const int idx = PED::GET_PED_BONE_INDEX(p, candidates[i]);
+        if (idx >= 0) return idx;
+    }
+    return -1;
+}
 
 // Parses both decimal ("12345") and hex ("0x1A2B3C4D") hashes from LuzLink.ini.
 uint32_t readIniHash(const std::wstring& ini, const wchar_t* section, const std::wstring& key) {
@@ -116,6 +139,24 @@ Animation GestureReader::read(const PedState& ped) {
     const bool doorAct = PED::IS_PED_OPENING_DOOR(p) != FALSE;
     const bool itemAct = TASK::IS_PED_RUNNING_TASK_ITEM_INTERACTION(p, FALSE) != FALSE;
 
+    // Detect non-weapon handheld objects (cigarettes, drinks, scenario props, carried items).
+    const Entity curWeap = nativeExists(kGetCurrentWeaponEntity)
+                               ? WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(p, 0)
+                               : Entity{};
+    auto validHandProp = [&](Entity obj) -> uint64_t {
+        if (!obj.valid() || !ENTITY::DOES_ENTITY_EXIST(obj)) return 0;
+        if (curWeap.valid() && obj == curWeap) return 0;
+        if (!ENTITY::IS_ENTITY_AN_OBJECT(obj)) return 0;
+        return modelOf(obj);
+    };
+    const Entity rHandObj = nativeExists(kGetPedRightHandEntity) ? ENTITY::_GET_PED_RIGHT_HAND_ENTITY(p) : Entity{};
+    const Entity lHandObj = nativeExists(kGetPedLeftHandEntity) ? ENTITY::_GET_PED_LEFT_HAND_ENTITY(p) : Entity{};
+    const uint64_t rHandModel = validHandProp(rHandObj);
+    const uint64_t lHandModel = validHandProp(lHandObj);
+    const uint64_t handModel = rHandModel ? rHandModel : lHandModel;
+    const uint8_t handSlot = rHandModel ? 1u : (lHandModel ? 2u : 0u);
+    const Entity handObj = rHandModel ? rHandObj : (lHandModel ? lHandObj : Entity{});
+
     // A real world interaction immediately supersedes the local hands-up timer.
     if (phoneTask || phoneAct || scenarioAct || doorAct || itemAct) handsPed = {};
 
@@ -157,6 +198,10 @@ Animation GestureReader::read(const PedState& ped) {
         a.key = static_cast<uint32_t>(TASK::_GET_SCENARIO_POINT_TYPE_PED_IS_USING(p));
         a.point = fromGame(TASK::_GET_SCENARIO_POINT_COORDS(point, TRUE));
         if (!a.key || !(length(a.point - ped.pos) < 3.f)) { cachedAnim = {}; return {}; }
+        if (handModel != 0) {
+            a.propModel = handModel;
+            a.propSlot = handSlot;
+        }
     } else {
         uint32_t itemId = 0;
         if (doorAct) {
@@ -165,6 +210,8 @@ Animation GestureReader::read(const PedState& ped) {
             a.pose = Pose::Item;
             a.key = ecs::canUsePedIntelligence(p) ? TASK::GET_ITEM_INTERACTION_STATE(p) : 0u;
             itemId = TASK::GET_ITEM_INTERACTION_ITEM_ID(p, FALSE);
+        } else if (handModel != 0) {
+            a.pose = Pose::Item;
         } else {
             cachedAnim = {};
             return {};
@@ -172,23 +219,33 @@ Animation GestureReader::read(const PedState& ped) {
         Entity obj = ecs::canUsePedIntelligence(p) ? PED::_GET_PED_INTERACTION_ENTITY(p) : Entity{};
         if ((!obj.valid() || !ENTITY::DOES_ENTITY_EXIST(obj)) && itemAct && itemId)
             obj = TASK::_GET_ITEM_INTERACTION_ENTITY_FROM_PED(p, itemId);
-        if (obj.valid() && ENTITY::DOES_ENTITY_EXIST(obj) && ENTITY::IS_ENTITY_AN_OBJECT(obj)) {
+        if (obj.valid() && ENTITY::DOES_ENTITY_EXIST(obj) && obj == handObj) obj = Entity{};
+        if (obj.valid() && ENTITY::DOES_ENTITY_EXIST(obj) && ENTITY::IS_ENTITY_AN_OBJECT(obj) &&
+            (!curWeap.valid() || obj != curWeap)) {
             const Vec3 point = fromGame(ENTITY::GET_ENTITY_COORDS(obj, FALSE));
             if (length(point - ped.pos) < 3.f && (a.model = modelOf(obj)) != 0) {
                 a.point = point;
                 localObject = obj;
             }
         }
+        if (a.pose == Pose::Item) {
+            if (handModel != 0) {
+                a.propModel = handModel;
+                a.propSlot = handSlot;
+            }
+            if (itemId != 0) a.propItem = itemId;
+        }
         const uint64_t sig = (static_cast<uint64_t>(a.pose) << 56) ^ (static_cast<uint64_t>(a.key) << 24) ^
-                             static_cast<uint64_t>(itemId) ^ a.model;
+                             static_cast<uint64_t>(itemId) ^ a.model ^ a.propModel;
         if (sig != lastItemSig && itemProbeLogs < 32) {
             lastItemSig = sig;
             itemProbeLogs++;
-            char b[200];
+            char b[224];
             std::snprintf(b, sizeof(b),
-                          "LuzLink: pose %s probe: state=0x%08X item=0x%08X obj=%d model=%016llX at (%.1f, %.1f, %.1f)",
+                          "LuzLink: pose %s probe: state=0x%08X item=0x%08X obj=%d model=%016llX prop=%016llX(s=%u) at (%.1f, %.1f, %.1f)",
                           a.pose == Pose::Door ? "door" : "item", a.key, itemId, localObject.valid() ? 1 : 0,
-                          static_cast<unsigned long long>(a.model), a.point.x, a.point.y, a.point.z);
+                          static_cast<unsigned long long>(a.model), static_cast<unsigned long long>(a.propModel),
+                          static_cast<unsigned>(a.propSlot), a.point.x, a.point.y, a.point.z);
             logLine(b);
         }
     }
@@ -223,7 +280,80 @@ bool GesturePlayer::faceTarget(Entity p, const Animation& a, const GestureReader
     return true;
 }
 
+void GesturePlayer::clearProp(Entity p) {
+    if (propTask_ != 0) {
+        if (HMODULE h = GetModuleHandleW(L"LuzHook.dll")) {
+            using CancelFn = void (*)(uint32_t);
+            if (auto fn = reinterpret_cast<CancelFn>(GetProcAddress(h, "cancelSpawn"))) fn(propTask_);
+        }
+        propTask_ = 0;
+        propTaskModel_ = 0;
+    }
+    if (propEnt_.valid() && p != activeLocalPed()) {
+        if (ENTITY::DOES_ENTITY_EXIST(propEnt_)) {
+            if (nativeExists(kDetachEntity)) ENTITY::DETACH_ENTITY(propEnt_, FALSE, FALSE);
+            deleteEntity(propEnt_);
+        }
+        propEnt_ = {};
+        propEntModel_ = 0;
+        propSlot_ = 0;
+    }
+}
+
+void GesturePlayer::syncProp(Entity p, uint64_t propModel, uint8_t propSlot, uint32_t now) {
+    if (propModel == 0 || !p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || p == activeLocalPed()) {
+        clearProp(p);
+        return;
+    }
+    if (propEnt_.valid() && ENTITY::DOES_ENTITY_EXIST(propEnt_)) {
+        if (propEntModel_ == propModel && propSlot_ == propSlot) return;
+        clearProp(p);
+    } else if (propEnt_.valid()) {
+        propEnt_ = {};
+        propEntModel_ = 0;
+    }
+    if (prewarmModel64(propModel, now) != WarmState::Ready) return;
+    HMODULE h = GetModuleHandleW(L"LuzHook.dll");
+    using BeginObjFn = uint32_t (*)(uint64_t, Vector3);
+    using PollFn = int (*)(uint32_t, Entity*);
+    auto beginFn = h ? reinterpret_cast<BeginObjFn>(GetProcAddress(h, "beginSpawnObject")) : nullptr;
+    auto pollFn = h ? reinterpret_cast<PollFn>(GetProcAddress(h, "pollSpawn")) : nullptr;
+    Entity spawned{};
+    const Vector3 pos = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+    if (beginFn && pollFn) {
+        if (propTask_ != 0 && propTaskModel_ != propModel) {
+            if (auto cancelFn = reinterpret_cast<void (*)(uint32_t)>(GetProcAddress(h, "cancelSpawn"))) cancelFn(propTask_);
+            propTask_ = 0;
+            propTaskModel_ = 0;
+        }
+        if (propTask_ == 0) {
+            propTask_ = beginFn(propModel, pos);
+            propTaskModel_ = propTask_ != 0 ? propModel : 0;
+            return;
+        }
+        const int st = pollFn(propTask_, &spawned);
+        if (st == 0) return;
+        propTask_ = 0;
+        propTaskModel_ = 0;
+        if (st < 0 || !spawned.valid()) return;
+    } else if (!spawnObject(propModel, pos, &spawned) || !spawned.valid()) {
+        return;
+    }
+    const int boneIdx = resolveHandBoneIndex(p, propSlot);
+    if (boneIdx < 0 || !nativeExists(kAttachEntityToEntity)) {
+        deleteEntity(spawned);
+        return;
+    }
+    if (nativeExists(kSetEntityCollision)) ENTITY::SET_ENTITY_COLLISION(spawned, FALSE, FALSE, FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(spawned, TRUE);
+    ENTITY::ATTACH_ENTITY_TO_ENTITY(spawned, p, boneIdx, Vector3{}, Vector3{}, FALSE, FALSE, FALSE, TRUE, 2);
+    propEnt_ = spawned;
+    propEntModel_ = propModel;
+    propSlot_ = propSlot;
+}
+
 void GesturePlayer::stop(Entity p) {
+    clearProp(p);
     if (started_ && p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && p != activeLocalPed()) {
         if (active_.pose == Pose::Clip) TASK::STOP_ANIM_TASK(p, active_.key, active_.clip, -4.f);
         if (active_.pose == Pose::Hands) TASK::UPDATE_TASK_HANDS_UP_DURATION(p, 0);
@@ -260,10 +390,11 @@ bool GesturePlayer::apply(Entity p, const Animation& a, const GestureReader& loc
             TASK::UPDATE_TASK_HANDS_UP_DURATION(p, 1200);
             renewed_ = now;
         }
-        if ((a.pose == Pose::Door || a.pose == Pose::Item) && timeDiff(now, renewed_) >= 500) {
+        if ((a.pose == Pose::Door || (a.pose == Pose::Item && a.model != 0)) && timeDiff(now, renewed_) >= 500) {
             faceTarget(p, a, local);
             renewed_ = now;
         }
+        syncProp(p, a.propModel, a.propSlot, now);
         if (!verified_ && timeDiff(now, startedAt_) >= 500) {
             verified_ = true;
             if (a.pose == Pose::Scenario) {
@@ -301,6 +432,10 @@ bool GesturePlayer::apply(Entity p, const Animation& a, const GestureReader& loc
         const bool nearPt = point.valid() &&
                             length(fromGame(TASK::_GET_SCENARIO_POINT_COORDS(point, TRUE)) - a.point) <= 0.5f;
         if (!point.valid() || occupied || !nearPt) {
+            if (nativeExists(kTaskStartScenarioInPlaceHash)) {
+                TASK::TASK_START_SCENARIO_IN_PLACE_HASH(p, a.key, -1, TRUE, 0u, 1.f, FALSE);
+                break;
+            }
             if (loggedFailSerial_ != a.serial) {
                 loggedFailSerial_ = a.serial;
                 char b[160];
@@ -314,8 +449,11 @@ bool GesturePlayer::apply(Entity p, const Animation& a, const GestureReader& loc
         break;
     }
     case Pose::Door:
-    case Pose::Item:
         if (!faceTarget(p, a, local)) return false;
+        break;
+    case Pose::Item:
+        if (a.model != 0 && !faceTarget(p, a, local)) return false;
+        if (a.model == 0 && a.propModel == 0) return false;
         break;
     case Pose::Clip: {
         if (!STREAMING::DOES_ANIM_DICT_EXIST(a.key)) return false;
@@ -332,6 +470,7 @@ bool GesturePlayer::apply(Entity p, const Animation& a, const GestureReader& loc
     }
     default: return false;
     }
+    syncProp(p, a.propModel, a.propSlot, now);
     renewed_ = now;
     startedAt_ = now;
     verified_ = false;

@@ -65,7 +65,8 @@ struct Description {
     uint8_t flags = 0;
 
     // Vehicle customization (GTA VI unified mod-item system; populated only for Thing::Vehicle).
-    uint32_t baseItem = 0;            // VEHICLE::_GET_CURRENT_VEHICLE_ITEM / _APPLY_VEHICLE_PRESET_BY_HASH
+    uint32_t baseItem = 0;            // VEHICLE::_GET_CURRENT_VEHICLE_ITEM (vehComp+0x2E0)
+    uint32_t presetHash = 0;          // VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH (vehComp+0x2E4; distinct from baseItem!)
     uint8_t dirt = 0;                 // 0..255 -> [0.0f, 1.0f] (SET_VEHICLE_DIRT_LEVEL)
     int8_t windowTint = -1;           // -1 = default/untouched
     uint32_t plateType = 0;           // GET_VEHICLE_PLATE_TYPE

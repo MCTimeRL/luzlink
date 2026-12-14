@@ -82,12 +82,22 @@ void protectRemotePickupCopy(Entity e) {
 using GetVehModsFn = int (*)(Vehicle, uint32_t*, int, uint32_t*);
 using ApplyVehModsFn = BOOL (*)(Vehicle, uint32_t, const uint32_t*, int);
 using GetNearbyFn = int (*)(Ped, BOOL, Entity*, int);
+using BeginSpawnObjFn = uint32_t (*)(uint64_t, Vector3);
+using BeginSpawnVehFn = uint32_t (*)(uint64_t, Vector3, float);
+using BeginSpawnPedFn = uint32_t (*)(uint64_t, Vector3, float);
+using PollSpawnFn = int (*)(uint32_t, Entity*);
+using CancelSpawnFn = void (*)(uint32_t);
 
 struct EntityBridge {
     bool resolved = false;
     GetVehModsFn getVehMods = nullptr;
     ApplyVehModsFn applyVehMods = nullptr;
     GetNearbyFn getNearby = nullptr;
+    BeginSpawnObjFn beginSpawnObj = nullptr;
+    BeginSpawnVehFn beginSpawnVeh = nullptr;
+    BeginSpawnPedFn beginSpawnPed = nullptr;
+    PollSpawnFn pollSpawn = nullptr;
+    CancelSpawnFn cancelSpawn = nullptr;
 };
 
 EntityBridge& bridge() {
@@ -98,6 +108,11 @@ EntityBridge& bridge() {
             b.getVehMods = reinterpret_cast<GetVehModsFn>(GetProcAddress(h, "getVehicleModItems"));
             b.applyVehMods = reinterpret_cast<ApplyVehModsFn>(GetProcAddress(h, "applyVehicleModItems"));
             b.getNearby = reinterpret_cast<GetNearbyFn>(GetProcAddress(h, "getNearbyEntities"));
+            b.beginSpawnObj = reinterpret_cast<BeginSpawnObjFn>(GetProcAddress(h, "beginSpawnObject"));
+            b.beginSpawnVeh = reinterpret_cast<BeginSpawnVehFn>(GetProcAddress(h, "beginSpawnVehicle"));
+            b.beginSpawnPed = reinterpret_cast<BeginSpawnPedFn>(GetProcAddress(h, "beginSpawnPed"));
+            b.pollSpawn = reinterpret_cast<PollSpawnFn>(GetProcAddress(h, "pollSpawn"));
+            b.cancelSpawn = reinterpret_cast<CancelSpawnFn>(GetProcAddress(h, "cancelSpawn"));
         }
     }
     return b;
@@ -151,12 +166,12 @@ int fallbackGetVehicleModItems(Vehicle veh, uint32_t* outItems, int cap, uint32_
     return static_cast<int>(count);
 }
 
-BOOL fallbackApplyVehicleModItems(Vehicle veh, uint32_t baseItem, const uint32_t* items, int count) {
+BOOL fallbackApplyVehicleModItems(Vehicle veh, uint32_t presetHash, const uint32_t* items, int count) {
     if (!veh.valid() || count < 0 || (count > 0 && !items)) return FALSE;
     const int n = std::min<int>(count, static_cast<int>(kMaxEntityVehicleMods));
     BOOL did = FALSE;
-    if (baseItem != 0 && nativeExists(kApplyVehiclePresetByHash)) {
-        _UNNAMED::_APPLY_VEHICLE_PRESET_BY_HASH(veh, static_cast<int>(baseItem));
+    if (presetHash != 0 && nativeExists(kApplyVehiclePresetByHash)) {
+        _UNNAMED::_APPLY_VEHICLE_PRESET_BY_HASH(veh, static_cast<int>(presetHash));
         did = TRUE;
     }
     std::array<uint32_t, kMaxEntityVehicleMods> cur{};
@@ -183,7 +198,7 @@ BOOL fallbackApplyVehicleModItems(Vehicle veh, uint32_t baseItem, const uint32_t
             }
         }
     }
-    return did || (baseItem == 0 && n == 0 && curN == 0);
+    return did || (presetHash == 0 && n == 0 && curN == 0);
 }
 
 int fallbackGetNearbyEntities(Ped center, BOOL vehicles, Entity* out, int cap) {
@@ -223,9 +238,10 @@ int fallbackGetNearbyEntities(Ped center, BOOL vehicles, Entity* out, int cap) {
     return static_cast<int>(written);
 }
 
-int readVehMods(Vehicle v, std::vector<uint32_t>& outItems, uint32_t& outBase) {
+int readVehMods(Vehicle v, std::vector<uint32_t>& outItems, uint32_t& outBase, uint32_t& outPreset) {
     outItems.clear();
     outBase = ecs::readCurrentVehicleItemSafe(v);
+    outPreset = ecs::readVehiclePresetHashSafe(v);
     std::array<uint32_t, kMaxEntityVehicleMods> buf{};
     // Always use our VirtualQuery-free bulk SEH reader directly so hot-reloading LuzLink.asi never inherits
     // VirtualQuery stalls from an older LuzHook.dll still loaded in the game process.
@@ -238,11 +254,13 @@ int readVehMods(Vehicle v, std::vector<uint32_t>& outItems, uint32_t& outBase) {
     return n;
 }
 
-bool applyVehMods(Vehicle v, uint32_t baseItem, const std::vector<uint32_t>& items) {
-    if (!ecs::canMutateVehModItems(v)) return baseItem == 0 && items.empty();
+bool applyVehMods(Vehicle v, uint32_t presetHash, const std::vector<uint32_t>& items) {
+    if (!ecs::canMutateVehModItems(v)) return presetHash == 0 && items.empty();
     const uint32_t* ptr = items.empty() ? nullptr : items.data();
     const int cnt = static_cast<int>(items.size());
-    return fallbackApplyVehicleModItems(v, baseItem, ptr, cnt) != FALSE;
+    auto& b = bridge();
+    return (b.applyVehMods ? b.applyVehMods(v, presetHash, ptr, cnt)
+                           : fallbackApplyVehicleModItems(v, presetHash, ptr, cnt)) != FALSE;
 }
 
 int scanNearby(Ped center, bool vehicles, Entity* out, int cap) {
@@ -377,6 +395,22 @@ bool SharedWorld::allowedModel(const Description& d) const {
     return ok;
 }
 
+void SharedWorld::configureSpawnedCopy(Entity e, const Description& d) const {
+    if (!exists(e)) return;
+    entityTrack(e);
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
+    ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
+    if (d.kind == Thing::Ped) {
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(e, TRUE);  // S5.6: allow local hit detection on invincible remote ped copy
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(e, TRUE);
+        PED::SET_PED_CAN_RAGDOLL(e, FALSE);
+        ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
+        ENTITY::SET_ENTITY_ALPHA(e, 255, FALSE);
+    } else if (d.kind == Thing::Pickup) {
+        protectRemotePickupCopy(e);
+    }
+}
+
 Entity SharedWorld::spawnCopy(const Description& d, const EntityFrame& f, uint32_t now, bool& outLoading) {
     outLoading = false;
     Entity e{};
@@ -393,18 +427,7 @@ Entity SharedWorld::spawnCopy(const Description& d, const EntityFrame& f, uint32
                     d.kind == Thing::Ped     ? spawnPed(d.model, p, headingRad, &e) :
                                                spawnObject(d.model, p, &e);
     if (!ok || !exists(e)) return {};
-    entityTrack(e);
-    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
-    ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
-    if (d.kind == Thing::Ped) {
-        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(e, TRUE);  // S5.6: allow local hit detection on invincible remote ped copy
-        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(e, TRUE);
-        PED::SET_PED_CAN_RAGDOLL(e, FALSE);
-        ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
-        ENTITY::SET_ENTITY_ALPHA(e, 255, FALSE);
-    } else if (d.kind == Thing::Pickup) {
-        protectRemotePickupCopy(e);
-    }
+    configureSpawnedCopy(e, d);
     return e;
 }
 
@@ -526,7 +549,7 @@ Description SharedWorld::readDescription(Entity e, Thing kind, bool mission, boo
     if (kind == Thing::Object || kind == Thing::Pickup) {
         d.colour = static_cast<uint16_t>(std::clamp(OBJECT::GET_OBJECT_TINT_INDEX(e), 0, 31));
     } else if (kind == Thing::Vehicle && cfg_.appearance && allowHeavy) {
-        readVehMods(e, d.modItems, d.baseItem);
+        readVehMods(e, d.modItems, d.baseItem, d.presetHash);
         float dirt = 0.f;
         if (ecs::readVehicleDirtLevelSafe(e, dirt) && std::isfinite(dirt))
             d.dirt = static_cast<uint8_t>(std::lround(std::clamp(dirt, 0.f, 1.f) * 255.f));
@@ -563,8 +586,8 @@ bool SharedWorld::applyDescription(Entity e, const Description& d, std::string* 
     if (d.kind == Thing::Vehicle) {
         bool ok = true;
         if (d.flags & kDescHasVehicleMods) {
-            if (d.baseItem != 0 || !d.modItems.empty())
-                ok = applyVehMods(e, d.baseItem, d.modItems);
+            if (d.presetHash != 0 || !d.modItems.empty())
+                ok = applyVehMods(e, d.presetHash, d.modItems);
             if (methodOut) *methodOut = ok ? "veh-mods" : "veh-mods-fail";
         } else {
             if (methodOut) *methodOut = "veh-default";
@@ -734,6 +757,7 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
         }
 
         const float speed = length(Vec3{f.vel.x, f.vel.y, 0.f});
+        const float missXY = length(Vec3{miss.x, miss.y, 0.f});
         const bool moving = f.gait == Move::Walk || f.gait == Move::Run || f.gait == Move::Sprint || speed > 0.35f;
         if (moving) {
             const float pace = f.gait == Move::Sprint ? 3.f : f.gait == Move::Run ? 2.f : 1.f;
@@ -743,21 +767,32 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
                 b.nextTaskMs = now + 400;
             }
             TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(e, pace);
-            const Vec3 pull = snap ? Vec3{} : miss * (error > 2.5f ? 5.f / error : 1.8f);
-            ENTITY::SET_ENTITY_VELOCITY(e, toGame(f.vel + pull));
+            if (!snap && (missXY >= 0.6f || std::fabs(miss.z) > 0.75f)) {
+                Vec3 pull = miss * (error > 2.5f ? 5.f / error : 1.8f);
+                Vec3 vel = f.vel + pull;
+                if (std::fabs(miss.z) <= 0.75f) vel.z = entityVelocity(e).z;
+                ENTITY::SET_ENTITY_VELOCITY(e, toGame(vel));
+            }
         } else {
-            if (b.lastGait == Move::Walk || b.lastGait == Move::Run || b.lastGait == Move::Sprint)
-                TASK::CLEAR_PED_TASKS(e, FALSE, FALSE);
+            if ((b.lastGait == Move::Walk || b.lastGait == Move::Run || b.lastGait == Move::Sprint) &&
+                speed < 0.15f && (!b.nextTaskMs || timeDiff(now, b.nextTaskMs) >= 0)) {
+                TASK::TASK_STAND_STILL(e, 400);
+            }
             TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(e, 0.f);
             if (!isAnimal && (f.pedFlags & kPedFlagHandsUp) && (!b.nextTaskMs || timeDiff(now, b.nextTaskMs) >= 0)) {
                 TASK::TASK_HANDS_UP(e, 1500, Entity{}, -1, 0);
                 b.nextTaskMs = now + 900;
             }
-            if (!snap && error > 0.35f) {
-                const Vec3 pull = miss * (error > 2.f ? 4.f / error : 2.f);
+            if (!snap && (missXY > 0.5f || std::fabs(miss.z) > 0.75f)) {
+                Vec3 pull = miss * (error > 2.f ? 4.f / error : 2.f);
+                if (std::fabs(miss.z) <= 0.75f) pull.z = entityVelocity(e).z;
                 ENTITY::SET_ENTITY_VELOCITY(e, toGame(pull));
             }
-            ENTITY::SET_ENTITY_HEADING(e, f.rot.z * kPi / 180.f);
+            const float targetHdg = f.rot.z * kPi / 180.f;
+            PED::SET_PED_DESIRED_HEADING(e, targetHdg);
+            if (snap || std::fabs(std::remainder(targetHdg - ENTITY::GET_ENTITY_HEADING(e), 2.f * kPi)) > 0.55f) {
+                ENTITY::SET_ENTITY_HEADING(e, targetHdg);
+            }
         }
         b.lastGait = f.gait;
         return;
@@ -1173,7 +1208,21 @@ NetId SharedWorld::adoptCore(Entity e, Thing kind, uint32_t now, EntityPriority 
     return id;
 }
 
+bool applyVehicleModsBridge(Vehicle v, uint32_t presetHash, const std::vector<uint32_t>& items, uint8_t dirt) {
+    if (!exists(v)) return false;
+    bool ok = true;
+    if (presetHash != 0 || !items.empty()) ok = applyVehMods(v, presetHash, items);
+    if (nativeExists(kSetVehicleDirtLevel))
+        VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, std::clamp(dirt / 255.f, 0.f, 1.f));
+    return ok;
+}
+
 void SharedWorld::release(Binding& b, bool remoteGone) {
+    if (b.spawnTask != 0) {
+        if (auto cfn = bridge().cancelSpawn) cfn(b.spawnTask);
+        b.spawnTask = 0;
+        b.spawnModel = 0;
+    }
     if (b.ref.valid()) {
         indexUnbind(b.ref);
         const bool isPlayerVeh = exists(b.ref) && b.ref == playerCar();
@@ -1321,7 +1370,7 @@ void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, En
     cands.reserve(32);
     refs.reserve(32);
 
-    static constexpr int kMaxAmbientInspect = 16;  // cap per-tick native work in dense 64-96 traffic
+    static constexpr int kMaxAmbientInspect = 32;  // lock-free ECS scan allows wider 32-entity slices < 0.15 ms
     if (ambPhase == 0) {
         if (swissScanner_.ready()) {
             const auto& hits = swissScanner_.vehicles();
@@ -1766,6 +1815,11 @@ void SharedWorld::receive(Link& link, const Link::Delivery& delivery, uint32_t n
     sync_.receive(link, delivery, now, cfg_);
 }
 
+const Description* SharedWorld::findDescription(NetId id) const {
+    const auto* s = sync_.find(id);
+    return s ? &s->desc : nullptr;
+}
+
 Entity SharedWorld::vehicle(NetId id, VehicleState& frame, uint32_t renderTime) const {
     const auto* s = sync_.find(id);
     const auto it = bindings_.find(id);
@@ -1779,6 +1833,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                        const PedState* peer, Entity puppet, bool suspended,
                        const std::function<bool(Entity)>& bodyOwns, bool shareCops, bool autoVehTakeover,
                        FrameBudgetGovernor* perf) {
+    pollPendingOutfitsBridge();
     if (!cfg_.enabled) return;
     const auto& lf = localFrame();
     const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
@@ -1794,8 +1849,8 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
         swissScanner_.stepSlice(here.x, here.y, here.z, scanRad, now);
     }
 
-    constexpr int kMaxAdoptionsPerTick = 4;  // ambient adoptions defer heavy kits/mods, so 4/tick costs < 0.1 ms
-    constexpr int kMaxHeavyDescPerTick = 1;
+    constexpr int kMaxAdoptionsPerTick = 8;
+    constexpr int kMaxHeavyDescPerTick = 4;
     int adoptionsThisTick = 0;
     int heavyDescThisTick = 0;
     bool scanRanThisTick = false;
@@ -1806,16 +1861,17 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             if (sync_.promote(eid, prio, mission)) pop_.notePromoted();
             return eid;
         }
-        if (prio != EntityPriority::PlayerVehicle && adoptionsThisTick >= kMaxAdoptionsPerTick) {
+        if (prio < EntityPriority::Interacted && adoptionsThisTick >= kMaxAdoptionsPerTick) {
             queueAdoption(target, kind, prio, mission);
             return 0;
         }
-        const bool allowHeavy = (prio != EntityPriority::Ambient) && heavyDescThisTick < kMaxHeavyDescPerTick &&
-                                (!lastHeavyDescAt_ || timeDiff(now, lastHeavyDescAt_) >= 400);
+        const bool isPriority = prio >= EntityPriority::Interacted;
+        const bool allowHeavy = cfg_.appearance && heavyDescThisTick < kMaxHeavyDescPerTick &&
+                                (isPriority || !lastHeavyDescAt_ || timeDiff(now, lastHeavyDescAt_) >= 40);
         const NetId id = adoptCore(target, kind, now, prio, mission, &link, allowHeavy);
         if (id != 0) {
             if (prio != EntityPriority::PlayerVehicle) ++adoptionsThisTick;
-            if (allowHeavy && cfg_.appearance && (kind == Thing::Vehicle || kind == Thing::Ped)) {
+            if (allowHeavy && (kind == Thing::Vehicle || kind == Thing::Ped)) {
                 ++heavyDescThisTick;
                 lastHeavyDescAt_ = now ? now : 1u;
             }
@@ -1928,7 +1984,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(playerId, reinterpret_cast<uint64_t>(&aimTarget)))
             promote(aimTarget, EntityPriority::Interacted, false);
 
-        static constexpr int kMaxScanInspect = 12;  // round-robin slice keeps interaction scan < 0.3 ms
+        static constexpr int kMaxScanInspect = 48;  // lock-free Swiss scanner covers police & mission peds fast
         scanRanThisTick = true;
         if (scanPhase_ == 0) {
             scanPhase_ = 1;
@@ -1940,7 +1996,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                     if (!st || !st->mine || st->priority >= EntityPriority::Interacted) return;
                 }
                 const float missionPedRange = (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 60.f;
-                const float maxPedDist = std::max(host_ && shareCops ? 85.f : 60.f, missionPedRange);
+                const float maxPedDist = std::max(host_ && shareCops ? 120.f : 60.f, missionPedRange);
                 if (dist > maxPedDist) return;
                 if (!exists(p) || isProtected(p, me, puppet, secondary, bodyOwns)) return;
                 const bool touchedMe =
@@ -1953,7 +2009,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 } else if (host_ && cfg_.missions && dist <= missionPedRange &&
                            (knownMission || ENTITY::IS_ENTITY_A_MISSION_ENTITY(p))) {
                     promote(p, EntityPriority::Mission, true);
-                } else if (host_ && shareCops && dist <= 85.f && copPedsThisScan < 6 &&
+                } else if (host_ && shareCops && dist <= 120.f && copPedsThisScan < 24 &&
                            (ecs::isPedACopSafe(p) ||
                             PED::IS_PED_IN_COMBAT(p, me) != FALSE ||
                             (exists(puppet) && PED::IS_PED_IN_COMBAT(p, puppet) != FALSE))) {
@@ -1968,12 +2024,24 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             };
             if (swissScanner_.ready()) {
                 const auto& hits = swissScanner_.peds();
-                const int total = static_cast<int>(hits.size());
-                const int limit = std::min(total, kMaxScanInspect);
-                const int start = total > 0 ? (scanPedCursor_ % total) : 0;
-                if (total > 0) scanPedCursor_ = static_cast<uint8_t>((start + limit) % total);
+                // Scan mission entities and nearest entities first so dense ambient traffic never starves cops/missions.
+                std::vector<size_t> order;
+                order.reserve(hits.size());
+                for (size_t i = 0; i < hits.size(); ++i) {
+                    const auto& h = hits[i];
+                    if (h.isMission || length(Vec3{h.posX, h.posY, h.posZ} - here) <= 105.f) order.push_back(i);
+                }
+                const int prioCount = static_cast<int>(order.size());
+                for (size_t i = 0; i < hits.size(); ++i) {
+                    const auto& h = hits[i];
+                    if (!h.isMission && length(Vec3{h.posX, h.posY, h.posZ} - here) > 105.f) order.push_back(i);
+                }
+                const int total = static_cast<int>(order.size());
+                const int limit = std::min(total, std::max(kMaxScanInspect, std::min(prioCount, 72)));
+                const int start = (prioCount >= limit || total == 0) ? 0 : (scanPedCursor_ % total);
+                if (total > 0 && prioCount < limit) scanPedCursor_ = static_cast<uint8_t>((start + limit) % total);
                 for (int step = 0; step < limit; ++step) {
-                    const auto& h = hits[static_cast<size_t>((start + step) % total)];
+                    const auto& h = hits[order[static_cast<size_t>((start + step) % total)]];
                     inspectPedScan(h.entity, length(Vec3{h.posX, h.posY, h.posZ} - here), h.isMission);
                 }
             } else {
@@ -1998,7 +2066,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                     if (!st || !st->mine || st->priority >= EntityPriority::Interacted) return;
                 }
                 const float missionVehRange = (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 80.f;
-                const float maxVehDist = std::max(host_ && shareCops ? 110.f : 80.f, missionVehRange);
+                const float maxVehDist = std::max(host_ && shareCops ? 135.f : 80.f, missionVehRange);
                 if (dist > maxVehDist) return;
                 if (!exists(v) || isProtected(v, me, puppet, secondary, bodyOwns)) return;
                 const bool touchedMe =
@@ -2011,7 +2079,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 } else if (host_ && cfg_.missions && dist <= missionVehRange &&
                            (knownMission || ENTITY::IS_ENTITY_A_MISSION_ENTITY(v))) {
                     promote(v, EntityPriority::Mission, true);
-                } else if (host_ && shareCops && dist <= 110.f && copVehsThisScan < 4 &&
+                } else if (host_ && shareCops && dist <= 135.f && copVehsThisScan < 16 &&
                            ((nativeExists(kIsLawEnforcementVehicle) && ecs::canQueryLawVehicle(v) &&
                              VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE(v) != FALSE) ||
                             VEHICLE::IS_VEHICLE_SIREN_ON(v) != FALSE)) {
@@ -2021,12 +2089,23 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             };
             if (swissScanner_.ready()) {
                 const auto& hits = swissScanner_.vehicles();
-                const int total = static_cast<int>(hits.size());
-                const int limit = std::min(total, kMaxScanInspect);
-                const int start = total > 0 ? (scanVehCursor_ % total) : 0;
-                if (total > 0) scanVehCursor_ = static_cast<uint8_t>((start + limit) % total);
+                std::vector<size_t> order;
+                order.reserve(hits.size());
+                for (size_t i = 0; i < hits.size(); ++i) {
+                    const auto& h = hits[i];
+                    if (h.isMission || length(Vec3{h.posX, h.posY, h.posZ} - here) <= 120.f) order.push_back(i);
+                }
+                const int prioCount = static_cast<int>(order.size());
+                for (size_t i = 0; i < hits.size(); ++i) {
+                    const auto& h = hits[i];
+                    if (!h.isMission && length(Vec3{h.posX, h.posY, h.posZ} - here) > 120.f) order.push_back(i);
+                }
+                const int total = static_cast<int>(order.size());
+                const int limit = std::min(total, std::max(kMaxScanInspect, std::min(prioCount, 72)));
+                const int start = (prioCount >= limit || total == 0) ? 0 : (scanVehCursor_ % total);
+                if (total > 0 && prioCount < limit) scanVehCursor_ = static_cast<uint8_t>((start + limit) % total);
                 for (int step = 0; step < limit; ++step) {
-                    const auto& h = hits[static_cast<size_t>((start + step) % total)];
+                    const auto& h = hits[order[static_cast<size_t>((start + step) % total)]];
                     inspectVehScan(h.entity, length(Vec3{h.posX, h.posY, h.posZ} - here), h.isMission);
                 }
             } else {
@@ -2100,8 +2179,128 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
         }
     }
 
-    bool spawned = false;
-    bool appliedDescThisTick = false;
+    int appliedDescThisTick = 0;
+    const bool hasAsyncSpawn = bridge().beginSpawnVeh && bridge().beginSpawnPed &&
+                               bridge().beginSpawnObj && bridge().pollSpawn;
+
+    // Priority non-blocking remote spawn pass: PlayerVehicle > Mission > Interacted (cops) > Ambient.
+    if (!suspended) {
+        struct SpawnCand {
+            NetId id = 0;
+            EntityPriority prio = EntityPriority::Ambient;
+            float dist = 0.f;
+        };
+        std::vector<SpawnCand> spawnQueue;
+        int activeAsync = 0;
+        for (const auto& [id, s] : sync_.items()) {
+            if (s.mine || !s.visible) continue;
+            auto& b = bindings_[id];
+            if (b.ref.valid()) continue;
+            if (b.spawnTask != 0) {
+                if (b.spawnModel != s.desc.model) {
+                    if (auto cfn = bridge().cancelSpawn) cfn(b.spawnTask);
+                    b.spawnTask = 0;
+                    b.spawnModel = 0;
+                } else {
+                    Entity asyncEnt{};
+                    const int st = bridge().pollSpawn(b.spawnTask, &asyncEnt);
+                    if (st == 1 && exists(asyncEnt)) {
+                        b.spawnTask = 0;
+                        b.spawnModel = 0;
+                        b.ref = asyncEnt;
+                        b.created = true;
+                        configureSpawnedCopy(b.ref, s.desc);
+                        indexBind(id, b.ref);
+                        b.retry = now + 5000;
+                        b.appliedDescVersion = 0;
+                        b.descRetryCount = 0;
+                        if (cfg_.probe) {
+                            char line[192];
+                            std::snprintf(line, sizeof(line), "LuzLink: entity %u kind=%u model %016llX: async spawned",
+                                          unsigned(id), unsigned(s.desc.kind),
+                                          static_cast<unsigned long long>(s.desc.model));
+                            logLine(line);
+                        }
+                    } else if (st < 0) {
+                        b.spawnTask = 0;
+                        b.spawnModel = 0;
+                        b.retry = now + 5000;
+                        ++spawnFailures_;
+                    } else {
+                        ++activeAsync;
+                    }
+                    continue;
+                }
+            }
+            const bool isMission = (s.desc.flags & kDescMission) != 0;
+            const float baseSpawnLimit = std::max(EntitySync::kLeave, cfg_.leaveDist);
+            const float spawnLimit =
+                (isMission && missionFarActive_) ? std::max(baseSpawnLimit, missionFarRangeM_) : baseSpawnLimit;
+            const float dHere = length(s.frame.pos - here);
+            if ((!b.retry || timeDiff(now, b.retry) >= 0) && dHere <= spawnLimit) {
+                spawnQueue.push_back({id, s.priority, dHere});
+            }
+        }
+        std::sort(spawnQueue.begin(), spawnQueue.end(), [](const SpawnCand& a, const SpawnCand& c) {
+            if (a.prio != c.prio) return a.prio > c.prio;
+            return a.dist < c.dist;
+        });
+        int startedThisTick = 0;
+        bool spawned = false;
+        for (const SpawnCand& sc : spawnQueue) {
+            if (hasAsyncSpawn) {
+                const int maxActive = (sc.prio >= EntityPriority::Interacted) ? 10 : 6;
+                if (activeAsync >= maxActive || startedThisTick >= 4) break;
+            } else if (spawned) {
+                break;
+            }
+            const auto* s = sync_.find(sc.id);
+            if (!s) continue;
+            auto& b = bindings_[sc.id];
+            if (!allowedModel(s->desc)) {
+                b.retry = now + 5000;
+                ++spawnFailures_;
+                continue;
+            }
+            const WarmState ws = prewarmModel64(s->desc.model, now);
+            if (ws == WarmState::Loading) continue;
+            if (ws == WarmState::Failed) {
+                b.retry = now + 5000;
+                ++spawnFailures_;
+                continue;
+            }
+            const auto f = sampleFrame(*s, renderTime, 250u);
+            if (hasAsyncSpawn) {
+                const Vector3 gp = toGame(f.pos);
+                const float hdg = f.rot.z * (kPi / 180.f);
+                const uint32_t tId =
+                    s->desc.kind == Thing::Vehicle ? bridge().beginSpawnVeh(s->desc.model, gp, hdg)
+                    : s->desc.kind == Thing::Ped   ? bridge().beginSpawnPed(s->desc.model, gp, hdg)
+                                                   : bridge().beginSpawnObj(s->desc.model, gp);
+                if (tId != 0) {
+                    b.spawnTask = tId;
+                    b.spawnModel = s->desc.model;
+                    ++activeAsync;
+                    ++startedThisTick;
+                } else {
+                    b.retry = now + 2000;
+                }
+            } else {
+                bool loading = false;
+                const Entity spawnedEnt = spawnCopy(s->desc, f, now, loading);
+                if (!loading) {
+                    spawned = true;
+                    b.ref = spawnedEnt;
+                    b.created = b.ref.valid();
+                    if (b.ref.valid()) indexBind(sc.id, b.ref);
+                    b.retry = now + 5000;
+                    b.appliedDescVersion = 0;
+                    b.descRetryCount = 0;
+                    if (!b.created) ++spawnFailures_;
+                }
+            }
+        }
+    }
     // Give local PlayerVehicle first priority for any heavy readDescription / remote apply this tick.
     if (carId != 0) {
         const auto* cs = sync_.find(carId);
@@ -2222,8 +2421,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 b.sampled = 0;
                 b.nextSlowFlags = 0;
             }
-            // Periodic appearance/mod diff check capped to max 1 heavy readDescription per tick and never stacked on scan ticks.
-            // Ambient NPCs/vehicles only run initial b.needsFullDesc (their outfits/mods never mutate in background).
+            // Priority & ambient outfit/mod diff check (fast SEH reads allow 4/tick; priority bypasses 40 ms gap).
             const bool isAmbient = s.priority == EntityPriority::Ambient;
             const bool allowPeriodicVeh = kind == Thing::Vehicle && vehLiveAppearance_ && !isAmbient && !isPlayerVeh;
             const uint32_t pollPeriodMs = 4000u;
@@ -2231,9 +2429,11 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 cfg_.appearance &&
                 (b.needsFullDesc ||
                  (allowPeriodicVeh && (!b.nextDescPoll || timeDiff(now, b.nextDescPoll) >= 0)));
+            const bool isPriority = s.priority >= EntityPriority::Interacted;
             const bool heavyGateOk =
-                perf ? perf->allowHeavyDescTimed(scanRanThisTick, now, lastHeavyDescAt_, 400u)
-                     : (!scanRanThisTick && (!lastHeavyDescAt_ || timeDiff(now, lastHeavyDescAt_) >= 400));
+                isPriority ||
+                (perf ? perf->allowHeavyDescTimed(scanRanThisTick, now, lastHeavyDescAt_, 40u)
+                      : (!scanRanThisTick && (!lastHeavyDescAt_ || timeDiff(now, lastHeavyDescAt_) >= 40)));
             if (wantHeavyDesc && (kind == Thing::Vehicle || (kind == Thing::Ped && !(s.desc.flags & kDescAnimal))) &&
                 heavyDescThisTick < kMaxHeavyDescPerTick && heavyGateOk) {
                 b.needsFullDesc = false;
@@ -2350,33 +2550,6 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             nextMissionColPreload_ = now + 2000;
             STREAMING::REQUEST_COLLISION_AT_COORD(toGame(f.pos));
         }
-        if (!b.ref.valid() && !spawned && (!b.retry || timeDiff(now, b.retry) >= 0) && distHere <= spawnLimit) {
-            bool loading = false;
-            const Entity spawnedEnt = spawnCopy(s.desc, f, now, loading);
-            if (loading) {
-                // Model is prewarming asynchronously via REQUEST_MODEL + HAS_MODEL_LOADED; retry next tick without penalty.
-            } else {
-                spawned = true;  // max 1 spawnCopy execution per tick
-                b.ref = spawnedEnt;
-                b.created = b.ref.valid();
-                if (b.ref.valid()) indexBind(id, b.ref);
-                b.retry = now + 5000;
-                b.appliedDescVersion = 0;
-                b.descRetryCount = 0;
-                if (!b.created) {
-                    ++spawnFailures_;
-                    char err[128];
-                    std::snprintf(err, sizeof(err), "id %u model %016llX", unsigned(id),
-                                  static_cast<unsigned long long>(s.desc.model));
-                    lastError_ = err;
-                }
-                char line[192];
-                std::snprintf(line, sizeof(line), "LuzLink: entity %u kind=%u model %016llX: %s", unsigned(id),
-                              unsigned(kind), static_cast<unsigned long long>(s.desc.model),
-                              b.created ? "spawned" : "spawn failed or unknown model");
-                logLine(line);
-            }
-        }
         if (!b.ref.valid()) continue;
 
         // Transition into remote follower mode (also protects ex-local native entities handed away!).
@@ -2395,11 +2568,13 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             b.nextTaskMs = 0;
         }
 
-        // Apply initial or updated appearance/mods (max 1 per 400 ms so spawning 64+ remote entities never spikes).
-        const bool applyGateOk = !appliedDescThisTick && (!lastApplyDescAt_ || timeDiff(now, lastApplyDescAt_) >= 400);
+        // Apply initial or updated appearance/mods (priority entities apply immediately; ambient capped to 4/tick).
+        const bool isPriorityApply = s.priority >= EntityPriority::Interacted;
+        const bool applyGateOk =
+            appliedDescThisTick < 4 && (isPriorityApply || !lastApplyDescAt_ || timeDiff(now, lastApplyDescAt_) >= 40);
         if (applyGateOk && b.appliedDescVersion != s.descVersion && b.descRetryCount < 3 &&
             (!b.nextDescRetry || timeDiff(now, b.nextDescRetry) >= 0)) {
-            appliedDescThisTick = true;
+            ++appliedDescThisTick;
             lastApplyDescAt_ = now ? now : 1u;
             std::string method;
             const bool ok = applyDescription(b.ref, s.desc, &method);

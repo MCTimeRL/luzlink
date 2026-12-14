@@ -605,6 +605,9 @@ private:
     void rolesTick(uint32_t now);
     Roles roles_;
     StorySession story_;
+    bool storyAutoOfferTried_ = false;
+    bool storyAutoStaged_ = false;
+    bool offerHostStoryAuto(uint32_t now);
     bool wheelGuard_ = true;
     uint32_t switchSoloBlocked_ = 0;
     uint32_t lastSwitchBlockNotifyAt_ = 0;

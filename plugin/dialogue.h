@@ -51,6 +51,7 @@ private:
     static bool readScriptedSpeechPlaying(Entity ped);
     static uint8_t readPhoneMode(Entity ped);
 
+    bool captureEnabled_ = false;
     std::wstring iniPath_;
     DialogueConfig cfg_{};
     DialogueSync sync_{true};
@@ -61,6 +62,10 @@ private:
     uint32_t testCounter_ = 0;
     uint32_t speechReplayed_ = 0;
     uint32_t speechSilent_ = 0;
+    uint32_t recentSubHash_ = 0;
+    uint32_t recentSubAtMs_ = 0;
+    bool recentSubConsumed_ = true;
+    std::string recentSubText_;
 };
 
 }  // namespace luzlink::game

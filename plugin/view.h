@@ -462,6 +462,8 @@ public:
     std::atomic<bool> phoneDockActive{false};
     std::atomic<bool> buckMePromptActive{false};
     std::atomic<bool> phoneLuzMenuAvail{false};
+    std::atomic<int> phoneNativeFocusIdx{-1};   // live UiHomeScreenApp._focusedIndex (0..15, -1 unknown)
+    std::atomic<int> phoneVirtualSlot{-1};      // -1 native cursor, 14 = LuzLink tile, 15 = LuzMenu tile
 
     void publishMapProbe(const PauseMapProbeSnapshot& snap, MapHoverTarget hover) {
         std::lock_guard<std::mutex> l(m_);

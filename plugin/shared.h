@@ -50,6 +50,7 @@ public:
     Entity entityOf(NetId id) const;
     Entity interactionObject(NetId id) const;
     Entity vehicle(NetId id, VehicleState& frame, uint32_t renderTime) const;
+    const Description* findDescription(NetId id) const;
     // S4.2/S4.3 helpers for VehicleController (seat arbitration, empty-driver takeover, cooperative driver swap).
     struct VehicleMeta {
         bool known = false;
@@ -129,6 +130,8 @@ private:
         uint32_t nextDescPoll = 0;
         uint32_t nextTaskMs = 0;
         uint32_t retry = 0, sampled = 0, asked = 0;
+        uint32_t spawnTask = 0;
+        uint64_t spawnModel = 0;
         uint32_t nextSlowFlags = 0;
         uint32_t nextValidate = 0;
         int8_t maxPassengers = -1;
@@ -162,6 +165,7 @@ private:
     void queueAdoption(Entity e, Thing kind, EntityPriority priority, bool mission);
     bool allowedModel(const Description& d) const;
     Entity spawnCopy(const Description& d, const EntityFrame& f, uint32_t now, bool& outLoading);
+    void configureSpawnedCopy(Entity e, const Description& d) const;
     void release(Binding& b, bool remoteGone);
     void applyDensityCaps(uint32_t now);
     void restoreDensityCaps();

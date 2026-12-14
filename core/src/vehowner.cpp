@@ -160,6 +160,7 @@ Description PersonalVehRecord::toDescription() const {
     d.model = model;
     d.flags = kDescPersonalVehicle;
     d.baseItem = baseItem;
+    d.presetHash = presetHash;
     d.dirt = dirt;
     d.windowTint = windowTint;
     d.plateType = plateType;
@@ -176,6 +177,7 @@ PersonalVehRecord PersonalVehRecord::fromDescription(const Description& d) {
     sanitizeDescription(clean);
     rec.model = clean.model;
     rec.baseItem = clean.baseItem;
+    rec.presetHash = clean.presetHash;
     rec.dirt = clean.dirt;
     rec.windowTint = clean.windowTint;
     rec.plateType = clean.plateType;
@@ -193,6 +195,8 @@ std::string serializePersonalVehRecord(const PersonalVehRecord& rec) {
     std::snprintf(buf, sizeof(buf), "model=%016llX\n", static_cast<unsigned long long>(clean.model));
     out += buf;
     std::snprintf(buf, sizeof(buf), "base_item=%08X\n", clean.baseItem);
+    out += buf;
+    std::snprintf(buf, sizeof(buf), "preset_hash=%08X\n", clean.presetHash);
     out += buf;
     std::snprintf(buf, sizeof(buf), "dirt=%u\n", unsigned(clean.dirt));
     out += buf;
@@ -235,6 +239,10 @@ bool parsePersonalVehRecord(const std::string& text, PersonalVehRecord& out) {
             uint32_t b = 0;
             if (!parseHexU32(v, b)) return false;
             rec.baseItem = b;
+        } else if (k == "preset_hash") {
+            uint32_t ph = 0;
+            if (!parseHexU32(v, ph)) return false;
+            rec.presetHash = ph;
         } else if (k == "dirt") {
             int dv = 0;
             if (!parseDecInt(v, dv) || dv < 0 || dv > 255) return false;

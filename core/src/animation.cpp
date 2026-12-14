@@ -17,6 +17,8 @@ const char* poseName(Pose p, bool german) {
 
 bool validAnimation(const Animation& a) {
     if (!a.serial || a.pose >= Pose::Count) return false;
+    if (a.propSlot > 3) return false;
+    if (a.pose == Pose::Off && (a.propModel || a.propItem || a.propSlot)) return false;
     const bool target = a.pose == Pose::Door || a.pose == Pose::Item;
     if ((!target && a.model) || (a.targetId && !a.model)) return false;
     if (a.pose == Pose::Scenario || a.model) {
@@ -32,6 +34,7 @@ bool validAnimation(const Animation& a) {
 
 bool samePose(const Animation& a, const Animation& b) {
     return a.pose == b.pose && a.key == b.key && a.clip == b.clip && a.model == b.model && a.targetId == b.targetId &&
+           a.propModel == b.propModel && a.propItem == b.propItem && a.propSlot == b.propSlot &&
            length(a.point - b.point) < 0.5f;
 }
 
@@ -51,11 +54,18 @@ std::vector<uint8_t> animationPacket(const Animation& a, bool reliable) {
     w.u16(a.pose == Pose::Clip ? a.phase : a.targetId);
     w.u64(a.model);
     for (float v : {a.point.x, a.point.y, a.point.z}) w.i32(static_cast<int32_t>(std::lround(v * 100)));
+    if (a.propModel != 0 || a.propItem != 0 || a.propSlot != 0) {
+        w.u64(a.propModel);
+        w.u32(a.propItem);
+        w.u8(a.propSlot);
+    }
     return w.bytes();
 }
 
 bool readAnimation(const std::vector<uint8_t>& bytes, Animation& out, bool reliable) {
-    if (bytes.size() != (reliable ? 42u : 40u)) return false;
+    const size_t baseLen = reliable ? 42u : 40u;
+    const size_t extLen = baseLen + 13u;
+    if (bytes.size() != baseLen && bytes.size() != extLen) return false;
     Reader r(bytes.data(), bytes.size());
     if (reliable && (r.u8() != static_cast<uint8_t>(Msg::Event) || r.u8() != static_cast<uint8_t>(Ev::Animation))) return false;
     if (r.u8() != static_cast<uint8_t>(Msg::Animation)) return false;
@@ -69,6 +79,12 @@ bool readAnimation(const std::vector<uint8_t>& bytes, Animation& out, bool relia
     else a.targetId = r.u16();
     a.model = r.u64();
     a.point = {r.i32() / 100.f, r.i32() / 100.f, r.i32() / 100.f};
+    if (bytes.size() == extLen) {
+        a.propModel = r.u64();
+        a.propItem = r.u32();
+        a.propSlot = r.u8();
+        if (!a.propModel && !a.propItem && !a.propSlot) return false;
+    }
     if (!r.ok() || r.left() || !validAnimation(a)) return false;
     out = a;
     return true;

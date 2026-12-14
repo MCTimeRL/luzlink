@@ -418,4 +418,41 @@ static void testStoryCoop() {
         CHECK(!shouldDetectAutoSoloMission(true, false, false, false, false, false, false));
         CHECK(shouldDetectAutoSoloMission(true, false, false, true, false, false, false));
     }
+
+    // 9. WorldBlipsSync (0.18.0): 32-blip wire codec + host -> guest blip table replication.
+    {
+        static_assert(kMaxWorldBlips == 32, "kMaxWorldBlips must be 32");
+        StoryCoopSync host(true), guest(false);
+        host.reset(true, 1000);
+        guest.reset(false, 1000);
+        std::vector<WorldBlipEntry> blips;
+        for (uint32_t i = 0; i < 40; ++i) {  // should clamp cleanly to kMaxWorldBlips (32)
+            WorldBlipEntry b{};
+            b.sourceHandle = 0x100u + i;
+            b.pos = {100.f + i * 5.f, -200.f, 12.f};
+            b.spriteHash = 0x2000u + i;
+            b.styleHash = 0x1857A152u;
+            b.colorHash = 0x44556677u;
+            b.labelKeyHash = 0x8899AABBu;
+            b.kind = static_cast<uint8_t>(i & 1u);
+            blips.push_back(b);
+        }
+        host.setHostWorldBlips(blips, 1200);
+        auto tick = host.tick(1200);
+        bool sawWorldBlips = false;
+        for (const auto& ev : tick.outgoingEvents) {
+            const auto wire = encodeEvent(ev);
+            StoryCoopEvent dec{};
+            CHECK(decodeEvent(wire, dec));
+            if (dec.op == StoryCoopOp::WorldBlipsSync) {
+                sawWorldBlips = true;
+                CHECK(dec.worldBlips.size() == kMaxWorldBlips);
+                CHECK(dec.worldBlips[0] == blips[0]);
+                CHECK(guest.onStoryCoopEvent(dec, 1220));
+            }
+        }
+        CHECK(sawWorldBlips);
+        CHECK(guest.activeWorldBlips().size() == kMaxWorldBlips);
+        CHECK(guest.activeWorldBlips()[0] == blips[0]);
+    }
 }
