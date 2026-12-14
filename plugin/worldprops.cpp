@@ -89,6 +89,8 @@ void WorldPropController::reset(bool host, bool keepDoors) {
         deferredDoorApplies_.clear();
     }
     trackedOwnedPickups_.clear();
+    give_.cancel();  // the game still hands it over
+    gives_.clear();
     nextScanMs_ = 0;
     nextDeferredApplyMs_ = 0;
 }
@@ -211,7 +213,7 @@ bool WorldPropController::applyDoorState(const DoorState& state) const {
     return true;
 }
 
-void WorldPropController::applyPickupGrantPayout(Entity me, const PickupGrant& g, const NoticeFn& say) const {
+void WorldPropController::applyPickupGrantPayout(Entity me, const PickupGrant& g, const NoticeFn& say) {
     if (!exists(me)) return;
     const bool de = germanUi();
     switch (g.kind) {
@@ -238,16 +240,7 @@ void WorldPropController::applyPickupGrantPayout(Entity me, const PickupGrant& g
         break;
     }
     case PickupKind::Weapon: {
-        if (g.itemHash != 0) {
-            giveWeapon(me, g.itemHash);
-            if (g.amount > 0 && nativeExists(kGetDefaultAmmoTypeForWeapon) && nativeExists(kSetPedAmmoByType)) {
-                const Hash ammoType = WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON(g.itemHash);
-                if (ammoType != 0) {
-                    const int add = static_cast<int>(std::min<uint32_t>(g.amount, 9999u));
-                    WEAPON::SET_PED_AMMO_BY_TYPE(me, ammoType, add, kAddReasonDefault);
-                }
-            }
-        }
+        if (g.itemHash != 0) gives_.emplace_back(g.itemHash, g.amount);
         if (say) say(de ? "Waffe aufgehoben" : "Weapon pickup collected", true, 1);
         break;
     }
@@ -276,10 +269,26 @@ void WorldPropController::applyPickupGrantPayout(Entity me, const PickupGrant& g
     }
 }
 
+void WorldPropController::stepGives(Entity me) {
+    if (gives_.empty()) return;
+    const auto [weapon, amount] = gives_.front();
+    const SpawnStep step = give_.step(me, weapon);
+    if (step == SpawnStep::Pending) return;
+    gives_.pop_front();
+    if (step == SpawnStep::Ready && amount > 0 && nativeExists(kGetDefaultAmmoTypeForWeapon) &&
+        nativeExists(kSetPedAmmoByType)) {
+        const Hash ammoType = WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON(weapon);
+        if (ammoType != 0)
+            WEAPON::SET_PED_AMMO_BY_TYPE(me, ammoType, static_cast<int>(std::min<uint32_t>(amount, 9999u)),
+                                         kAddReasonDefault);
+    }
+}
+
 void WorldPropController::tick(Link& link, SharedWorld& shared, uint32_t now, Entity gestureObject, bool suspended,
                                const NoticeFn& say) {
     const Entity me = activeLocalPed();
     if (!exists(me)) return;
+    stepGives(me);
     const Vec3 here = posOf(me);
 
     // 1. Bounded 5 Hz sensor scan for S3.5 doors + S3.6 pickups & destructible objects.

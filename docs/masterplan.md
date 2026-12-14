@@ -1,6 +1,6 @@
 # LuzLink-Masterplan: der Koop für Jason und Lucia
 
-Stand 2026-12-14, LuzLink **`0.18.0`** (Protokoll 5 · **`S1`–`S16` komplett im Code gebaut + `0.18.0`-2-PC-Paritätsfixes: Outfits/Haare/Nägel, Fahrzeug-Presets/Tuning & Non-Blocking-Spawns, Polizei-/Missions-Parität, Schalldämpfer, `32` Welt-Blips, `240` IPLs, Charakterstimme + echte GXT-Untertitel, Hand-Props & flüssige Lokomotion!** · **`8.394` Offline-Checks grün** · **alle `34/34` Automatik-Suiten (`test-*.py`) in einem Durchlauf `ALL PASSED`!** · **`audit-natives.py --strict-abi`: 499/499 YSC-bestätigte Hashes (`82` Dateien), 0 Fehler!** · `dist\LuzLink-v0.18.0-win64.zip` (`2.729.354` B) & `-component-win64.zip` (`1.918.509` B) bereit!).  
+Stand 2026-12-14, LuzLink **`0.18.1`** (Protokoll 5 · **`S1`–`S16` + `0.18.0`-2-PC-Paritätspaket + `0.18.1` Multi-Tick-`AsyncSpawn`/`AsyncGive` (`beginGiveWeapon`), Geister-Cleanup & `LT1` `stress`-Lasttest!** · **`8.394` Offline-Checks grün** · **alle `34/34` Automatik-Suiten (`test-*.py`) in einem Durchlauf `ALL PASSED`!** · **`audit-natives.py --strict-abi`: 499/499 YSC-bestätigte Hashes (`83` Dateien), 0 Fehler!** · `dist\LuzLink-v0.18.1-win64.zip` (`2.738.036` B) & `-component-win64.zip` (`1.925.221` B) bereit!).  
 Grundentscheidungen stehen in [konzept.md](konzept.md), verbindliche Agenten-Regeln & reservierte Protokoll-IDs in [richtlinien.md](richtlinien.md), laufende Crash-/Lag-Forensik & Korrekturvorgaben in [öffentlicher Prüfstand](release-checks.md), das Testabend-Runbook in [live-tests.md](live-tests.md), die Native-Vorprüfung in [research/natives-pruefung.md](research/natives-pruefung.md) und der tiefe Code-Teardown von Menyoo DX12 (`v4.1.4`) in [vergleich-menyoo.md](vergleich-menyoo.md).
 
 **Aufbau dieses Dokuments (neu geordnet am `2026-12-13`):**
@@ -83,13 +83,13 @@ Zwei Menschen spielen VI zusammen: einer ist **Jason**, einer ist **Lucia** — 
 
 ## 3. Aktiver Säulenplan (nur Offenes, Teilfertiges & Geparktes)
 
-> Alle fertig gebauten Säulen (`S1–S16` inkl. `Preflight`) sowie die `0.18.0`-Paritätsfixes stecken in **`0.18.0`** (Details in **§4**).
+> Alle fertig gebauten Säulen (`S1–S16` inkl. `Preflight`) sowie alle `0.18.0`-/`0.18.1`-Fixes stecken in **`0.18.1`** (Details in **§4**).
 
-### 🔄 Deploy auf `mods\` (`0.18.0`) & 2-PC-/Live-Abnahme (`PT15`, `FIX24–FIX27`, `IN14`, `UI16`, `PF01`)
+### 🔄 Deploy auf `mods\` (`0.18.1`) & 2-PC-/Live-Abnahme (`LT1`, `PT15`, `FIX24–FIX27`, `IN14`, `UI16`, `PF01`)
 
-0. **`mods\` auf beiden PCs auf `LuzLink 0.18.0` aktualisieren (`LuzLink.asi`, `LuzHook.dll`, `fakepeer.exe`) & 2-PC-Abnahme** ○
-   - **Stand (`2026-12-14` · Release `0.18.0`):** **`LuzLink 0.18.0`** (`build\Release\LuzLink.asi` `4.376.064` B, `build\Release\fakepeer.exe` `1.177.088` B, `dev\luzhook\build\Release\LuzHook.dll` `2.226.688` B) ergänzt alle 2-PC-Paritätskorrekturen nach dem ersten Echt-Test: Outfits/Haare/Haarfarbe/Nägel (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), getrenntes Fahrzeug-`presetHash` (`+0x2E4`), asynchrones Spawn-Streaming (`beginSpawn*`/`pollSpawn`), Polizei-/Missions-Parität, Schalldämpfer (`isWeaponObjectSilencedSafe`), `32` Host-Welt-Blips (`WorldBlipsSync`), `240` IPLs, Charakter-`voiceHash` + echte GXT-Untertitel (`textLookupGxtHash`/`textPopRecentSubtitle` ohne rohe `#Hex`-Banner), Hand-Props (`Cigarette`/Items an Hand-Bone) & flüssige Oberkörper-/Lauf-Mischung plus `S15`-`getUiBindingRoot`/`pollNativePhoneUi`-Fixes. Alle **`8.394` Core-Checks**, **`499 / 499` YSC-Natives (`82` Dateien)** und **alle `34/34` UDP-Suiten (`0 failed`)** bestanden!
-   - **Nächster Schritt:** Auf beiden PCs `0.18.0` einspielen (`mods\` lokal, Partner-PC via `LuzLink-v0.18.0-win64.zip` + `Install-LuzLink.cmd`/`Update-LuzLink.cmd`), gemeinsamen 2-PC-Test auf Aussehen, Fahrzeuge/Polizei, Map-Blips, Waffen-Mods, Stimme/Untertitel, Props/Animationen, `PT15-01..06`, `FIX24–FIX27`, `IN14-01..06`, `UI16-01..07`, `SC01–SC06` & `PF01` in [live-tests.md](live-tests.md) prüfen.
+0. **`mods\` auf beiden PCs auf `LuzLink 0.18.1` + neue `LuzHook.dll` aktualisieren (`LuzLink.asi`, `LuzHook.dll`, `fakepeer.exe`) & 2-PC-Abnahme** ○
+   - **Stand (`2026-12-14` · Release `0.18.1`):** **`LuzLink 0.18.1`** (`build\Release\LuzLink.asi` `4.386.816` B, `build\Release\fakepeer.exe` `1.180.160` B, `dev\luzhook\build\Release\LuzHook.dll` `2.229.760` B) beseitigt per `AsyncSpawn`/`AsyncGive` & `LuzHook::beginGiveWeapon` die `50–700 ms`-Spawn-Ruckler im Verkehr, beim Rollenwechsel und beim Waffenspawn, räumt verwaiste/abgebrochene Spawns über `pollSpawn(0, nullptr)` auf (`sweepSpawns()`), ergänzt `fakepeer --scenario stress` (`LT1`) und enthält alle `0.18.0`-Paritätskorrekturen. Alle **`8.394` Core-Checks**, **`499 / 499` YSC-Natives (`83` Dateien)** und **alle `34/34` UDP-Suiten (`0 failed`)** bestanden; `dist\LuzLink-v0.18.1-win64.zip` (`2.738.036` B) & `-component-win64.zip` (`1.925.221` B) bereit!
+   - **Nächster Schritt:** Auf beiden PCs `0.18.1` einspielen (`mods\` lokal, Partner-PC via `LuzLink-v0.18.1-win64.zip` + `Install-LuzLink.cmd`/`Update-LuzLink.cmd`), `LT1` sowie gemeinsamen 2-PC-Test auf Aussehen, Fahrzeuge/Polizei, Map-Blips, Waffen-Mods, Stimme/Untertitel, Props/Animationen, `PT15-01..06`, `FIX24–FIX27`, `IN14-01..06`, `UI16-01..07`, `SC01–SC06` & `PF01` in [live-tests.md](live-tests.md) prüfen.
 
 ---
 

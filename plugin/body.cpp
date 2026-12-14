@@ -202,20 +202,31 @@ void Body::applyImmediateState(Entity next, const Loadout& lo, bool applyWeapons
     if (applyWeapons && lo.selected) {
         const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(next);
         if (lo.selected != unarmed) {
-            if (!WEAPON::HAS_PED_GOT_WEAPON(next, lo.selected, 0, FALSE)) giveWeapon(next, lo.selected);
+            giving_ = WeaponAmmo{};
+            giving_.weapon = lo.selected;
             for (const auto& w : lo.weapons) {
                 if (w.weapon == lo.selected) {
-                    setAmmoSafe(next, w.ammoType, w.ammo);
+                    giving_ = w;
                     break;
                 }
             }
-            WEAPON::SET_CURRENT_PED_WEAPON(next, lo.selected, TRUE, 0, FALSE, FALSE, 0);
+            holdGiven_ = true;
+            if (WEAPON::HAS_PED_GOT_WEAPON(next, lo.selected, 0, FALSE) ||
+                give_.step(next, lo.selected) == SpawnStep::Ready)
+                finishGive(next);  // else stepWeaponQueue sees it through
         }
     }
 }
 
+void Body::finishGive(Entity ped) {
+    setAmmoSafe(ped, giving_.ammoType, giving_.ammo);
+    const uint32_t hold = holdGiven_ ? giving_.weapon : heldBefore_;
+    if (hold && WEAPON::GET_SELECTED_PED_WEAPON(ped) != hold)
+        WEAPON::SET_CURRENT_PED_WEAPON(ped, hold, TRUE, 0, FALSE, FALSE, 0);
+}
+
 void Body::stepWeaponQueue() {
-    if (!ctrl_.weaponQueue().pending()) return;
+    if (!give_.pending() && !ctrl_.weaponQueue().pending()) return;
     const auto& lf = localFrame();
     const Entity me = lf.valid ? lf.me : PLAYER::PLAYER_PED_ID();
     if (!(lf.valid ? lf.meValid : (me.valid() && ENTITY::DOES_ENTITY_EXIST(me))) ||
@@ -223,18 +234,26 @@ void Body::stepWeaponQueue() {
         STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())
         return;
 
+    if (give_.pending()) {
+        const SpawnStep step = give_.step(me, give_.weapon());
+        if (step == SpawnStep::Pending) return;
+        if (step == SpawnStep::Ready) finishGive(me);
+    }
     const uint32_t keepHeld = WEAPON::GET_SELECTED_PED_WEAPON(me);
     const uint32_t budget = std::max<uint32_t>(1, ctrl_.config().maxWeaponsPerTick);
-    uint32_t asyncUsed = 0;
-    // Already-owned weapons only sync ammo (0 frames); only missing weapons spend the async giveWeapon budget.
-    while (ctrl_.weaponQueue().pending() && asyncUsed < budget) {
+    uint32_t given = 0;
+    // Already-owned weapons only sync ammo; missing ones are given one at a time, over ticks.
+    while (ctrl_.weaponQueue().pending() && given < budget) {
         const auto batch = ctrl_.weaponQueue().takeBatch(1);
         if (batch.empty()) break;
         const WeaponAmmo& w = batch[0];
         if (!w.weapon) continue;
         if (!WEAPON::HAS_PED_GOT_WEAPON(me, w.weapon, 0, FALSE)) {
-            giveWeapon(me, w.weapon);
-            asyncUsed++;
+            giving_ = w;
+            holdGiven_ = false;
+            heldBefore_ = keepHeld;
+            if (give_.step(me, w.weapon) == SpawnStep::Pending) return;
+            given++;
         }
         setAmmoSafe(me, w.ammoType, w.ammo);
     }
@@ -347,6 +366,7 @@ void Body::restore() {
 }
 
 bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
+    switchPending_ = false;
     prunePool();
     const uint64_t model = modelOfLead(target);
     const auto& lf = localFrame();
@@ -365,7 +385,6 @@ bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
     const SeatSnap seat = captureSeat(me);
     const Vec3 at = fromGame(ENTITY::GET_ENTITY_COORDS(me, FALSE));
     const float heading = ENTITY::GET_ENTITY_HEADING(me);
-    const Loadout lo = captureLoadout(me);
 
     // Choose target ped: original if returning to it, else reusable parked substitute, else spawn fresh.
     Entity next{};
@@ -396,10 +415,17 @@ bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
     if (!next.valid()) {
         if (prewarmModel64(model, nowMs) == WarmState::Loading) {
             note_ = "streaming lead model";
+            switchPending_ = true;
             return false;
         }
-        Ped p;
-        if (!spawnPed(model, toGame(stagingPos), heading, &p) || !p.valid()) {
+        Entity p;
+        const SpawnStep step = leadSpawn_.step(Thing::Ped, model, toGame(stagingPos), heading, p);
+        if (step == SpawnStep::Pending) {
+            note_ = "creating the lead";
+            switchPending_ = true;
+            return false;
+        }
+        if (step == SpawnStep::Failed) {
             note_ = "the game refused to spawn the lead (LuzHook.log says why)";
             return false;
         }
@@ -410,9 +436,14 @@ bool Body::switchToLead(Lead target, bool restoringOriginal, uint32_t nowMs) {
         ENTITY::SET_ENTITY_ALPHA(next, 255, FALSE);
     }
 
-    // Prepare destination body and vacate vehicle seat on the old body before switching.
-    if (toOriginal || reusedParked) {
-        unpark(next);
+    const Loadout lo = captureLoadout(me);  // once the new body is there: it walks every weapon
+
+    // Prepare destination body and vacate vehicle seat on the old body before switching. A fresh one was asked for
+    // a few ticks ago: it moves to where the player is now.
+    leadSpawn_.cancel();
+    give_.cancel();
+    if (toOriginal || reusedParked || spawnedFresh) {
+        if (!spawnedFresh) unpark(next);
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(next, toGame(stagingPos), FALSE, FALSE, FALSE, -1.f);
         ENTITY::SET_ENTITY_HEADING(next, heading);
     }
@@ -608,6 +639,8 @@ void Body::tick(uint32_t nowMs, const Hooks& hooks) {
                     emitSay((germanUi() ? "Du bist " : "you are ") + std::string(leadText(a.lead, germanUi())), true,
                             1);
                 }
+            } else if (switchPending_) {
+                ctrl_.onSwitchPending();
             } else {
                 ctrl_.onSwitchFailed(nowMs);
                 logLine(("LuzLink: body: could not switch yet: " + note_).c_str());
@@ -622,6 +655,8 @@ void Body::tick(uint32_t nowMs, const Hooks& hooks) {
                 pool_.clearSession();
                 logLine(("LuzLink: body: restored original lead: " + note_).c_str());
                 emitSay(germanUi() ? "Original-Figur wiederhergestellt" : "original lead restored", true, 1);
+            } else if (switchPending_) {
+                ctrl_.onSwitchPending();
             } else {
                 ctrl_.onSwitchFailed(nowMs);
                 logLine(("LuzLink: body: restore delayed: " + note_).c_str());
@@ -652,6 +687,9 @@ void Body::tick(uint32_t nowMs, const Hooks& hooks) {
         }
         }
     }
+
+    // A new body asked for and no longer wanted (the roles settled another way).
+    if (ctrl_.phase() != BodyPhase::Transforming && ctrl_.phase() != BodyPhase::Restoring) leadSpawn_.cancel();
 
     // Drain incremental weapon/ammo transfer queue without stalling frames.
     stepWeaponQueue();

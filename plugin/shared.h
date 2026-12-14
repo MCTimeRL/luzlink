@@ -69,8 +69,13 @@ public:
     bool markPersonalVehicle(NetId id);
     bool promoteEntity(NetId id, EntityPriority minPriority);
     bool readVehicleDescription(Entity veh, Description& out) const;
-    Entity spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingRad, uint32_t now,
-                                Link* evictLink = nullptr, NetId* outId = nullptr);
+    // A saved car, over a few ticks: DONE gets it once it stands there (an empty entity if the game refused).
+    // One at a time: false while one is on its way, or when the model is not allowed.
+    using SummonDone = std::function<void(Entity, NetId)>;
+    bool summonVehicle(const Description& desc, Vec3 pos, float headingRad, uint32_t now, Link* evictLink,
+                       SummonDone done);
+    bool summoning() const { return static_cast<bool>(summonDone_); }
+    void stepSummon(uint32_t now);  // every tick, in a session or not
     void setVehicleOwnerOverrides(NetId carjackYieldId, NetId personalLockId) {
         carjackYieldId_ = carjackYieldId;
         personalLockId_ = personalLockId;
@@ -111,6 +116,12 @@ public:
     Info info() const;
 
 private:
+    AsyncSpawn summonSpawn_;
+    Description summonDesc_{};
+    Vec3 summonPos_{};
+    float summonHeading_ = 0;
+    Link* summonEvict_ = nullptr;
+    SummonDone summonDone_;
     struct Binding {
         Entity ref{};
         bool created = false;          // spawned locally as a remote copy
@@ -166,6 +177,7 @@ private:
     bool allowedModel(const Description& d) const;
     Entity spawnCopy(const Description& d, const EntityFrame& f, uint32_t now, bool& outLoading);
     void configureSpawnedCopy(Entity e, const Description& d) const;
+    void dropSpawn(Binding& b);  // a copy still on its way
     void release(Binding& b, bool remoteGone);
     void applyDensityCaps(uint32_t now);
     void restoreDensityCaps();

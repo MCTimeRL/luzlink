@@ -3435,7 +3435,7 @@ void Ghost::draw(uint32_t now) {
         // While it respawns there is no lead for a few frames: that counts as still waking.
         const bool unseen = !second.valid() || !ENTITY::DOES_ENTITY_EXIST(second) ||
                             (game::modelOf(second) == model && !ENTITY::IS_ENTITY_VISIBLE(second));
-        if (wake_ && adopt_ && source_ != Source::Net && (unseen && (wakeAt_ || second.valid()))) {
+        if (wake_ && adopt_ && source_ != Source::Net && !puppet_.spawning() && (unseen && (wakeAt_ || second.valid()))) {
             if (!wakeAt_) {
                 wakeAt_ = now;
                 game::wakeLead(second, model);
@@ -3463,7 +3463,12 @@ void Ghost::draw(uint32_t now) {
                 wantSpawn_ = true;
                 return;
             }
-            if (!puppet_.spawn(model, ped.pos, ped.heading)) {
+            const game::SpawnStep spawned = puppet_.spawn(model, ped.pos, ped.heading);
+            if (spawned == game::SpawnStep::Pending) {
+                wantSpawn_ = true;
+                return;
+            }
+            if (spawned == game::SpawnStep::Failed) {
                 say("the game refused to spawn the puppet (LuzHook.log says why)");
                 stop();
                 return;
@@ -3587,6 +3592,11 @@ void Ghost::tick() {
     TickPhasesUs phases{};
     const game::LocalFrameCache& lfTop = game::beginLocalFrame(now);
     game::tickPrewarmCleanup(now);
+    game::sweepSpawns();  // what cancelled or timed-out spawns created goes again
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        shared_.stepSummon(now);
+    }
     mark("gametickPrewarmCleanup");
     bool justConnected = false;
     {
@@ -3979,6 +3989,7 @@ void Ghost::tick() {
         phases.draw = static_cast<uint32_t>(game::nowUs() - td0);
     }
     mark("draw");
+    if (!wantSpawn_) puppet_.cancelSpawn();  // no puppet wanted any more while one was on its way
     {
         std::lock_guard<std::recursive_mutex> lock(netLock_);
         // S1.9: desync evaluation and 5 s reliable sync check.

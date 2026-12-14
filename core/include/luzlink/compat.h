@@ -10,7 +10,7 @@
 namespace luzlink {
 
 // LuzLink's own version, major << 16 | minor << 8 | patch, as LuzHook writes its own.
-constexpr uint32_t kLinkVersion = 0x001200;  // 0.18.0: Outfit/hair/nails, vehicle mods, world blips, suppressor, props, smooth walk & real subtitles
+constexpr uint32_t kLinkVersion = 0x001201;  // 0.18.1: Frame-smooth AsyncSpawn/beginGiveWeapon, leak cleanup & stress test (compatible with 0.18.x)
 
 std::string versionText(uint32_t v);  // "0.7.0"; "?" for 0
 

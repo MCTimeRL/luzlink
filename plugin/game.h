@@ -13,6 +13,7 @@
 #include "luzlink/look.h"
 #include "luzlink/weapons.h"
 #include "luzlink/vitals.h"
+#include "async_spawn.h"
 #include "gestures.h"
 #include "natives.h"
 
@@ -170,8 +171,10 @@ const char* modeName(PuppetMode m);
 
 class Puppet {
 public:
-    // Spawns the ped (waits a few frames). LOCAL: the player, whom the puppet must not bump.
-    bool spawn(uint64_t model, Vec3 pos, float heading);
+    // Spawns the ped over a few ticks: ask again each tick while it says Pending (async_spawn.h).
+    SpawnStep spawn(uint64_t model, Vec3 pos, float heading);
+    bool spawning() const { return pedSpawn_.pending(); }
+    void cancelSpawn() { pedSpawn_.cancel(); }
     // Takes over a ped the game owns (its second lead, VI_GET_SECONDARY_PLAYER_PED) instead: never deleted, put back
     // where it stood by destroy().
     bool adopt(Entity ped, Vec3 pos, float heading);
@@ -230,8 +233,8 @@ private:
     bool keep_ = false;  // the game's own lead taken on in a swap: never deleted
     uint64_t vehModel_ = 0;
     uint16_t vehId_ = 0;
-    uint32_t vehSpawnTask_ = 0;
-    uint64_t vehSpawnModel_ = 0;
+    AsyncSpawn pedSpawn_, vehSpawn_;  // on their way (destroy() drops them)
+    AsyncGive give_;                  // weapon_ on its way into the hand
     uint32_t sharedCarWaitAt_ = 0;
     Boarding boarding_;
     bool seated_ = false;

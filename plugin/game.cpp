@@ -681,15 +681,16 @@ void Puppet::take(Entity body, Vec3 pos, float heading, bool keep) {
     ENTITY::SET_ENTITY_HEADING(ped_, heading * kHeadingScale);
 }
 
-bool Puppet::spawn(uint64_t model, Vec3 pos, float heading) {
-    if (prewarmModel64(model, nowMs()) == WarmState::Loading) return false;
-    destroy();
-    Ped p;
-    if (!spawnPed(model, toGame(pos), heading * kHeadingScale, &p) || !p.valid()) return false;
+SpawnStep Puppet::spawn(uint64_t model, Vec3 pos, float heading) {
+    if (prewarmModel64(model, nowMs()) == WarmState::Loading) return SpawnStep::Pending;
+    if (!pedSpawn_.pending()) destroy();  // the old one goes when the new one is asked for
+    Entity p;
+    const SpawnStep step = pedSpawn_.step(Thing::Ped, model, toGame(pos), heading * kHeadingScale, p);
+    if (step != SpawnStep::Ready) return step;
     ped_ = p;
     entityTrack(ped_);  // gone with LuzLink on a reload (Insert), no puppet left standing
     setupPed();
-    return true;
+    return step;
 }
 
 void Puppet::setupPed() {
@@ -758,52 +759,9 @@ bool Puppet::pollHit(Entity local, uint32_t now, PuppetHit& out) {
 
 bool Puppet::alive() const { return ped_.valid() && ENTITY::DOES_ENTITY_EXIST(ped_); }
 
-void cancelPuppetVehSpawn(uint32_t& task, uint64_t& model) {
-    if (task != 0) {
-        if (HMODULE h = GetModuleHandleW(L"LuzHook.dll")) {
-            using CancelFn = void (*)(uint32_t);
-            if (auto fn = reinterpret_cast<CancelFn>(GetProcAddress(h, "cancelSpawn"))) fn(task);
-        }
-        task = 0;
-        model = 0;
-    }
-}
-
-bool stepPuppetVehSpawn(uint64_t modelKey, Vector3 pos, float headingRad, uint32_t& task, uint64_t& taskModel,
-                        Vehicle& out) {
-    out = {};
-    HMODULE h = GetModuleHandleW(L"LuzHook.dll");
-    using BeginFn = uint32_t (*)(uint64_t, Vector3, float);
-    using PollFn = int (*)(uint32_t, Entity*);
-    auto beginFn = h ? reinterpret_cast<BeginFn>(GetProcAddress(h, "beginSpawnVehicle")) : nullptr;
-    auto pollFn = h ? reinterpret_cast<PollFn>(GetProcAddress(h, "pollSpawn")) : nullptr;
-    if (!beginFn || !pollFn) {
-        cancelPuppetVehSpawn(task, taskModel);
-        return spawnVehicle(modelKey, pos, headingRad, &out) != FALSE && out.valid();
-    }
-    if (task != 0 && taskModel != modelKey) cancelPuppetVehSpawn(task, taskModel);
-    if (task == 0) {
-        task = beginFn(modelKey, pos, headingRad);
-        taskModel = task != 0 ? modelKey : 0;
-        return false;
-    }
-    const int st = pollFn(task, &out);
-    if (st == 1) {
-        task = 0;
-        taskModel = 0;
-        return out.valid();
-    }
-    if (st < 0) {
-        task = 0;
-        taskModel = 0;
-        out = {};
-    }
-    return false;
-}
-
 bool Puppet::ensureVehicle(const VehicleState& v, const Description* vehDesc) {
     if (veh_.valid() && vehId_ == v.id && vehModel_ == v.model && ENTITY::DOES_ENTITY_EXIST(veh_)) {
-        cancelPuppetVehSpawn(vehSpawnTask_, vehSpawnModel_);
+        vehSpawn_.cancel();
         return true;
     }
     if (prewarmModel64(v.model, nowMs()) == WarmState::Loading) return false;
@@ -813,8 +771,7 @@ bool Puppet::ensureVehicle(const VehicleState& v, const Description* vehDesc) {
     veh_ = {};
     seated_ = false;
     Vehicle car{};
-    if (!stepPuppetVehSpawn(v.model, toGame(v.pos), v.rot.z * (kPi / 180.f), vehSpawnTask_, vehSpawnModel_, car) ||
-        !car.valid())
+    if (vehSpawn_.step(Thing::Vehicle, v.model, toGame(v.pos), v.rot.z * (kPi / 180.f), car) != SpawnStep::Ready)
         return false;  // spawnVehicle takes radians
     veh_ = car;
     entityTrack(veh_);
@@ -876,7 +833,7 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
     if (!alive()) return;
     keepInvincible();
     if (sharedCar.valid() || s.move != Move::Vehicle || !veh) {
-        cancelPuppetVehSpawn(vehSpawnTask_, vehSpawnModel_);
+        vehSpawn_.cancel();
     }
     if (sharedCar.valid() || s.move != Move::Vehicle) {
         sharedCarWaitAt_ = 0;
@@ -949,6 +906,15 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
     }
     placed_ = false;
     snapped_ = false;
+    if (give_.pending()) {
+        const SpawnStep given = give_.step(ped_, give_.weapon());
+        if (given == SpawnStep::Ready) {
+            WEAPON::SET_CURRENT_PED_WEAPON(ped_, weapon_, TRUE, 0, FALSE, FALSE, 0);
+            WEAPON::SET_PED_INFINITE_AMMO_CLIP(ped_, TRUE);
+        } else if (given == SpawnStep::Failed) {
+            logLine("LuzLink: combat: the game refused the puppet's weapon");
+        }
+    }
     if (equipPending_ && weapon_ != 0 && weapon_ != 0xFFFFFFFF && !seated_) {
         if (WEAPON::GET_SELECTED_PED_WEAPON(ped_) == weapon_) {
             equipPending_ = false;
@@ -958,9 +924,9 @@ void Puppet::apply(const PedState& s, const VehicleState* veh, PuppetMode mode, 
                 equipPending_ = false;
             } else if (timeDiff(eqNow, equipRetryAtMs_) >= 0) {
                 equipRetryAtMs_ = eqNow + 100u;
-                if (!equipRegave_ && timeDiff(eqNow, equipRegiveAtMs_) >= 0 &&
+                if (!equipRegave_ && !give_.pending() && timeDiff(eqNow, equipRegiveAtMs_) >= 0 &&
                     !WEAPON::HAS_PED_GOT_WEAPON(ped_, weapon_, 0, FALSE)) {
-                    giveWeapon(ped_, weapon_);
+                    give_.step(ped_, weapon_);
                     equipRegave_ = true;
                 }
                 WEAPON::SET_CURRENT_PED_WEAPON(ped_, weapon_, TRUE, 0, FALSE, FALSE, 0);
@@ -1393,6 +1359,7 @@ void Puppet::equip(uint32_t weapon) {
     weapon_ = weapon;
     char b[200];
     if (!weapon) {
+        give_.cancel();
         equipPending_ = false;
         const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(ped_);
         WEAPON::SET_CURRENT_PED_WEAPON(ped_, unarmed, TRUE, 0, FALSE, FALSE, 0);
@@ -1402,7 +1369,11 @@ void Puppet::equip(uint32_t weapon) {
         return;
     }
     const bool had = WEAPON::HAS_PED_GOT_WEAPON(ped_, weapon, 0, FALSE);
-    const bool given = had || giveWeapon(ped_, weapon);
+    SpawnStep given = SpawnStep::Ready;
+    if (had)
+        give_.cancel();
+    else
+        given = give_.step(ped_, weapon);  // goes on in apply()
     WEAPON::SET_CURRENT_PED_WEAPON(ped_, weapon, TRUE, 0, FALSE, FALSE, 0);
     WEAPON::SET_PED_INFINITE_AMMO_CLIP(ped_, TRUE);
     const uint32_t heldNow = WEAPON::GET_SELECTED_PED_WEAPON(ped_);
@@ -1413,7 +1384,11 @@ void Puppet::equip(uint32_t weapon) {
     equipRegiveAtMs_ = eqNow + 450u;
     equipDeadlineMs_ = eqNow + 3000u;
     snprintf(b, sizeof(b), "LuzLink: combat: puppet weapon 0x%08X: %s, holds 0x%08X now", weapon,
-             had ? "had it" : given ? "given" : "giveWeapon refused", heldNow);
+             had ? "had it"
+             : given == SpawnStep::Failed ? "giveWeapon refused"
+             : given == SpawnStep::Ready  ? "given"
+                                          : "being given",
+             heldNow);
     logLine(b);
 }
 
@@ -1647,7 +1622,9 @@ void Puppet::resetAlpha() {
 }
 
 void Puppet::destroy() {
-    cancelPuppetVehSpawn(vehSpawnTask_, vehSpawnModel_);
+    pedSpawn_.cancel();
+    vehSpawn_.cancel();
+    give_.cancel();
     sharedCarWaitAt_ = 0;
     boarding_ = {};
     setPaused(false);

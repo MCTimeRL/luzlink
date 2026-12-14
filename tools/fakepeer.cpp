@@ -285,7 +285,7 @@ int main(int argc, char** argv) {
             std::printf("usage: fakepeer [echo | play <file.lzlg>] [--host ip] [--port n] [--side m] [--delay ms] "
                         "[--as-version 0.6.0] [--as-build N] [--as-hook 1.0.1] [--lead lucia|jason] [--mods \"A 1.0,B 2\"] "
                         "[--net perfect|lan|dsl|far|poor] [--lag ms] [--jitter ms] [--loss pct] [--dup pct] "
-                        "[--blackout every:for] [--seed n] [--scenario companion|echo|resync|story|storycoop|presence|speech|gesture|circle|drive|shoot|burst|desync|vitals|appearance|entity|entities|crowd|takeover|convoy|handoff|chat|wanted|traffic|traffic_split|doors|pickups|explosion|wildlife|worldstate|far|far_cycle|passenger|veh_damage|veh_types|personal|carjack|combat|damage|melee|invite|downed|reload|robbery|economy|property|inventory|shops|mission|dialogue|story_save] [--leash m] [--assist-combat] "
+                        "[--blackout every:for] [--seed n] [--scenario companion|stress|echo|resync|story|storycoop|presence|speech|gesture|circle|drive|shoot|burst|desync|vitals|appearance|entity|entities|crowd|takeover|convoy|handoff|chat|wanted|traffic|traffic_split|doors|pickups|explosion|wildlife|worldstate|far|far_cycle|passenger|veh_damage|veh_types|personal|carjack|combat|damage|melee|invite|downed|reload|robbery|economy|property|inventory|shops|mission|dialogue|story_save] [--leash m] [--assist-combat] "
                         "[--code LZ-...] [--only lan|direct|upnp|relay|none] [--wrong-key] [--stun ip:port] [--relay ip:port] "
                         "[--return-file path] [--beacon-to ip:port] [--find port] [--natpmp ip:port] [--ssdp ip:port] "
                         "[--desync pos|weather|role|entity] [--health 0..100] [--armour 0..100] [--stamina 0..100] "
@@ -475,7 +475,7 @@ int main(int argc, char** argv) {
     const bool interactionScenario = (scenario == "interaction");
     const bool mapuiScenario = (scenario == "mapui");
     const bool phoneTradeScenario = (scenario == "phonetrade");
-    const bool companionMode = (scenario == "companion") || (scenario.empty() && file.empty() && !stand && !explicitEcho);
+    const bool companionMode = scenario == "companion" || scenario == "stress" || (scenario.empty() && file.empty() && !stand && !explicitEcho);
     if (scenario == "echo") explicitEcho = true;
     const char* modeLabel = !scenario.empty() ? scenario.c_str() : stand ? "stand" : !file.empty() ? "play" : explicitEcho ? "echo" : "companion";
     std::printf("fakepeer %s, %s", listen ? ("listening on port " + std::to_string(udp.port())).c_str()
@@ -541,6 +541,14 @@ int main(int argc, char** argv) {
     Pacer entityPacer;
     std::vector<NetId> demoIds;
     bool askedForCar = false;
+    // --scenario stress: the crowd around the guest, oldest first.
+    struct StressItem {
+        NetId id = 0;
+        EntityFrame frame;
+    };
+    std::deque<StressItem> stress;
+    uint32_t stressAt = 0;
+    int stressMade = 0;
     // S10: chat and the shared waypoint (--scenario chat; incoming events are shown in every scenario).
     CommsChannel comms;
     const bool chatDemo = scenario == "chat";
@@ -2103,6 +2111,39 @@ int main(int argc, char** argv) {
                     f.pos = anchor + Vec3{9.f, 4.f, 0.f};
                 }
                 entities.update(demoIds[i], f, true);
+            }
+            // --scenario stress: cars and peds around the guest that keep being replaced, so their game spawns the
+            // whole time (the first two-PC session had about one spawn every two seconds). Watch for stutters and
+            // "PROF slow tick" in LuzHook.log.
+            if (scenario == "stress" && havePeerPos) {
+                if (now - stressAt >= 2000) {
+                    stressAt = now;
+                    for (int i = 0; i < 4 && !stress.empty() && stressMade >= 24; ++i) {
+                        entities.remove(link, stress.front().id);
+                        stress.pop_front();
+                    }
+                    while (stress.size() < 24) {
+                        const int n = stressMade++;
+                        const float angle = n * 2.39996f;  // golden angle: never on top of each other
+                        const float radius = 12.f + static_cast<float>(n % 7) * 6.f;
+                        const bool car = n % 2 == 0;
+                        const Description desc{car ? Thing::Vehicle : Thing::Ped,
+                                               car ? 0x17E47FD641C94862ull : 0x05FE32FB3876D61Dull};
+                        EntityFrame f;
+                        f.timeMs = now;
+                        f.pos = lastPeerPos + Vec3{std::cos(angle) * radius, std::sin(angle) * radius, 0.f};
+                        if (car) f.vehFlags = kVehFlagEngineOn;
+                        const NetId id = entities.add(desc, f, EntityPriority::Ambient);
+                        if (!id) break;
+                        stress.push_back({id, f});
+                    }
+                    std::printf("stress: %zu cars and peds around the guest, %d made so far\n", stress.size(),
+                                stressMade);
+                }
+                for (auto& item : stress) {
+                    item.frame.timeMs = now;
+                    entities.update(item.id, item.frame, false);
+                }
             }
             entityPacer.observe(link.stats().recentLoss, link.stats().rttMs, now);
             if (havePeerPos) entities.publish(link, entityPacer, lastPeerPos, now, entityCfg);

@@ -441,18 +441,24 @@ bool ShopController::summonGarageSlot(uint8_t slot, SharedWorld& shared, Link* e
     desc.modItems = g.modItems;
     desc.flags = kDescPersonalVehicle;
 
-    NetId nid = 0;
-    const Entity spawned = shared.spawnPersonalVehicle(desc, spawnPos, hdgRad, now, evictLink, &nid);
-    if (!spawned.valid()) {
-        if (notify) notify("Could not summon garage vehicle", "Garagen-Fahrzeug konnte nicht gerufen werden", 3);
-        return false;
-    }
-    sync_.noteGarageRecall(slot, nid, g.model, spawnPos, now);
-    if (notify) {
-        notify("Summoned garage vehicle #" + std::to_string(slot + 1),
-               "Garagen-Fahrzeug #" + std::to_string(slot + 1) + " gerufen", 1);
-    }
-    return true;
+    if (shared.summoning()) return false;  // one car is on its way already
+    const uint64_t model = g.model;
+    const bool started = shared.summonVehicle(
+        desc, spawnPos, hdgRad, now, evictLink,
+        [this, slot, model, spawnPos, now, notify](Entity spawned, NetId nid) {
+            if (!spawned.valid()) {
+                if (notify)
+                    notify("Could not summon garage vehicle", "Garagen-Fahrzeug konnte nicht gerufen werden", 3);
+                return;
+            }
+            sync_.noteGarageRecall(slot, nid, model, spawnPos, now);
+            if (notify)
+                notify("Summoned garage vehicle #" + std::to_string(slot + 1),
+                       "Garagen-Fahrzeug #" + std::to_string(slot + 1) + " gerufen", 1);
+        });
+    if (!started && notify)
+        notify("Could not summon garage vehicle", "Garagen-Fahrzeug konnte nicht gerufen werden", 3);
+    return started;
 }
 
 bool ShopController::onEvent(const ShopEvent& ev, uint32_t now) {

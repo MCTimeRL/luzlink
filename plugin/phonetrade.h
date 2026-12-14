@@ -163,6 +163,7 @@ private:
     std::vector<LocalWeaponEntry> localWeapons_;
     std::vector<LocalAmmoEntry> localAmmo_;
     std::deque<PendingWeaponApply> pendingWeaponApplies_;
+    AsyncGive give_;  // the weapon of the job in front, on its way
 
     std::string lastStatusText_;
     bool lastStatusErr_ = false;

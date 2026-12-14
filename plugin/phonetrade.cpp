@@ -343,6 +343,7 @@ void PhoneTradeController::load(const std::wstring& dir, const std::wstring& ini
     appOpen_ = false;
     activeTab_ = 0;
     pendingWeaponApplies_.clear();
+    give_.cancel();
     rebuildView(nullptr);
 }
 
@@ -350,6 +351,7 @@ void PhoneTradeController::reset() {
     appOpen_ = false;
     activeTab_ = 0;
     pendingWeaponApplies_.clear();
+    give_.cancel();
     engine_.reset(static_cast<uint64_t>(GetTickCount64()) ^ 0x5150BEEFull);
     rebuildView(nullptr);
 }
@@ -359,6 +361,7 @@ void PhoneTradeController::newPeer(uint64_t sessionSalt) {
     engine_.reset(sessionSalt);
     engine_.configure(cfg);
     pendingWeaponApplies_.clear();
+    give_.cancel();
     lastSentPhoneOpen_ = false;
     lastSentBuckMeOpen_ = false;
     nextStatusSyncAt_ = 0;
@@ -1001,8 +1004,10 @@ void PhoneTradeController::processPendingWeaponApplies(const PostFn& post, Entit
     if (pendingWeaponApplies_.empty() || !exists(me)) return;
     auto& job = pendingWeaponApplies_.front();
     if (job.stage == 0) {
-        // Stage 0: invoke LuzHook::giveWeapon on the script fiber (safe, outside netLock_).
-        const BOOL given = giveWeapon(me, job.weapon.weaponHash);
+        // Stage 0: the give, over a few ticks (script fiber, outside netLock_).
+        const SpawnStep step = give_.step(me, job.weapon.weaponHash);
+        if (step == SpawnStep::Pending) return;
+        const BOOL given = step == SpawnStep::Ready;
         const BOOL hasNow = nativeExists(0x770BD74372134FD0ull)
             ? WEAPON::HAS_PED_GOT_WEAPON(me, job.weapon.weaponHash, 0, FALSE)
             : given;

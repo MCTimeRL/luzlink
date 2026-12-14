@@ -197,6 +197,8 @@ public:
     // Feedback from plugin/body.cpp after carrying out an emitted action.
     void onSwitched(Lead nowLead, bool isOriginal, uint32_t nowMs);
     void onSwitchFailed(uint32_t nowMs);
+    // The new body is still being created: not a failure, ask again with the next tick.
+    void onSwitchPending() { nextTryAt_ = 0; }
     void onRestored(uint32_t nowMs, bool keepWeaponQueue = false);
     void onRecovered(bool restoredOriginal, uint32_t nowMs, bool keepWeaponQueue = false);
     void markBackedUp() { backedUp_ = true; }

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "luzlink/body.h"
+#include "async_spawn.h"
 #include "natives.h"
 
 namespace luzlink::game {
@@ -100,6 +101,13 @@ private:
     std::wstring ini_;
     BodyController ctrl_;
     BodySlotPool pool_;
+    AsyncSpawn leadSpawn_;       // a new body on its way (switchToLead says switchPending_)
+    bool switchPending_ = false;
+    AsyncGive give_;             // one weapon on its way, giving_ with its ammo
+    WeaponAmmo giving_{};
+    bool holdGiven_ = false;     // it was in the hand before the switch: take it out again
+    uint32_t heldBefore_ = 0;
+    void finishGive(Entity ped);
     std::vector<EntityKey> parkedSet_;
     bool backupOk_ = false;
     bool loaded_ = false;

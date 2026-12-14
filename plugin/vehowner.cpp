@@ -222,24 +222,27 @@ bool VehOwnerController::summonPersonalVehicle(SharedWorld& shared, Link* evictL
     // Place 5.5 m to the right of the player's facing direction on safe ground.
     const Vec3 spawnPos = myPos + Vec3{std::cos(headingRad) * 5.5f, std::sin(headingRad) * 5.5f, 0.5f};
 
-    NetId newId = 0;
-    const Description desc = savedRecord_.toDescription();
-    const Entity spawned = shared.spawnPersonalVehicle(desc, spawnPos, headingRad, now, evictLink, &newId);
-    if (!exists(spawned)) return false;
-
-    localPersonalEntity_ = spawned;
-    sync_.recordPersonalSpawned();
-    if (newId != 0) sync_.setLocalPersonalVehicle(newId, cfg_.defaultAccess, now);
-    info_.localPersonalId = sync_.localPersonalVeh();
-    if (cfg_.probe) {
-        char line[192];
-        std::snprintf(line, sizeof(line),
-                      "LuzLink: personal (S4.9): summoned personal vehicle id=%u model=%016llX mods=%zu",
-                      unsigned(newId), static_cast<unsigned long long>(savedRecord_.model),
-                      savedRecord_.modItems.size());
-        logLine(line);
-    }
-    return true;
+    if (shared.summoning()) return true;  // already on its way
+    return shared.summonVehicle(savedRecord_.toDescription(), spawnPos, headingRad, now, evictLink,
+                                [this, now](Entity spawned, NetId newId) {
+                                    if (!spawned.valid()) {
+                                        logLine("LuzLink: personal (S4.9): the game refused to spawn your vehicle");
+                                        return;
+                                    }
+                                    localPersonalEntity_ = spawned;
+                                    sync_.recordPersonalSpawned();
+                                    if (newId != 0) sync_.setLocalPersonalVehicle(newId, cfg_.defaultAccess, now);
+                                    info_.localPersonalId = sync_.localPersonalVeh();
+                                    if (!cfg_.probe) return;
+                                    char line[192];
+                                    std::snprintf(line, sizeof(line),
+                                                  "LuzLink: personal (S4.9): summoned personal vehicle id=%u "
+                                                  "model=%016llX mods=%zu",
+                                                  unsigned(newId),
+                                                  static_cast<unsigned long long>(savedRecord_.model),
+                                                  savedRecord_.modItems.size());
+                                    logLine(line);
+                                });
 }
 
 void VehOwnerController::clearAppliedPeerLock() {

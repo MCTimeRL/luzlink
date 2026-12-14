@@ -6,6 +6,17 @@ LuzLink ist in sehr kurzer, sehr dichter Zeit entstanden. Versionen mit **Releas
 
 Beide Spieler brauchen dieselbe Haupt- und Nebenversion.
 
+## 0.18.1 · Frame-glatte `AsyncSpawn` & `beginGiveWeapon`, Geister-Cleanup & `stress`-Lasttest
+
+**Release Candidate** · 14. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1) *(protokollkompatibel zu `0.18.x`; gebündelte `LuzHook.dll` auf beiden PCs mitaktualisieren)*
+
+- ⚡ **Ruckelfreie Multi-Tick-Spawns & Waffenvergabe (`plugin/async_spawn.h`, `body.*`, `game.*`, `ghost.cpp`, `gunplay.*`, `phonetrade.*`, `shared.*`, `shops.cpp`, `vehowner.cpp`, `worldprops.*`, `dev/luzhook` `sdk/inc/main.h` + `src/spawn.cpp`)**: verlagert alle restlichen Entitäts-/Auto-/Ped-/Waffen-Spawns (Puppe+Auto, Rollentausch, Wurfwaffen, Waffen in Puppe/Body/PhoneTrade/WorldProps, Garage/Privatfahrzeug und geteilter Verkehr) auf `AsyncSpawn` / `AsyncGive` & `beginGiveWeapon` ohne `50–700 ms`-Tick-Hänger
+- 🧹 **Geister-Cleanup & Spawn-Tabellen-Schutz (`LuzHook` `src/core.*`, `src/spawn.cpp`, `src/tracked.cpp`)**: abgebrochene, abgelaufene oder beim Plugin-Unload offene Async-Spawns löscht `LuzHook` wieder (`pollSpawn(0, nullptr)` über `sweepSpawns()`), volle Spawn-Tabellen lehnen vor Engine-Erzeugung ab, wechselnde Spawn-Typen scannen nicht mehr jedes Mal die gesamte Typ-Tabelle, und geteilte Spawns brechen bei Besitz-/Sichtwechsel sauber ab
+- 🧪 **`LT1`-Lasttest (`tools/fakepeer.cpp`, `docs/live-tests.md`)**: `fakepeer --listen --port 27335 --scenario stress` hält `24` Autos & Passanten um den Gast und tauscht alle `2 s` einige aus
+- `kLinkVersion = 0x001201` (`0.18.1`), **`8.394` Core-Checks**, **`34/34` UDP-Suiten `ALL PASSED`**, **`499/499` YSC-Natives über `83` Dateien (`0` Warnungen)**, gebündelte `LuzHook.dll` (`2.229.760` B, `selftest`/`reloadtest`/`luz/coretest` `PASS`)
+
+**Bekannte Probleme / Nachtests:** siehe [README](../README.de.md#bekannte-probleme).
+
 ## 0.18.0 · 2-PC-Parität: Outfit/Haare/Nägel, Fahrzeug-Presets & Polizei, Welt-Blips, Stimmen/Untertitel, Hand-Props & flüssiges Gehen
 
 **Release Candidate** · 14. Dezember 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0) *(beide PCs brauchen `0.18.x`)*

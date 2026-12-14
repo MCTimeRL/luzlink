@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.18.0";
+constexpr wchar_t kVersion[] = L"0.18.1";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -834,9 +834,9 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.18.0)", L"Versionshinweise (0.18.0)"),
-            tr(L"Highlights of LuzLink 0.18.0 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.18.0 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        add(K::ReleaseNotes, tr(L"Release notes (0.18.1)", L"Versionshinweise (0.18.1)"),
+            tr(L"Highlights of LuzLink 0.18.1 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.18.1 — Enter kopiert den Link zur GitHub-Release-Seite."));
     } else if (tab_ == 2) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
@@ -2686,8 +2686,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.18.0")) {
-            say(tr(L"Copied release URL for v0.18.0", L"Release-Link zu v0.18.0 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.18.1")) {
+            say(tr(L"Copied release URL for v0.18.1", L"Release-Link zu v0.18.1 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -4355,17 +4355,17 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.18.0  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.18.0  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.18.1  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.18.1  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• 0.18.0 Appearance, Vehicles & World Parity: _FETCH_OUTFIT_COLLECTION_KITS_ASYNC outfit/hair/colour/nails sync (+ extra kit resolution & {kit,0} fallback), separated vehicle presetHash (+0x2E4) & mod sync, async non-blocking spawns (beginSpawn*/pollSpawn), police/mission entity parity & weapon suppressor sync.\n"
-                L"• Voice, Live Subtitles, Held Props & Locomotion: character voiceHash + speech-disable unlock, real GXT/cutscene subtitle capture via LuzHook (no raw #hex fallback banners), cigarette/hand prop attachment + in-place scenario fallback, fluid foot/pose blending & stair-jump debounce.\n"
-                L"• Story World & Phone Trade (S8 / S15): 32 host world/mission map blips (WorldBlipsSync), 240 IPLs, clean Story-übernehmen prompt & S15 PhoneTrade UI/inventory fixes.\n"
-                L"• Verified offline: 8,394 checks, 34/34 UDP suites ALL PASSED, 499/499 YSC-confirmed natives (0 warnings). Both PCs must run 0.18.x.",
-                L"• 0.18.0 Aussehen-, Fahrzeug- & Welt-Parität: _FETCH_OUTFIT_COLLECTION_KITS_ASYNC Outfit-/Haar-/Farb-/Nägel-Sync (+ Extra-Kits & {kit,0}-Fallback), getrenntes Fahrzeug-presetHash (+0x2E4) & Tuning, asynchrones Spawn-Streaming (beginSpawn*/pollSpawn), Polizei-/Missions-Parität & Schalldämpfer-Sync.\n"
-                L"• Stimme, echte Untertitel, Hand-Props & Bewegung: Charakter-voiceHash + entsperrte Ped-Sprachausgabe, echte GXT-/Cutscene-Untertitel über LuzHook (keine rohen #Hex-Banner), Zigaretten-/Hand-Props + In-Place-Szenarien, flüssiges Gehen mit Oberkörper-Posen & Stufen-Sprung-Entprellung.\n"
-                L"• Story-Welt & Handy-Handel (S8 / S15): 32 Host-Karten-Symbole (WorldBlipsSync), 240 IPLs, Story-übernehmen-Abfrage & S15-PhoneTrade-Fixes.\n"
-                L"• Offline geprüft: 8.394 Checks, 34/34 UDP-Suiten ALL PASSED, 499/499 YSC-Natives (0 Warnungen). Beide PCs brauchen 0.18.x.");
+                L"• 0.18.1 Async Spawns & Weapon Grants (plugin/async_spawn.h, LuzHook beginGiveWeapon): moves every remaining entity/vehicle/ped/weapon spawn (SharedWorld traffic/peds, Puppet + car, Body swap, Gunplay throwables, PhoneTrade & Shops/VehOwner) to multi-tick async tasks — eliminating 50–700 ms spawn hitches.\n"
+                L"• Orphan Cleanup & Stress Harness: LuzHook sweeps cancelled, timed-out & unloaded spawns automatically (pollSpawn(0, nullptr)), shared spawns abort cleanly on owner/visibility changes, and fakepeer --scenario stress exercises 24-vehicle/ped churn.\n"
+                L"• Includes all 0.18.0 fixes: outfit/hair/colour/nails kits, vehicle presetHash, police/mission & silencer sync, 32 world blips, 240 IPLs, character voiceHash + GXT subtitles, held props & fluid walk.\n"
+                L"• Verified offline: 8,394 checks, 34/34 UDP suites ALL PASSED, 499/499 YSC-confirmed natives (0 warnings). Wire-compatible with 0.18.x (update LuzHook.dll too!).",
+                L"• 0.18.1 Asynchrone Spawns & Waffen-Vergabe (plugin/async_spawn.h, LuzHook beginGiveWeapon): lagert alle Entitäts-/Auto-/Ped-/Waffen-Spawns (SharedWorld-Verkehr, Puppe+Auto, Rollentausch, Wurfwaffen, PhoneTrade & Shops/Garagen) auf mehrere Ticks aus — beseitigt 50–700-ms-Spawn-Ruckler.\n"
+                L"• Geister-Cleanup & Stresstest: LuzHook löscht abgebrochene/abgelaufene Spawns wieder (pollSpawn(0, nullptr)), geteilte Objekte brechen bei Besitz-/Sichtwechsel sauber ab, und fakepeer --scenario stress prüft 24 Autos/Passanten im Takt.\n"
+                L"• Enthält alle 0.18.0-Korrekturen: Outfit/Haare/Farbe/Nägel, Fahrzeug-presetHash, Polizei-/Schalldämpfer-Sync, 32 Welt-Blips, 240 IPLs, Charakter-voiceHash + echte GXT-Untertitel, Hand-Props & flüssiges Gehen.\n"
+                L"• Offline geprüft: 8.394 Checks, 34/34 UDP-Suiten ALL PASSED, 499/499 YSC-Natives (0 Warnungen). Protokollkompatibel zu 0.18.x (LuzHook.dll mitaktualisieren!).");
             break;
         case K::Join:
         case K::Last:

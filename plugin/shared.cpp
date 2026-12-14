@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <utility>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -926,20 +927,35 @@ bool SharedWorld::readVehicleDescription(Entity veh, Description& out) const {
     return true;
 }
 
-Entity SharedWorld::spawnPersonalVehicle(const Description& desc, Vec3 pos, float headingRad, uint32_t now,
-                                         Link* evictLink, NetId* outId) {
-    if (desc.kind != Thing::Vehicle || !allowedModel(desc)) return {};
+bool SharedWorld::summonVehicle(const Description& desc, Vec3 pos, float headingRad, uint32_t now, Link* evictLink,
+                                SummonDone done) {
+    if (summonDone_ || !done || desc.kind != Thing::Vehicle || !allowedModel(desc)) return false;
+    summonDesc_ = desc;
+    summonPos_ = pos;
+    summonHeading_ = headingRad;
+    summonEvict_ = evictLink;
+    summonDone_ = std::move(done);
+    stepSummon(now);
+    return true;
+}
+
+void SharedWorld::stepSummon(uint32_t now) {
+    if (!summonDone_) return;
     Entity veh{};
-    if (!spawnVehicle(desc.model, toGame(pos), headingRad, &veh) || !exists(veh)) return {};
+    const SpawnStep step =
+        summonSpawn_.step(Thing::Vehicle, summonDesc_.model, toGame(summonPos_), summonHeading_, veh);
+    if (step == SpawnStep::Pending) return;
+    const SummonDone done = std::exchange(summonDone_, nullptr);
+    if (step == SpawnStep::Failed || !exists(veh)) {
+        done(Entity{}, 0);
+        return;
+    }
     VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(veh, FALSE, 0, FALSE);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(veh, TRUE, TRUE);
-    applyDescription(veh, desc, nullptr);
-    const NetId id = adopt(veh, Thing::Vehicle, now, EntityPriority::PlayerVehicle, false, evictLink);
-    if (id != 0) {
-        markPersonalVehicle(id);
-        if (outId) *outId = id;
-    }
-    return veh;
+    applyDescription(veh, summonDesc_, nullptr);
+    const NetId id = adopt(veh, Thing::Vehicle, now, EntityPriority::PlayerVehicle, false, summonEvict_);
+    if (id != 0) markPersonalVehicle(id);
+    done(veh, id);
 }
 
 void SharedWorld::classifyPickup(uint64_t model, PickupMeta& out) const {
@@ -1217,12 +1233,15 @@ bool applyVehicleModsBridge(Vehicle v, uint32_t presetHash, const std::vector<ui
     return ok;
 }
 
+void SharedWorld::dropSpawn(Binding& b) {
+    if (b.spawnTask == 0) return;
+    if (auto cfn = bridge().cancelSpawn) cfn(b.spawnTask);  // LuzHook deletes what it creates after all
+    b.spawnTask = 0;
+    b.spawnModel = 0;
+}
+
 void SharedWorld::release(Binding& b, bool remoteGone) {
-    if (b.spawnTask != 0) {
-        if (auto cfn = bridge().cancelSpawn) cfn(b.spawnTask);
-        b.spawnTask = 0;
-        b.spawnModel = 0;
-    }
+    dropSpawn(b);
     if (b.ref.valid()) {
         indexUnbind(b.ref);
         const bool isPlayerVeh = exists(b.ref) && b.ref == playerCar();
@@ -1310,6 +1329,7 @@ void SharedWorld::releaseAllAmbient(Link& link) {
         if (sync_.remove(link, id)) {
             auto it = bindings_.find(id);
             if (it != bindings_.end()) {
+                dropSpawn(it->second);
                 indexUnbind(it->second.ref);
                 bindings_.erase(it);  // native host entities stay alive in host world (created == false)
             }
@@ -1340,6 +1360,7 @@ void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, En
         if (sync_.remove(link, id)) {
             auto it = bindings_.find(id);
             if (it != bindings_.end()) {
+                dropSpawn(it->second);
                 indexUnbind(it->second.ref);
                 bindings_.erase(it);
             }
@@ -1758,6 +1779,8 @@ void SharedWorld::onPopulation(const PopulationState& st, uint32_t now) {
 
 void SharedWorld::reset(bool host, bool reconnect) {
     host_ = host;
+    summonSpawn_.cancel();
+    summonDone_ = nullptr;
     swapTransferId_ = 0;
     carjackYieldId_ = 0;
     personalLockId_ = 0;
@@ -2193,9 +2216,16 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
         std::vector<SpawnCand> spawnQueue;
         int activeAsync = 0;
         for (const auto& [id, s] : sync_.items()) {
-            if (s.mine || !s.visible) continue;
+            if (s.mine || !s.visible) {
+                // Hidden or taken over while its copy was still on the way: nobody would ever poll that task.
+                if (const auto it = bindings_.find(id); it != bindings_.end()) dropSpawn(it->second);
+                continue;
+            }
             auto& b = bindings_[id];
-            if (b.ref.valid()) continue;
+            if (b.ref.valid()) {
+                dropSpawn(b);
+                continue;
+            }
             if (b.spawnTask != 0) {
                 if (b.spawnModel != s.desc.model) {
                     if (auto cfn = bridge().cancelSpawn) cfn(b.spawnTask);
@@ -2221,7 +2251,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                                           static_cast<unsigned long long>(s.desc.model));
                             logLine(line);
                         }
-                    } else if (st < 0) {
+                    } else if (st != 0) {
                         b.spawnTask = 0;
                         b.spawnModel = 0;
                         b.retry = now + 5000;
@@ -2616,6 +2646,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
         if (sync_.remove(link, id)) {
             auto it = bindings_.find(id);
             if (it != bindings_.end()) {
+                dropSpawn(it->second);
                 indexUnbind(it->second.ref);
                 bindings_.erase(it);
             }

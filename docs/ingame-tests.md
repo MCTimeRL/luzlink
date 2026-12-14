@@ -1,12 +1,12 @@
-# LuzLink 0.18.0 · Ingame-Tests zum Mitmachen
+# LuzLink 0.18.1 · Ingame-Tests zum Mitmachen
 
 **[Ergebnis melden](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)** · [Offene Testberichte](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+is%3Aopen+%22%5BPlaytest%5D%22+in%3Atitle) · [Detailprotokoll](live-tests.md) · [Masterplan](masterplan.md) · [Build-Prüfung](release-checks.md)
 
 **English** · Pick one test below. Every linked ID opens the original procedure and expected result in German. Report in English or German. Include the build, whether you used one or two PCs and what each player actually saw. **Offen** means unverified, **Nachtest** means retest, **Belegt** means a previous run passed in its stated setup. Start with **CH03** for text chat or **PR02** for interiors. A local companion test cannot confirm two-player behaviour.
 
-Stand 14. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook (mit `0.18.0`-Update gebündelt) · Protokoll 5 · **LuzLink 0.18.0**.
+Stand 14. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook (mit `0.18.1`-Update gebündelt) · Protokoll 5 · **LuzLink 0.18.1**.
 
-[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Handy (`0.18.0`), Fokusmenü, Karte & Preflight](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
+[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Handy (`0.18.1`), Fokusmenü, Karte & Preflight](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
 
 ## Was zuerst geprüft werden muss
 

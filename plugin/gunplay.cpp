@@ -101,8 +101,10 @@ void GunplayController::setThrowables(bool on, const std::wstring& iniPath) {
 }
 
 void GunplayController::dropProps() {
-    for (Prop& p : props_)
+    for (Prop& p : props_) {
+        p.spawn.cancel();
         if (p.entity.valid()) deleteEntity(p.entity);
+    }
     props_.clear();
 }
 
@@ -215,24 +217,26 @@ void GunplayController::followOwn(Link& link, ExplosionController& explosions, u
     }
 }
 
-Entity GunplayController::spawnProp(const ThrowReceiver::Item& item, Vec3 at, bool& outLoading) {
-    outLoading = false;
-    Object made{};
+void GunplayController::stepProp(const ThrowReceiver::Item& item, Vec3 at, Prop& prop) {
+    Entity made{};
     const uint64_t standIn = item.weapon == kMolotov ? kMolotovProp : kCanProp;
     const uint64_t model = usableProp(item.model) ? item.model : standIn;
     const WarmState ws = prewarmModel64(model, nowMs());
-    if (ws == WarmState::Loading) {
-        outLoading = true;
-        return {};
+    if (ws == WarmState::Loading) return;
+    const SpawnStep step = ws == WarmState::Failed
+                               ? SpawnStep::Failed
+                               : prop.spawn.step(Thing::Object, model, toGame(at), 0.f, made);
+    if (step == SpawnStep::Pending) return;
+    if (step == SpawnStep::Failed || !exists(made)) {
+        prop.failed = true;
+        return;
     }
-    if (ws == WarmState::Failed) return {};
-    if (!spawnObject(model, toGame(at), &made) || !exists(made)) return {};
+    prop.entity = made;
     entityTrack(made);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(made, TRUE, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(made, TRUE);
     ENTITY::SET_ENTITY_COLLISION(made, FALSE, FALSE, FALSE);
     ENTITY::FREEZE_ENTITY_POSITION(made, TRUE);
-    return made;
 }
 
 void GunplayController::showRemote(uint32_t now) {
@@ -246,6 +250,7 @@ void GunplayController::showRemote(uint32_t now) {
             ++i;
             continue;
         }
+        props_[i].spawn.cancel();
         if (props_[i].entity.valid()) deleteEntity(props_[i].entity);
         props_.erase(props_.begin() + static_cast<std::ptrdiff_t>(i));
     }
@@ -255,17 +260,18 @@ void GunplayController::showRemote(uint32_t now) {
         Vec3 at = ThrowReceiver::positionAt(item, now);
         auto p = std::find_if(props_.begin(), props_.end(), [&](const Prop& q) { return q.throwId == item.throwId; });
         if (p == props_.end()) {
-            bool loading = false;
-            Prop made;
-            made.throwId = item.throwId;
-            made.floorZ = item.pos.z - 2.5f;
-            made.entity = spawnProp(item, at, loading);
-            if (loading) continue;
-            made.failed = !made.entity.valid();
-            props_.push_back(made);
+            Prop fresh;
+            fresh.throwId = item.throwId;
+            fresh.floorZ = item.pos.z - 2.5f;
+            props_.push_back(fresh);
+            p = props_.end() - 1;
+        }
+        if (p->failed) continue;
+        if (!p->entity.valid()) {
+            stepProp(item, at, *p);
             continue;
         }
-        if (p->failed || !exists(p->entity)) continue;
+        if (!exists(p->entity)) continue;
         // A guessed flight knows no ground: it stops a little under the hand it left.
         if (item.estimated && at.z < p->floorZ) at.z = p->floorZ;
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p->entity, toGame(at), FALSE, FALSE, FALSE, -1.f);

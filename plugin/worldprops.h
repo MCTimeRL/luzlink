@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -63,7 +64,8 @@ private:
     void watchEntityIfDoor(Entity obj, uint32_t now);
     bool readDoorState(uint64_t doorId, float& outRatio, uint8_t& outFlags) const;
     bool applyDoorState(const DoorState& state) const;
-    void applyPickupGrantPayout(Entity me, const PickupGrant& g, const NoticeFn& say) const;
+    void applyPickupGrantPayout(Entity me, const PickupGrant& g, const NoticeFn& say);
+    void stepGives(Entity me);  // picked-up weapons, one at a time over ticks
 
     WorldPropConfig cfg_{};
     WorldPropSync sync_{true};
@@ -75,6 +77,8 @@ private:
     uint32_t nextScanMs_ = 0;
     uint32_t nextDeferredApplyMs_ = 0;
     CashGrantHook cashHook_;
+    std::deque<std::pair<uint32_t, uint32_t>> gives_;  // weapon hash, ammo
+    AsyncGive give_;
 };
 
 }  // namespace luzlink::game

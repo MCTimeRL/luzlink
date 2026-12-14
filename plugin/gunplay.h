@@ -56,11 +56,12 @@ private:
         Entity entity{};
         float floorZ = 0;
         bool failed = false;
+        AsyncSpawn spawn;  // the prop is still on its way
     };
 
     void followOwn(Link& link, ExplosionController& explosions, uint16_t shots, uint32_t now);
     void showRemote(uint32_t now);
-    Entity spawnProp(const ThrowReceiver::Item& item, Vec3 at, bool& outLoading);
+    void stepProp(const ThrowReceiver::Item& item, Vec3 at, Prop& prop);  // over a few ticks
     void dropProps();
 
     GunplayConfig cfg_{};

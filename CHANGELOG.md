@@ -1,5 +1,24 @@
 # Changelog
 
+## LuzLink 0.18.1 · Frame-glatte Async-Spawns & `beginGiveWeapon`, Geister-Cleanup & `stress`-Lasttest (Protokoll 5, 2026-12-14)
+
+- **Ruckler beim Spawnen behoben ([`plugin/async_spawn.h`](plugin/async_spawn.h), [`plugin/body.cpp`](plugin/body.cpp), [`plugin/game.cpp`](plugin/game.cpp), [`plugin/ghost.cpp`](plugin/ghost.cpp), [`plugin/gunplay.cpp`](plugin/gunplay.cpp), [`plugin/phonetrade.cpp`](plugin/phonetrade.cpp), [`plugin/shared.cpp`](plugin/shared.cpp), [`plugin/shops.cpp`](plugin/shops.cpp), [`plugin/vehowner.cpp`](plugin/vehowner.cpp), [`plugin/worldprops.cpp`](plugin/worldprops.cpp), `dev/luzhook` [`sdk/inc/main.h`](../luzhook/sdk/inc/main.h) + [`src/spawn.cpp`](../luzhook/src/spawn.cpp) + [`src/core.cpp`](../luzhook/src/core.cpp) + [`src/tracked.cpp`](../luzhook/src/tracked.cpp)):**
+  - Im ersten 2-PC-Abendlog (`0.17.0`) stand das LuzLink-Skript `65×` länger als `50 ms` still (Median `193 ms`, max. `699 ms`, zusammen `14,3 s`), `63×` direkt nach einem Spawn; Mitspieler und geteilter Verkehr froren solange ein.
+  - Jetzt entstehen alle restlichen Spawns & Waffenvergaben über `AsyncSpawn` / `AsyncGive` & `LuzHook::beginGiveWeapon` asynchron über mehrere Ticks: Mitspielerfigur (`Puppet`) und ihr Auto, der neue Körper beim Rollenwechsel (`Body`), geworfene Gegenstände (`Gunplay`), Waffenvergaben (Puppe, Rollenwechsel, Handy-Tausch `PhoneTrade`, aufgehobene Waffen `WorldProps`) sowie Garagen- und eigenes Fahrzeug (`Shops`/`VehOwner`) und der geteilte Nahverkehr (`SharedWorld`).
+- **Keine Geisterreste mehr & `LuzHook`-Spawn-Schutz:**
+  - Abgebrochene, abgelaufene oder verlassene Spawns löscht `LuzHook` automatisch wieder (`pollSpawn(0, nullptr)` via `sweepSpawns()`); eine volle Spawn-Tabelle lehnt Anfragen ab, bevor die Engine etwas erzeugt, und wechselnde Spawn-Typen (Fahrzeug/Ped/Objekt) scannen die Task-Typ-Tabelle nicht mehr jedes Mal komplett.
+  - Geteilte Objekte, die während des Spawnens unsichtbar werden oder den Besitzer wechseln, brechen ihren Async-Spawn sauber ab (erfordert aktualisierte `LuzHook.dll` `2.229.760` B).
+- **Stresstest (`LT1` in [`tools/fakepeer.cpp`](tools/fakepeer.cpp) & [`docs/live-tests.md`](docs/live-tests.md)):**
+  - `fakepeer --listen --port 27335 --scenario stress` hält `24` Autos & Passanten um den Gast und tauscht alle `2 s` einige aus.
+- **Version, F4-Menü & Verifikation (`0.18.1`, `kLinkVersion = 0x001201` — wire-kompatibel zu `0.18.x`, `LuzHook.dll` mitaktualisieren!):**
+  - `kLinkVersion = 0x001201` (`0.18.1`), `plugin/card.cpp` (`kVersion = L"0.18.1"`, `K::ReleaseNotes`), `manifests/LuzLink.luz.json` (`18` Seiten, `436` `i18n.de`-Keys), `tests/*`, `tools/dist/*.cmd`, `tools/package.ps1`, `tools/release.py` & [`.github/release-notes/v0.18.1.md`](.github/release-notes/v0.18.1.md).
+  - `LuzHook.dll` (`2.229.760` B): `selftest.exe`, `reloadtest.exe` & `luz/coretest.exe` → **`PASS`**.
+  - `build\Release\coretest.exe`: **`8.394 passed, 0 failed`** (`2.235.392` B).
+  - `tools/test.ps1 -BuildDir build`: **`pass coretest`, `pass LuzLink.asi` (`4.386.816` B), `pass manifest` — `all passed`**.
+  - `tools/audit-natives.py --strict-abi`: **`499 / 499` YSC-bestätigte Unique Hashes über `83` Dateien (`1.533` Call-Sites + `507` `nativeExists`) — `0 Unresolved`, `0 Blacklist`, `0 Source ABI warnings`**.
+  - **Alle `34 / 34` `tools/test-*.py` (`build`, `fakepeer.exe` `1.180.160` B):** **`34 / 34 ALL PASSED` (`0 failed`)**.
+  - **Pakete (`dist/`, inkl. gebündelter `LuzHook.dll` `2.229.760` B):** `LuzLink-v0.18.1-win64.zip` (SHA-256 in `SHA256SUMS.txt` auf Release `v0.18.1`), `LuzLink-v0.18.1-component-win64.zip` & `LuzLink.asi` (`4.386.816` B).
+
 ## LuzLink 0.18.0 · 2-PC-Parität: Outfit/Haare/Nägel, Fahrzeug-Presets & Polizei, Welt-Blips, Charakterstimmen/Untertitel, Hand-Props & flüssiges Gehen (Protokoll 5, 2026-12-14)
 
 - **Aussehen: Kleidung, Haare, Haarfarbe & Nägel (`dev/luzhook` [`src/outfit.cpp`](../luzhook/src/outfit.cpp), [`plugin/appearance.cpp`](plugin/appearance.cpp), [`core/include/luzlink/appearance.h`](core/include/luzlink/appearance.h)):**

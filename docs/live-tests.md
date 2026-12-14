@@ -8,16 +8,28 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.18.0`** (Protokoll 5: **alle Säulen `S1–S16` + `0.18.0`-2-PC-Paritäts- & Polishing-Paket (Outfits/Haare/Nägel, Fahrzeug-Presets/Tuning, asynchrone Spawns, Polizei-/Missions-Parität, 32 Welt-Blips, 240 IPLs, Charakterstimmen + echte GXT-Untertitel, Hand-Props & flüssiges Gehen, Schalldämpfer & `S15`-Updates)** · **`8.394` Offline-Checks `0 failed`** · **alle `34 / 34` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`499 / 499` YSC-bestätigte Hashes (`82` Dateien), `0` Fehler** · `LuzHook.dll` (`2.226.688` B) mit `selftest`/`reloadtest`/`luz/coretest` `PASS`!). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.18.1`** (Protokoll 5: **alle Säulen `S1–S16` + `0.18.0`-2-PC-Paritätspaket + `0.18.1` Multi-Tick-`AsyncSpawn`/`beginGiveWeapon`, Geister-Cleanup & `stress`-Lasttest `LT1`** · **`8.394` Offline-Checks `0 failed`** · **alle `34 / 34` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`499 / 499` YSC-bestätigte Hashes (`83` Dateien), `0` Fehler** · `LuzHook.dll` (`2.229.760` B) mit `selftest`/`reloadtest`/`luz/coretest` `PASS`!). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Erster echter 2-PC-Abend (13.12., 23:17 bis 23:37, `0.17.0`, du als Gast): Befunde aus deinem `LuzHook.log`
 
 | Befund | Zahlen | Status |
 |---|---|---|
-| Ruckler beim Spawnen geteilter Autos und Passanten | 65 Ticks über `50 ms` (Median `193 ms`, max. `699 ms`, zusammen `14,3 s`); 63 davon direkt nach einem Spawn, `98 %` der Zeit in `shared`; 571 Spawns | offen |
+| Ruckler beim Spawnen geteilter Autos und Passanten | 65 Ticks über `50 ms` (Median `193 ms`, max. `699 ms`, zusammen `14,3 s`); 63 davon direkt nach einem Spawn, `98 %` der Zeit in `shared`; 571 Spawns | im Code behoben (14.12.), im Spiel offen: `LT1` |
 | Einladungscode verbindet nicht | zweimal ohne Verbindung abgebrochen (22:41, 23:15), erst die direkte IP ging | offen |
 | `DESYNC` Spiegel-Abweichung | `7,3 m` (23:22, automatisch abgeglichen) und `8,8 m` (23:30) | offen |
 | Pause-Meldung flackert beim Weiterspielen | „spielt weiter / hat pausiert / spielt weiter“ innerhalb von Millisekunden, dreimal | offen |
+
+**Ruckler allein nachstellen (`LT1`):** Spiel schließen, installieren (beide Dateien, `-BuildDir build`), Story laden, dann den Fakepeer als Host starten und im Spiel als Gast mit `127.0.0.1:27335` verbinden. Er hält 24 Autos und Passanten um dich und tauscht alle 2 s einige aus.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
+```
+
+```powershell
+build\Release\fakepeer.exe --listen --port 27335 --scenario stress
+```
+
+Bestanden, wenn: Figur, Autos und Passanten beim Nachrücken nicht mehr kurz einfrieren, in `mods\Luz\LuzHook.log` kaum noch `PROF slow tick` mit großem `shared=` oder `draw=` steht und keine verwaisten Autos liegen bleiben. Danach auch einmal tauschen (**T**), ein Garagenauto rufen und eine Granate vom Partner werfen lassen.
 
 **Noch gebraucht:** das `LuzHook.log` deiner Freundin von diesem Abend (`mods\Luz\LuzHook.log`, nach einem Neustart unter `mods\Luz\crash\<Datum-Uhrzeit>\`).
 
@@ -27,7 +39,7 @@ du sagst mir nur, was du siehst.
 |---|---|---|
 | **Offline-Checks (`coretest.exe`)** | **`8.394` bestanden (`0` Fehler)** | inkl. `dialogue.inc` (`voiceHash`/kein rohes `#Hex`), `coretest.cpp` (`SpeechEvent` + `Animation`-Hand-Props), `storycoop.inc` (`WorldBlipsSync`), `worldstate.inc` (`240` IPLs), `entities.inc`/`vehowner.inc` (`presetHash`), `verbinden.inc`, `phonetrade`, `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
 | **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`34 / 34 ALL PASSED`** | im einmaligen Gesamtlauf alle 34 Suiten grün (`0 failed`, inkl. `test-appearance.py`, `test-gestures.py`, `test-dialogue.py`, `test-s28s8.py`, `test-storycoop.py`, `test-worldstate.py`, `test-vehowner.py`, `test-phonetrade.py`) |
-| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`499 / 499` YSC-Natives (`82` Dateien, `0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` unconfirmed, `0` Source-ABI-Warnungen |
+| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`499 / 499` YSC-Natives (`83` Dateien, `0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` unconfirmed, `0` Source-ABI-Warnungen |
 | **Im Spiel bestätigt (Archiv + Phase 0)** | **`93+` (`T01–T85`, `H01–H03`, `S12.10 ✓`)** | `> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload ohne Crash/Slow-Tick |
 | **Offene Live-Test-Zeilen in dieser Liste** | **`~238` Detailzeilen** *(gebündelt im 4-Stufen-Plan §0)* | über den **4-Stufen-Master-Testplan (§0)** in einem Fluss abnehmbar |
 
@@ -47,7 +59,7 @@ du sagst mir nur, was du siehst.
 
 ---
 
-## 0. Der perfekte 4-Stufen-Master-Testplan (`0.18.0`)
+## 0. Der perfekte 4-Stufen-Master-Testplan (`0.18.1`)
 
 Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..`, `PT15-01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
 
@@ -62,7 +74,7 @@ Get-ChildItem tools\test-*.py | Sort-Object Name | ForEach-Object {
     if ($LASTEXITCODE -ne 0) { throw "FAILED: $($_.Name)" }
 }
 ```
-- **Bestanden, wenn:** `coretest: 8394 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `499 / 499` YSC-bestätigte Hashes (`82` Dateien) und alle **34/34** `tools/test-*.py`-Suiten grün durchlaufen (`0.18.0` ✓).
+- **Bestanden, wenn:** `coretest: 8394 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `499 / 499` YSC-bestätigte Hashes (`83` Dateien) und alle **34/34** `tools/test-*.py`-Suiten grün durchlaufen (`0.18.1` ✓).
 
 ### Stufe 2 · Der natürliche 1-PC-Alltagstest mit dem NEUEN autonomen Begleiter-`fakepeer` (~15–20 Min)
 

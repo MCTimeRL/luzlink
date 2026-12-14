@@ -6,6 +6,17 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.18.1 · Frame-smooth `AsyncSpawn` & `beginGiveWeapon`, orphan cleanup & `stress` test
+
+**Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1) *(wire-compatible with `0.18.x`; update bundled `LuzHook.dll` on both PCs)*
+
+- ⚡ **Zero-hitch multi-tick spawns & weapon grants (`plugin/async_spawn.h`, `body.*`, `game.*`, `ghost.cpp`, `gunplay.*`, `phonetrade.*`, `shared.*`, `shops.cpp`, `vehowner.cpp`, `worldprops.*`, `dev/luzhook` `sdk/inc/main.h` + `src/spawn.cpp`)**: moves all remaining blocking entity/vehicle/ped/weapon spawns (puppet + car, role swap body, throwables, weapon grants in puppet/body/PhoneTrade/WorldProps, garage & personal vehicles, and shared world traffic/peds) into multi-tick `AsyncSpawn` / `AsyncGive` & `beginGiveWeapon` tasks so traffic & swaps no longer freeze ticks for `50–700 ms`
+- 🧹 **Orphan spawn cleanup & spawn-table guard (`LuzHook` `src/core.*`, `src/spawn.cpp`, `src/tracked.cpp`)**: cancelled, timed-out, or unloaded-plugin async spawns are automatically deleted (`pollSpawn(0, nullptr)` via `sweepSpawns()`), full spawn tables refuse requests before creating entities, alternating entity types skip full task-type table scans, and shared spawns abort cleanly when hidden or re-owned mid-spawn
+- 🧪 **Live traffic-churn stress harness (`tools/fakepeer.cpp`, `docs/live-tests.md` `LT1`)**: `fakepeer --listen --port 27335 --scenario stress` streams `24` vehicles & peds cycling every `2 s` for single-PC `PROF slow tick` verification
+- `kLinkVersion = 0x001201` (`0.18.1`), **`8,394` core checks**, **`34/34` UDP suites `ALL PASSED`**, **`499/499` YSC-confirmed natives across `83` files (`0` warnings)**, bundled `LuzHook.dll` (`2,229,760` B, `selftest`/`reloadtest`/`luz/coretest` `PASS`)
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.18.0 · 2-PC Parity: outfit/hair/nails kits, vehicle presets & police, 32 world blips, character voice/GXT subtitles, held props & smooth walk
 
 **Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0) *(requires both players on `0.18.x`)*

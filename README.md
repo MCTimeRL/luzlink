@@ -14,7 +14,7 @@
 ![Game build](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.18.0-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)
+[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.18.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Controls](#controls) · [Versions](#versions) · [Contribute](#contribute) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.18.0 is a release candidate.** You both need the same minor version (`0.18.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA. Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
+> **LuzLink 0.18.1 is a release candidate.** You both need the same minor version (`0.18.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA (update bundled `LuzHook.dll` on both PCs). Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
 
 ---
 
@@ -375,7 +375,8 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 
 | Version | Date | Highlights |
 |---|---|---|
-| **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** · latest | 14 Dec 2026 | Outfit/hair/colour/nails kit fix (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), separated vehicle `presetHash` (`+0x2E4`), async non-blocking spawns (`beginSpawn*`/`pollSpawn`), police/mission parity & silencer sync, 32 world blips & 240 IPLs, character `voiceHash` + live GXT subtitles, held props & fluid locomotion (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives) |
+| **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** · latest | 14 Dec 2026 | Multi-tick `AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) eliminating 50–700 ms traffic/swap spawn hitches, orphan spawn cleanup (`pollSpawn(0, nullptr)` + task-type scan fix), `fakepeer --scenario stress` (`24` cars/peds churn) & `LT1` runbook (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives across `83` files) |
+| **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** | 14 Dec 2026 | Outfit/hair/colour/nails kit fix (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), separated vehicle `presetHash` (`+0x2E4`), async non-blocking spawns (`beginSpawn*`/`pollSpawn`), police/mission parity & silencer sync, 32 world blips & 240 IPLs, character `voiceHash` + live GXT subtitles, held props & fluid locomotion (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives) |
 | **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** | 13 Dec 2026 | Reliable F4 `Ctrl+V` / `Shift+Ins` / Enter auto-paste + wrapped `codeIn`, Host Public/LAN IP view, `Private,Public` firewall rule, rad/deg vehicle rotation & ±180° wrap, `477/477` YSC-confirmed natives (`IS_PED_DUCKING` blacklisted), VODKA `getGameBase()` for `S14` GXT/Viewport & quiet greet (`8,346` checks, `34/34` UDP suites) |
 | **[0.16.2](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)** | 13 Dec 2026 | Hardened S8 story co-op: deterministic ASLR-free `flowDigest`, real `getSavesPath`/`getSaveBackups` guest save restore, Preflight `mods\Luz\saves` lookup, `> 120 m & > 160 m/s` checkpoint guard, solo protagonist check & blip script-table guard (`8,344` checks, `34/34` UDP suites) |
 | **[0.16.1](https://github.com/acuteflower/luzlink/releases/tag/v0.16.1)** | 13 Dec 2026 | Zero-flicker native `TALK`/`TAUNT` S14 prompts (pinned GXT hashes + `600 ms` silence), S15 unarmed `0x5595784F` filter + phone logging, `fakepeer` echo-storm fix (`34` UDP suites verified) |
@@ -384,15 +385,15 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13 Dec 2026 | Much wider story co-op, invite codes, Discord, auto resync, one-click installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13 Dec 2026 | First public release candidate: encrypted channel, roles, shared world, gestures, vitals |
 
-[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.18.0](https://github.com/acuteflower/luzlink/releases/download/v0.18.0/SHA256SUMS.txt)
+[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.18.1](https://github.com/acuteflower/luzlink/releases/download/v0.18.1/SHA256SUMS.txt)
 
 <a name="known-issues"></a>
 
-### ⚠️ Known issues & open retests (`0.18.0`)
+### ⚠️ Known issues & open retests (`0.18.1`)
 
-Found earlier in `0.14.0`–`0.17.0` tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`), the `0.17.0` 2-PC paste/IP/firewall/rotation fixes, and the `0.18.0` outfit/hair/nails, vehicle preset/spawn, police/mission parity, 32-blip/240-IPL, voice/GXT subtitle, held-prop & smooth-walk fixes all ship in `0.18.0`**; two-PC in-game re-verification on `0.18.0` and `PT15` tests remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Found earlier in `0.14.0`–`0.17.0` tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`), the `0.18.0` parity fixes, and the `0.18.1` `AsyncSpawn` / `beginGiveWeapon` zero-hitch spawn & orphan-cleanup fixes all ship in `0.18.1`**; two-PC in-game re-verification on `0.18.1`, `LT1`, and `PT15` tests remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Status in `0.18.0` | Summary |
+| ID | Status in `0.18.1` | Summary |
 |---|---|---|
 | FIX24 | Fix built (retest open) | `6000 ms` boarding window + seat verify when passenger opens the car door |
 | FIX25 | Fix built (retest open) | Blip style switched to `0x1857A152` for minimap & world map |
