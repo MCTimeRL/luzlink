@@ -341,12 +341,12 @@ Implemented in **`0.19.1`** and ready for community verification on real two-PC 
 
 | Step | Who | What to do |
 |:---:|---|---|
-| **1** | Both | Close the game. Extract the whole `LuzLink-v0.17.0-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
-| **2** | Host | Load story mode, press **F4 → Session**, host (confirming the pre-flight save checklist), and send your `LZ-` code privately |
-| **3** | Guest | **F4 → Session → Join**. Paste the code, or pick the host on LAN. If an `LR-` reply code appears, send it back |
-| **4** | Both | Compare the **six digits** over voice, meet in free roam, test the focus menu (`RMB`/`LT`) and ping a parked car (`B`) |
+| **1** | Both | Close the game. Extract the whole `LuzLink-v0.19.1-win64.zip` and run `Install-LuzLink.cmd` (or `Update-LuzLink.cmd` to keep `LuzLink.ini`, `friends.dat` & profiles). [LuzHook](https://github.com/acuteflower/luz) is included |
+| **2** | Host | Load story mode, press **F4 → Play → Create room** (confirming the pre-flight save checklist), and tell your partner the **six-digit room code** (or later invite directly from the friends list) |
+| **3** | Guest | **F4 → Play → Join room** and enter the six-digit code (or pick the host on your friends list / LAN; invite codes `LZ-…` and Discord sit under **Other ways**) |
+| **4** | Both | Compare the **six-digit safety code** over voice, meet in free roam, test the focus menu (`RMB`/`LT`) and ping a parked car (`B`) |
 
-The installer can ask for admin rights to add a firewall rule for UDP ports 27314–27340 on private networks.
+The installer can ask for admin rights to add a firewall rule for UDP ports 27314–27340 (`Private,Public`).
 
 <a name="controls"></a>
 
@@ -368,8 +368,9 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 
 - Traffic goes **directly between the two PCs** (or through a relay you set up yourself) and is encrypted with AES-256-GCM.
 - Your partner can see your IP address. Only share invite codes with people you trust.
-- To build an invite code, public **STUN** servers are asked for your public address. You can turn this off in the settings.
-- LuzLink contains **no game files** and does not touch GTA Online.
+- To build an invite code, public **STUN** servers are asked for your public address; room & friend lookups query the public BitTorrent **DHT** as a read-only node (`"ro":1`, opaque hashes — never your room code). You can turn either off in the settings (`[net] dht=off`, `[net] stun=off`).
+- Saved friend secrets (`friends.dat`) stay on your own PC and are DPAPI-encrypted for your Windows user.
+- LuzLink is free & open-source, contains **no game files**, runs only offline co-op with friends, and does not touch GTA Online.
 
 <a name="versions"></a>
 
@@ -478,6 +479,12 @@ LuzLink backs up before the risky steps and keeps the guest's co-op profile sepa
 <summary><b>How do I update or remove it?</b></summary>
 
 Run `Update-LuzLink.cmd` or `Uninstall-LuzLink.cmd` from the download package, with the game closed.
+</details>
+
+<details>
+<summary><b>Is this allowed?</b></summary>
+
+LuzLink is a free, MIT-licensed open-source fan project with zero game files. It only connects two consenting players in offline story mode and never touches GTA Online. Independent fan project — not affiliated with, or endorsed by, Rockstar Games or Take-Two Interactive.
 </details>
 
 ## 🩺 If you get stuck

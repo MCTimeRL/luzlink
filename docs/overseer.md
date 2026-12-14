@@ -53,6 +53,15 @@ Auf Wunsch des Projektleiters wurde [masterplan.md](masterplan.md) komplett umge
 
 ## 4. Prüfchronik (Overseer-Log)
 
+### `2026-12-14 · 12:45` — Overseer- & Live-Install-Check #43 (**Lokalinstall `0.19.1` & erster Live-Start `LuzHook.log` (`12:39–12:42`) ohne Fault/Lag + `README*` Quick-Start auf Raum-Flow gehoben!**)
+- **Lokale Installation & Integrität (`mods\`):** `tools/install.ps1 -BuildDir build` + `fakepeer.exe`-Abgleich grün (`LuzHook.dll` `2.242.048` B `71FC33B4…`, `LuzLink.asi` `4.632.064` B `CF80938E…`, `LuzLink.luz.json` `114.870` B `8BD15057…`, `fakepeer.exe` `1.253.888` B `C391DE60…`, alle SHA-256 `match=True`, Backup `_backup-luzlink-20261214-123727`).
+- **Live-Log-Auswertung (`mods\Luz\LuzHook.log`, `12:39:06–12:42:44`, VODKA `PID 43700`):**
+  - **`0` Native-Faults**, **`0` `PROF slow tick`**, **`0` Crashes**; `LuzLink 0.19.1` sauber auf `script thread 7` (`11.9–21.4` Ticks/s) geladen.
+  - **`S1.11` Raum erstellen live geprüft:** `Raum offen: Code 645 675 an deinen Mitspieler` (`UPnP error 403` am lokalen Router protokolliert → Bestätigung, warum DHT/STUN/Hole-Punch im `0.19.1`-Paket nötig ist).
+  - **`S11.2` PostFX-Tracer live (`5` Hashes):** `0xC884D4A1`, `0x9BE663D3`, `0x9BF22E99` (Layer 20) sowie `0x77379BB7`, `0xE4DECB05` (Layer 5).
+  - **`LuzHook::cash.cpp` live:** `split inv` erfasst `4` Inventory-Cash-Entries (`0x006854CF=$5642`, `0x788D0627=$95000`, `0x937A1270=$5000`, `0x81CC2559=$82986`).
+- **Repo-Sync:** `README.md` & `README.de.md` Quick-Start von veraltetem `0.17.0` / `F4 → Session` auf **`LuzLink-v0.19.1-win64.zip`** & **`F4 → Play / Spielen → Create / Join room`** + `dht`/DPAPI-Datenschutz & FAQ *„Is this allowed?“* aktualisiert (`docs/veroeffentlichen.md` bleibt absichtlich lokal untracked).
+
 ### `2026-12-14 · 12:25` — Overseer- & Release-Check #42 (**`LuzLink 0.19.1` `S1.11` Räume & Freunde online, 5-Tab-F4-Menü, `EntitySync` 512 / Polizei-Kampf-Sync, `S14 V2`, `S15`/`LuzHook`-Cash-/Outfit-Härtung & `S11.2` PostFX-Tracer verifiziert & als `v0.19.1` veröffentlicht!**)
 - **Was in `0.19.1` gelandet & geprüft ist:**
   - **`LuzHook` (`src/cash.cpp` `64fbb14` + `src/outfit.cpp` `75552ff`):** Gehärtetes SEH-Swiss-Table-Bucket-Walking & erweiterte Bank-/HUD-Kontohashes (`buck_me`, `bank_account`, `checking`, `savings`, `shared_cash`, `inventory_bank`, `kHudCashHashes`); gesperrter `VI_REQUEST_PED_OUTFIT_ASYNC` (`0x0D705C30D6E46F42`) Fallback in `applyPedOutfitKits` entfernt (`LuzHook.dll` `2.242.048` B, `luzhook\tools\test.ps1` `all passed`).
