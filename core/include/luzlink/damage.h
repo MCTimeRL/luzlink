@@ -39,8 +39,9 @@ constexpr uint8_t kDmgFlagMelee = 1u << 1;
 constexpr uint8_t kDmgFlagTakedown = 1u << 2;
 constexpr uint8_t kDmgFlagLethal = 1u << 3;
 constexpr uint8_t kDmgFlagFriendlyFire = 1u << 4;
+constexpr uint8_t kDmgFlagNpcHostile = 1u << 5;
 constexpr uint8_t kDmgFlagValidMask =
-    kDmgFlagHeadshot | kDmgFlagMelee | kDmgFlagTakedown | kDmgFlagLethal | kDmgFlagFriendlyFire;
+    kDmgFlagHeadshot | kDmgFlagMelee | kDmgFlagTakedown | kDmgFlagLethal | kDmgFlagFriendlyFire | kDmgFlagNpcHostile;
 
 // Fixed 40-byte reliable event on Ev::Damage = 15.
 struct DamageEvent {
@@ -173,6 +174,7 @@ struct PartnerDamageOrder {
     bool headshot = false;
     bool melee = false;
     bool takedown = false;
+    bool npcHostile = false;
     Vec3 hitPos{};
     Vec3 impulse{};
 };
@@ -239,7 +241,7 @@ public:
 
     // S5.6: Queue a locally observed hit (aggregated per tick per target to handle shotgun pellets cleanly at ~19 Hz).
     void queueLocalHit(DamageTarget target, NetId netId, uint32_t weapon, int32_t bone, float rawDamage, Vec3 hitPos,
-                       Vec3 impulse, bool isMelee, bool isTakedown, uint32_t now);
+                       Vec3 impulse, bool isMelee, bool isTakedown, uint32_t now, bool npcHostile = false);
 
     // S5.7: Emit reliable death confirmation when an owned shared NPC dies.
     void emitPedKilled(NetId netId, uint32_t weapon, int32_t bone, Vec3 deathPos, Vec3 impulse);

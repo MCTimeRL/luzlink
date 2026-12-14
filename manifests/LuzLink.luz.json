@@ -2,8 +2,8 @@
   "luz": 1,
   "name": "LuzLink",
   "author": "acuteflower",
-  "version": "0.18.1",
-  "description": "LuzLink 0.18.1 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): frame-smooth multi-tick async spawns & beginGiveWeapon (zero 50-700 ms traffic/swap spawn hitches + orphan sweep), outfit/hair/colour/nails & vehicle preset parity, 32 world blips, character voice + real GXT subtitles, held props & smooth walk, S15 PhoneTrade, S14 focus menu & S16 waypoints. F4 opens co-op card; F9 toggles ghost.",
+  "version": "0.19.1",
+  "description": "LuzLink 0.19.1 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): S1.11 6-digit rooms & persistent Friends Online, redesigned 5-tab F4 card (with invite declines & EN/DE notices), EntitySync 512 & police/hostile combat sync, S14 V2 couple/companion actions, hardened S15 PhoneTrade & LuzHook cash/outfit fixes, vehicle catch-up smoothness & S11.2 PostFX tracer. F4 opens co-op card; F9 toggles ghost.",
   "settingsFile": "settings\\LuzLink.ini",
   "applies": "restart",
   "keyFormat": "vk",
@@ -25,6 +25,16 @@
         { "type": "toggle", "label": "Find each other on the LAN", "setting": "net.lan", "default": "1", "help": "A waiting host announces itself to the local network once a second (port 27314); the co-op card lists such hosts." },
         { "type": "toggle", "label": "Open the router's port", "setting": "net.upnp", "default": "1", "help": "When hosting, ask the router (NAT-PMP, UPnP) to forward the port for one hour. It is renewed while the session runs and taken back when you leave." },
         { "type": "toggle", "label": "Use IPv6", "setting": "net.ipv6", "default": "1", "help": "Put your IPv6 address into the invite code and try the host's." },
+        {
+          "type": "choice", "label": "Find rooms over the internet", "setting": "net.dht", "default": "auto",
+          "help": "A room code is looked up in the public BitTorrent network (DHT). Its nodes see your IP address and an opaque number, never the code. Off: rooms are only found in your own network.",
+          "options": [
+            { "value": "auto", "label": "On" },
+            { "value": "off", "label": "Off (only in my network)" }
+          ]
+        },
+        { "type": "toggle", "label": "Show friends I am online", "setting": "friends.online", "default": "1", "help": "While the game runs, your friends see you as online, hosting or playing, and you see them. Off: nobody sees you, and you see nobody." },
+        { "type": "toggle", "label": "Remember who I played with", "setting": "friends.remember", "default": "1", "help": "Your partner goes on the friend list after a game, when both have this on: next time one press each, no code. Stored only on this PC, protected for your Windows user." },
         {
           "type": "choice", "label": "Public address (STUN)", "setting": "net.stun", "default": "auto",
           "help": "Public STUN servers tell your PC its address as the internet sees it, for the invite and return code. They see your IP address and nothing else.",
@@ -99,6 +109,7 @@
         { "type": "toggle", "label": "Screen-edge compass arrows (S10.8)", "setting": "hud.edge_arrows", "default": "1", "help": "Show a subtle directional arrow at the screen edge when your partner or an active 3D ping is outside your field of view." },
         { "type": "toggle", "label": "SkyCam switch filter (S11.2)", "setting": "hud.skycam_fx", "default": "1", "help": "Apply a cinematic colour grade, edge vignette and hop flash pulses during the 3-hop SkyCam flight (plus optional FX2 engine PostFX hash in LuzLink.ini)." },
         { "type": "toggle", "label": "SkyCam 3-hop whoosh audio (S11.2)", "setting": "hud.skycam_sound", "default": "1", "help": "Play synthesized 3-hop ascend, pan and descend whoosh audio cues during the SkyCam flight without touching game soundbanks." },
+        { "type": "toggle", "label": "PostFX live hash tracer (S11.2)", "setting": "hud.skycam_postfx_trace", "default": "0", "help": "Hook AnimPostFx_Play (0x00B2CB00) to capture real GTA VI character-switch PostFX hashes into LuzHook.log." },
         { "type": "toggle", "label": "Smooth alpha & fade transitions (S11.3)", "setting": "hud.transitions", "default": "1", "help": "Smoothly fade the partner puppet in on spawn/re-entry and out on disconnect, with gentle screen transitions on revive, checkpoint and body restore." }
       ]
     },
@@ -203,13 +214,13 @@
         { "type": "toggle", "label": "Wanted probe log", "setting": "world.wanted_probe", "default": "0", "help": "Log Ev::Wanted events, dispatch suppression and F5 relationship group changes to LuzHook.log." },
         { "type": "toggle", "label": "Shared near-range traffic & peds (S3.3)", "setting": "world.traffic", "default": "1", "help": "When both players are close, the host shares budgeted ambient traffic and pedestrians via S3.1 while the guest suppresses local spawns." },
         {
-          "type": "slider", "label": "Ambient traffic budget", "setting": "world.traffic_budget", "default": "24",
-          "min": 0, "max": 32, "step": 4, "format": "%.0f",
+          "type": "slider", "label": "Ambient traffic budget", "setting": "world.traffic_budget", "default": "112",
+          "min": 0, "max": 160, "step": 8, "format": "%.0f",
           "help": "Maximum S3.1 slots reserved for host ambient vehicles and pedestrians (0 = interaction-only sharing; scaled down automatically under congestion)."
         },
         {
-          "type": "slider", "label": "Shared traffic radius", "setting": "world.traffic_radius", "default": "115",
-          "min": 60, "max": 130, "step": 5, "format": "%.0f m",
+          "type": "slider", "label": "Shared traffic radius", "setting": "world.traffic_radius", "default": "190",
+          "min": 80, "max": 240, "step": 10, "format": "%.0f m",
           "help": "Distance within which near-range shared traffic activates; separating beyond radius + 15 m switches cleanly back to local traffic."
         },
         { "type": "toggle", "label": "Suppress guest local traffic", "setting": "world.traffic_suppress", "default": "1", "help": "Guest applies persistent GTA VI density caps and gently cleans unshared local ambient entities while in near-range shared traffic." },
@@ -391,9 +402,10 @@
         },
         { "type": "toggle", "label": "Hide vanilla TAUNT on partner (S14.1)", "setting": "interaction.hide_vanilla_taunt", "default": "1", "help": "Suppress GTA VI's default TAUNT prompt on your partner via _MODIFY_PLAYER_UI_PROMPT_FOR_PED." },
         { "type": "toggle", "label": "Keep legacy head swap pill (S14.1)", "setting": "interaction.keep_pill_fallback", "default": "0", "help": "Off (recommended): S14 replaces the floating 'Hold T · swap leads' pill above your partner." },
-        { "type": "slider", "label": "On-foot focus range (S14.1)", "setting": "interaction.max_range_m", "default": "4", "min": 2, "max": 8, "step": 1, "unit": "m", "help": "Maximum distance in metres for on-foot target-focus interactions." },
+        { "type": "slider", "label": "On-foot focus range (S14.1)", "setting": "interaction.max_range_m", "default": "18", "min": 4, "max": 30, "step": 1, "unit": "m", "help": "Maximum distance in metres for on-foot target-focus interactions." },
         { "type": "toggle", "label": "Shared vehicle actions (S14.2)", "setting": "interaction.vehicle_context", "default": "1", "help": "Show driver swap, personal vehicle door lock and co-op ping whenever both players ride in the same shared vehicle." },
         { "type": "toggle", "label": "Companion Wait/Follow orders (S14.2)", "setting": "interaction.companion_orders", "default": "1", "help": "Allow pausing and resuming fakepeer's autonomous 20 m companion follow directly from the S14 corner menu (H)." },
+        { "type": "toggle", "label": "Kiss & Hold Hands at close range (S14 V2)", "setting": "interaction.couple_actions", "default": "1", "help": "Show synchronized Kiss and Hold Hands / Let Go actions at close unarmed range (<= 2.8 m) when calm." },
         { "type": "slider", "label": "Swap hold duration (S14.2)", "setting": "interaction.hold_swap_ms", "default": "700", "min": 250, "max": 2000, "step": 50, "unit": "ms", "help": "Hold duration in milliseconds for Role Swap and Driver Swap prompts." },
         { "type": "slider", "label": "Revive hold duration (S14.2)", "setting": "interaction.hold_revive_ms", "default": "2000", "min": 500, "max": 4000, "step": 100, "unit": "ms", "help": "Hold duration in milliseconds for the Revive prompt when your partner is downed." }
       ]
@@ -443,11 +455,19 @@
       "Open the router's port": "Router-Port öffnen",
       "When hosting, ask the router (NAT-PMP, UPnP) to forward the port for one hour. It is renewed while the session runs and taken back when you leave.": "Bittet beim Hosten den Router (NAT-PMP, UPnP), den Port für eine Stunde weiterzuleiten. Erneuert, solange die Sitzung läuft, und beim Verlassen zurückgenommen.",
       "Use IPv6": "IPv6 nutzen",
+      "Find rooms over the internet": "Räume übers Internet finden",
+      "A room code is looked up in the public BitTorrent network (DHT). Its nodes see your IP address and an opaque number, never the code. Off: rooms are only found in your own network.": "Ein Raumcode wird im öffentlichen BitTorrent-Netz (DHT) gesucht. Dessen Knoten sehen deine IP-Adresse und eine undurchsichtige Zahl, nie den Code. Aus: Räume werden nur in deinem eigenen Netz gefunden.",
+      "On": "An",
+      "Off (only in my network)": "Aus (nur in meinem Netz)",
+      "Remember who I played with": "Mitspieler als Freunde merken",
+      "Show friends I am online": "Freunden zeigen, dass ich online bin",
+      "While the game runs, your friends see you as online, hosting or playing, and you see them. Off: nobody sees you, and you see nobody.": "Solange das Spiel läuft, sehen deine Freunde dich als online, hostend oder spielend, und du siehst sie. Aus: niemand sieht dich, und du siehst niemanden.",
+      "Your partner goes on the friend list after a game, when both have this on: next time one press each, no code. Stored only on this PC, protected for your Windows user.": "Dein Mitspieler kommt nach einem Spiel in die Freundesliste, wenn beide das an haben: nächstes Mal je ein Druck, kein Code. Nur auf diesem PC gespeichert, geschützt für deinen Windows-Benutzer.",
       "Put your IPv6 address into the invite code and try the host's.": "Nimmt deine IPv6-Adresse in den Einladungscode auf und versucht die des Hosts.",
       "Public address (STUN)": "Öffentliche Adresse (STUN)",
       "Public STUN servers tell your PC its address as the internet sees it, for the invite and return code. They see your IP address and nothing else.": "Öffentliche STUN-Server sagen deinem PC, unter welcher Adresse ihn das Internet sieht, für Einladungs- und Antwortcode. Sie sehen deine IP-Adresse und sonst nichts.",
       "Automatic": "Automatisch",
-      "LuzLink 0.18.1 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): frame-smooth multi-tick async spawns & beginGiveWeapon (zero 50-700 ms traffic/swap spawn hitches + orphan sweep), outfit/hair/colour/nails & vehicle preset parity, 32 world blips, character voice + real GXT subtitles, held props & smooth walk, S15 PhoneTrade, S14 focus menu & S16 waypoints. F4 opens co-op card; F9 toggles ghost.": "LuzLink 0.18.1 Koop für zwei (Jason & Lucia, GTA VI 1.0.2.1): ruckelfreie Multi-Tick-Spawns & beginGiveWeapon (keine 50–700-ms-Spawn-Hänger bei Verkehr/Tausch + Geister-Cleanup), Outfit/Haare/Farbe/Nägel- & Fahrzeug-Preset-Parität, 32 Welt-Blips, Charakterstimmen + echte GXT-Untertitel, Hand-Props & flüssiges Gehen, S15 PhoneTrade, S14-Fokusmenü & S16-Wegpunkte. F4 öffnet Koop-Karte; F9 Test-Geist.",
+      "LuzLink 0.19.1 co-op for two (Jason and Lucia, GTA VI 1.0.2.1): S1.11 6-digit rooms & persistent Friends Online, redesigned 5-tab F4 card (with invite declines & EN/DE notices), EntitySync 512 & police/hostile combat sync, S14 V2 couple/companion actions, hardened S15 PhoneTrade & LuzHook cash/outfit fixes, vehicle catch-up smoothness & S11.2 PostFX tracer. F4 opens co-op card; F9 toggles ghost.": "LuzLink 0.19.1 Koop für zwei (Jason & Lucia, GTA VI 1.0.2.1): S1.11 6-stellige Räume & Freunde online, überarbeitetes 5-Tab-F4-Menü (inkl. Ablehnen-Buttons & EN/DE-Meldungen), EntitySync 512 & Polizei-/Kampf-Sync, S14 V2 Paar-/Begleiter-Aktionen, abgesichertes S15 PhoneTrade & LuzHook-Konto-/Outfit-Fixes, flüssiges Fahrzeug-Aufschließen & S11.2 PostFX-Tracer. F4 öffnet Koop-Karte; F9 Test-Geist.",
       "Co-op card": "Koop-Karte",
       "Chat with your partner": "Mit dem Mitspieler chatten",
       "Place a 3D world ping (S10.4)": "3D-Welt-Ping setzen (S10.4)",
@@ -459,6 +479,8 @@
       "Apply a cinematic colour grade, edge vignette and hop flash pulses during the 3-hop SkyCam flight (plus optional FX2 engine PostFX hash in LuzLink.ini).": "Legt während des 3-Sprung-SkyCam-Flugs einen cineastischen Farbfilter, Rand-Vignette und Hop-Lichtimpulse auf (plus optionalen FX2-PostFX-Hash in LuzLink.ini).",
       "SkyCam 3-hop whoosh audio (S11.2)": "SkyCam-3-Sprung-Whoosh-Ton (S11.2)",
       "Play synthesized 3-hop ascend, pan and descend whoosh audio cues during the SkyCam flight without touching game soundbanks.": "Spielt während des SkyCam-Flugs synthetisierte 3-Sprung-Aufstiegs-, Schwenk- und Abstiegs-Whoosh-Töne ohne Spiel-Soundbank-Risiko ab.",
+      "PostFX live hash tracer (S11.2)": "PostFX-Live-Hash-Tracer (S11.2)",
+      "Hook AnimPostFx_Play (0x00B2CB00) to capture real GTA VI character-switch PostFX hashes into LuzHook.log.": "Hookt AnimPostFx_Play (0x00B2CB00) und protokolliert echte GTA-VI-Charakterwechsel-PostFX-Hashes in LuzHook.log.",
       "Smooth alpha & fade transitions (S11.3)": "Sanfte Alpha-/Fade-Übergänge (S11.3)",
       "Smoothly fade the partner puppet in on spawn/re-entry and out on disconnect, with gentle screen transitions on revive, checkpoint and body restore.": "Blendet die Partner-Puppe beim Erscheinen/Wiedereintritt sanft ein und bei Verbindungsabbruch sanft aus, inkl. weicher Bildschirm-Übergänge bei Revive, Checkpoint und Figur-Rückkehr.",
       "Map & chat": "Karte & Chat",
@@ -821,6 +843,8 @@
       "Show driver swap, personal vehicle door lock and co-op ping whenever both players ride in the same shared vehicle.": "Zeigt Fahrersitz-Tausch, Privatfahrzeug-Türsperre und Beifahrer-Ping, sobald beide Spieler im selben Fahrzeug sitzen.",
       "Companion Wait/Follow orders (S14.2)": "Begleiter-Befehle Warten/Folgen (S14.2)",
       "Allow pausing and resuming fakepeer's autonomous 20 m companion follow directly from the S14 corner menu (H).": "Erlaubt das Pausieren und Fortsetzen des 20-m-Nachlaufens im Begleiter-fakepeer direkt aus dem S14-Menü (H).",
+      "Kiss & Hold Hands at close range (S14 V2)": "Küssen & Hände halten im Nahbereich (S14 V2)",
+      "Show synchronized Kiss and Hold Hands / Let Go actions at close unarmed range (<= 2.8 m) when calm.": "Zeigt synchronisiertes Küssen und Hände halten / Loslassen im nahen unbewaffneten Bereich (<= 2,8 m).",
       "Swap hold duration (S14.2)": "Haltezeit Tausch (S14.2)",
       "Hold duration in milliseconds for Role Swap and Driver Swap prompts.": "Haltezeit in Millisekunden für Rollentausch- und Fahrersitz-Tausch-Prompts.",
       "Revive hold duration (S14.2)": "Haltezeit Wiederbeleben (S14.2)",

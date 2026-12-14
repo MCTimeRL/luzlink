@@ -128,7 +128,7 @@ static void testPopulation() {
     {
         PopulationController pop;
         PopulationConfig cfg;
-        cfg.maxAmbient = 99;  // must clamp to kMaxAmbientBudget (32)
+        cfg.maxAmbient = 200;  // must clamp to kMaxAmbientBudget (160)
         pop.configure(cfg);
         CHECK(pop.config().maxAmbient == kMaxAmbientBudget);
 
@@ -390,10 +390,10 @@ static void testPopulation() {
         CHECK(gPop.mode() == PopulationMode::NearShared && gPop.suppressionActive());
         CHECK(hSync.census() == gSync.census() && gSync.census().count == 3);
 
-        // Separate to 180 m under 30% loss -> SplitLocal, ambient deleted, promoted car stays (hidden/owned)!
+        // Separate to 230 m (> 210 m leaveDist) under 30% loss -> SplitLocal, ambient deleted, promoted car stays (hidden/owned)!
         for (int i = 0; i < 90; ++i) {
             now += 40;
-            stepAll({180.f, 0, 0});
+            stepAll({230.f, 0, 0});
         }
         CHECK(hPop.mode() == PopulationMode::SplitLocal);
         CHECK(gPop.mode() == PopulationMode::SplitLocal && !gPop.suppressionActive());

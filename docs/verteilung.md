@@ -1,6 +1,6 @@
 # S12.8 & S12.9 · Kontrollierte Installation, Rauchtest & 1-Klick-Verteilung
 
-Stand 14.12.2026 · Paketversion **`0.18.1`** (`OV-06` vereinheitlicht)
+Stand 14.12.2026 · Paketversion **`0.19.1`** (`OV-06` vereinheitlicht)
 
 ## S12.9 · Kontrollierter Entwickler-Installer (`tools/install.ps1`)
 
@@ -18,10 +18,10 @@ Ablauf:
 ## S12.8 · 1-Klick-Paket für den Mitspieler (`tools/package.ps1`)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.18.1 -BuildDir build
+powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.19.1 -BuildDir build
 ```
 
-Erzeugt `dist\LuzLink-v0.18.1-win64.zip`, `dist\LuzLink-v0.18.1-component-win64.zip` + `dist\SHA256SUMS.txt` mit:
+Erzeugt `dist\LuzLink-v0.19.1-win64.zip`, `dist\LuzLink-v0.19.1-component-win64.zip` + `dist\SHA256SUMS.txt` mit:
 - **`Install-LuzLink.cmd`:** Findet den VODKA-`mods`-Ordner automatisch (`%LUZ_MODS%` oder `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`), prüft GTA VI Build `1794606036`, sichert Vorversionen nach `mods\_before-luzhook-<Zeit>`, installiert `LuzHook.dll`, `LuzLink.asi` & `LuzLink.luz.json` und trägt automatisch die eingehende Windows-Defender-Firewall-Regel **`LuzLink Co-op UDP (27314-27340)`** (privates Profil) ein.
 - **`Update-LuzLink.cmd`:** Aktualisiert ausschließlich die Binaries + Manifest bei geschlossenem Spiel; persönliche Einstellungen (`LuzLink.ini`, `personal-vehicle.ini`, `garage.ini`, `profile-*.json`) bleiben unberührt.
 - **`Uninstall-LuzLink.cmd`:** Entfernt `LuzLink.asi`, Manifest, Firewall-Regel und den admin-freien `HKCU\Software\Classes\discord-*`-URI-Handler (`S13.5`) spurlos; Spielstände und Backups bleiben geschützt.

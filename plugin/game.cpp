@@ -722,7 +722,7 @@ void Puppet::setVitals(const VitalsState& v) {
     haveVitals_ = true;
 }
 
-bool Puppet::pollHit(Entity local, uint32_t now, PuppetHit& out) {
+bool Puppet::pollHit(Entity local, uint32_t now, PuppetHit& out, Entity* damagerOut) {
     if (!alive()) return false;
     const bool byLocal =
         local.valid() && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(ped_, local, FALSE, FALSE) != FALSE;
@@ -733,6 +733,7 @@ bool Puppet::pollHit(Entity local, uint32_t now, PuppetHit& out) {
     out.timeMs = now;
     out.byLocalPlayer = byLocal;
     const Entity damager = byLocal ? local : ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY(ped_);
+    if (damagerOut) *damagerOut = damager;
     alignas(16) uint32_t weaponBuf[4] = {};
     if (damager.valid()) {
         const float dmg =
@@ -793,7 +794,8 @@ bool Puppet::applyVehicle(const VehicleState& v, Vec3 at, PuppetMode mode) {
     const VehicleProfile vprof = vehicleProfile(VehicleDetailController::classifyModel(v.model));
     if (!vprof.isAir && !vprof.isWater && ecs::canSetVehicleHandbrake(veh_)) VEHICLE::SET_VEHICLE_HANDBRAKE(veh_, FALSE);
     const Vec3 miss = v.pos - at;
-    const bool distant = !haveTarget_ || length(miss) > vprof.snapDistanceM;
+    const float dist = length(miss);
+    const bool distant = !haveTarget_ || dist > vprof.snapDistanceM;
     if (mode == PuppetMode::Teleport || distant) {
         if (mode != PuppetMode::Teleport && haveTarget_) snapped_ = true;
         place(veh_, v.pos, vehBias_);
@@ -801,8 +803,16 @@ bool Puppet::applyVehicle(const VehicleState& v, Vec3 at, PuppetMode mode) {
         ENTITY::SET_ENTITY_VELOCITY(veh_, toGame(v.vel));
         return true;
     }
+    // 1.3: gentle excess-only catch-up above 3.0 m so fast-driving cars converge before triggering mirror DESYNC,
+    // while < 3.0 m remains pure velocity driving so wheels spin naturally without sliding (T10c).
+    if (dist >= 3.0f) {
+        const float excess = dist - 2.5f;
+        const float nudge = std::min(0.65f, excess * 0.22f);
+        const Vec3 stepPos = at + miss * (nudge / dist);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(veh_, toGame(stepPos), TRUE, TRUE, FALSE, -1.f);
+    }
     Vec3 pull = miss * vprof.pullGain;
-    const float maxPull = vprof.isAir ? 14.f : 6.f;
+    const float maxPull = vprof.isAir ? 14.f : (dist >= 3.0f ? 9.f : 6.f);
     const float p = length(pull);
     if (p > maxPull) pull = pull * (maxPull / p);
     pull.z *= vprof.pullZScale;

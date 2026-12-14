@@ -98,6 +98,11 @@ public:
     // S14: pause/resume autonomous 20 m following on Ev::Interaction::CompanionHold.
     void setHold(bool hold);
     bool isHolding() const { return holdPosition_; }
+    // S14 V2: synchronized Kiss, Hold Hands (side-by-side walking) & Call Over.
+    void setHoldHands(bool on);
+    bool isHoldingHands() const { return holdHands_; }
+    void triggerKiss(uint32_t now);
+    void callOver();
 
     // Advances the companion simulation and populates outgoing Ped/Combat/Events.
     void tick(uint32_t now, CompanionOutput& out);
@@ -160,6 +165,9 @@ private:
     int8_t ridingSeat_ = kSeatNone;
     bool driverSwapHeld_ = false;
     bool holdPosition_ = false;
+    bool holdHands_ = false;
+    uint32_t kissUntilMs_ = 0;
+    bool callOverActive_ = false;
     uint32_t lastClaimSentMs_ = 0;
     uint32_t claimBlockedUntilMs_ = 0;
     uint32_t peerExitedVehAtMs_ = 0;

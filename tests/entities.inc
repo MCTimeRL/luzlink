@@ -369,4 +369,88 @@ static void testEntities() {
     const EntityStats st = a.stats();
     CHECK(st.total == 3 && st.visible == 3 && st.vehicles == 1 && st.peds == 2 && st.missions == 1 &&
           st.withAppearance == 2);
+
+    // 7. Police combat wire round-trip, priority-first publish(), and non-transferable active police.
+    {
+        Link ch, cg;
+        SimNet h2g(kNetProfiles[0], 91), g2h(kNetProfiles[0], 92);
+        uint32_t t = 9000;
+        ch.start(Link::Role::Host, 0, {11, 1, 1, kLinkVersion, 1, "h"}, t);
+        cg.start(Link::Role::Guest, 1, {22, 1, 1, kLinkVersion, 2, "g"}, t);
+        for (int i = 0; i < 40 && (ch.state() != Link::State::Connected || cg.state() != Link::State::Connected); ++i) {
+            t += 20;
+            ch.tick(t); ch.flush(t);
+            cg.tick(t); cg.flush(t);
+            for (auto& o : ch.outbox()) h2g.send(t, o.data);
+            ch.outbox().clear();
+            for (auto& o : cg.outbox()) g2h.send(t, o.data);
+            cg.outbox().clear();
+            std::vector<uint8_t> pkt;
+            while (h2g.receive(t, pkt)) cg.onPacket(1, pkt.data(), pkt.size(), t);
+            while (g2h.receive(t, pkt)) ch.onPacket(2, pkt.data(), pkt.size(), t);
+        }
+        CHECK(ch.state() == Link::State::Connected);
+
+        // Combat fields serialize/deserialize cleanly ONLY with kPedFlagCombat and reject unknown bits.
+        Description copDesc{Thing::Ped, 0x5E3DA4A4u};
+        EntityFrame copF{};
+        copF.timeMs = t;
+        copF.id = 77;
+        copF.model = copDesc.model;
+        copF.pos = {10, 20, 5};
+        copF.gait = Move::Run;
+        copF.pedFlags = kPedFlagCombat;
+        copF.combatFlags = kCombatFlagPolice | kCombatFlagShooting;
+        copF.combatTarget = CombatTarget::Peer;
+        copF.combatWeapon = 0x1B06D571u;
+        auto cb = entityPacket({Life::Create, 1, copDesc, copF}, true);
+        EntityMessage cdec;
+        CHECK(readEntity(cb, true, cdec));
+        CHECK(cdec.frame.combatFlags == (kCombatFlagPolice | kCombatFlagShooting) &&
+              cdec.frame.combatTarget == CombatTarget::Peer && cdec.frame.combatWeapon == 0x1B06D571u);
+        auto badCb = cb;
+        badCb[badCb.size() - 5] |= 0x08u;  // reserved bit inside packed combat byte
+        CHECK(!readEntity(badCb, true, cdec));
+
+        // Priority-first publish(): higher-NetId Interacted cop beats lower-NetId Ambient under reliable cap = 1.
+        EntitySync hp(true), gp(false);
+        Description ambVeh{Thing::Vehicle, 0xB160382E3F59FF92ull};
+        EntityFrame af{};
+        af.timeMs = t;
+        af.pos = {15, 0, 0};
+        for (int i = 0; i < 6; ++i) CHECK(hp.add(ambVeh, af, EntityPriority::Ambient) != 0);
+        const NetId copId = hp.add(copDesc, copF, EntityPriority::Interacted);
+        CHECK(copId != 0);
+        EntityConfig pcfg;
+        pcfg.maxReliablePerTick = 1;
+        pcfg.enterDist = 205.f;
+        pcfg.leaveDist = 225.f;
+        Pacer pacer;
+        hp.publish(ch, pacer, {0, 0, 0}, t, pcfg);
+        auto flushToGuest = [&]() {
+            t += 20;
+            ch.tick(t); ch.flush(t);
+            cg.tick(t); cg.flush(t);
+            for (auto& o : ch.outbox()) h2g.send(t, o.data);
+            ch.outbox().clear();
+            for (auto& o : cg.outbox()) g2h.send(t, o.data);
+            cg.outbox().clear();
+            std::vector<uint8_t> p;
+            while (h2g.receive(t, p)) cg.onPacket(1, p.data(), p.size(), t);
+            while (g2h.receive(t, p)) ch.onPacket(2, p.data(), p.size(), t);
+            for (const auto& d : cg.inbox()) gp.receive(cg, d, t, pcfg);
+            cg.inbox().clear();
+            for (const auto& d : ch.inbox()) hp.receive(ch, d, t, pcfg);
+            ch.inbox().clear();
+        };
+        flushToGuest();
+        // On the very first reliable slot (maxReliablePerTick=1), copId (Interacted) arrived ahead of all 6 Ambient vehicles!
+        CHECK(gp.find(copId) != nullptr && gp.items().size() == 1 &&
+              gp.find(copId)->frame.combatWeapon == 0x1B06D571u);
+        // Active police ped near Guest must never trigger proximity handoff Ask!
+        copF.pos = {45, 0, 0};
+        hp.update(copId, copF, false);
+        gp.evaluateHandoffs(cg, {45, 0, 0}, {0, 0, 0}, t + 5000, pcfg);
+        CHECK(!gp.find(copId)->asking);
+    }
 }

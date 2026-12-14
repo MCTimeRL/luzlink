@@ -196,7 +196,7 @@ public:
     // S2.7: partner vitals (kept invincible locally; dead halts movement without killing the ped).
     void setVitals(const VitalsState& v);
     // S2.7 / S5.6 hook: observes local hits on the invincible puppet without subtracting HP, clears last-damage state.
-    bool pollHit(Entity local, uint32_t now, PuppetHit& out);
+    bool pollHit(Entity local, uint32_t now, PuppetHit& out, Entity* damagerOut = nullptr);
     // S3.10: safely parks the puppet when partner is >320 m away (never deletes story leads / PERSCHAR),
     // or freezes it briefly while REQUEST_COLLISION_AT_COORD streams the ground on re-entry.
     void setPaused(bool paused);

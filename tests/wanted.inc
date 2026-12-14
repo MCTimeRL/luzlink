@@ -409,4 +409,28 @@ static void testWanted() {
         CHECK(csvH.find("ev_wanted_in,ev_wanted_out") != std::string::npos);
         CHECK(std::count(csvH.begin(), csvH.end(), ',') == std::count(csvR.begin(), csvR.end(), ','));
     }
+
+    // 7. Approaching Guest within visible police range (<= 240 m) sees Host's cops BEFORE coupling, while >240 m stays isolated.
+    {
+        WantedConfig cfg;
+        cfg.mode = WantedMode::Proximity;
+        cfg.radiusM = 120.f;
+        cfg.shareCops = true;
+
+        WantedSync host(true);
+        host.reset(true, 100);
+        auto mk = [&](uint32_t now, uint8_t stars, Vec3 pPos) {
+            WantedSample s;
+            s.now = now;
+            s.localStars = stars;
+            s.localPos = {0, 0, 10};
+            s.hasPeer = true;
+            s.peerPos = pPos;
+            return s;
+        };
+        auto cFar = host.tick(mk(100, 3, {300.f, 0, 10}), cfg);
+        CHECK(!host.coupled() && !cFar.shareHostCops);
+        auto cVis = host.tick(mk(200, 3, {210.f, 0, 10}), cfg);
+        CHECK(!host.coupled() && cVis.shareHostCops);
+    }
 }

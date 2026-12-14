@@ -250,6 +250,12 @@ std::vector<uint8_t> entityPacket(const EntityMessage& m, bool event) {
                     w.u16(f.vehicleId);
                     w.u8(static_cast<uint8_t>(f.seat));
                 }
+                if (f.pedFlags & kPedFlagCombat) {
+                    const uint8_t cf = static_cast<uint8_t>((f.combatFlags & kCombatFlagValidMask) |
+                                                            ((static_cast<uint8_t>(f.combatTarget) & 0x03u) << 4));
+                    w.u8(cf);
+                    w.u32(f.combatWeapon);
+                }
             }
             if (desc.kind == Thing::Vehicle) {
                 w.i16(q16(f.steering, 1.f / 32767));
@@ -348,6 +354,15 @@ bool readEntity(const std::vector<uint8_t>& data, bool event, EntityMessage& out
                     f.vehicleId = r.u16();
                     f.seat = static_cast<int8_t>(r.u8());
                     if (!f.vehicleId || f.seat < -1 || f.seat > 15) return false;
+                }
+                if (f.pedFlags & kPedFlagCombat) {
+                    const uint8_t cf = r.u8();
+                    if ((cf & ~(kCombatFlagValidMask | 0x30u)) != 0) return false;
+                    const uint8_t ct = static_cast<uint8_t>((cf >> 4) & 0x03u);
+                    if (ct >= static_cast<uint8_t>(CombatTarget::Count)) return false;
+                    f.combatFlags = static_cast<uint8_t>(cf & kCombatFlagValidMask);
+                    f.combatTarget = static_cast<CombatTarget>(ct);
+                    f.combatWeapon = r.u32();
                 }
             }
             if (m.desc.kind == Thing::Vehicle) {

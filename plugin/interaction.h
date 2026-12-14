@@ -50,6 +50,7 @@ public:
     void setMaxRangeM(float m);
     void setVehicleContext(bool on);
     void setCompanionOrders(bool on);
+    void setCoupleActions(bool on);
     void setHoldSwapMs(uint32_t ms);
     void setHoldReviveMs(uint32_t ms);
 
@@ -57,6 +58,11 @@ public:
     const InteractionFrame& frame() const { return resolver_.frame(); }
     const InteractionStats& stats() const { return resolver_.stats(); }
     bool companionHolding() const { return resolver_.companionHolding(); }
+    bool holdingHands() const { return resolver_.holdingHands(); }
+    void setHoldingHands(bool on) { resolver_.setHoldingHands(on); }
+    bool kissing(uint32_t nowMs) const { return resolver_.kissing(nowMs); }
+    void startKissWindow(uint32_t nowMs) { resolver_.startKissWindow(nowMs); }
+    bool takeHoldHandsAutoBroken() { return resolver_.takeHoldHandsAutoBroken(); }
 
     // Script-fiber tick: polls native target entity, suppresses vanilla TALK/TAUNT on puppet, resolves context & actions.
     InteractionTickOutput tick(const InteractionInput& baseIn, const InteractionKeyState& keys, Entity puppetPed,
@@ -74,8 +80,9 @@ private:
     bool queryNativeTarget(int playerId, Entity puppetPed) const;
     void applyVanillaPromptOverride(int playerId, Entity puppetPed, bool focused, bool hide);
     void restoreGlobalSuppressedPrompts(int playerId);
-    void syncNativePrompts(Entity puppetPed, InteractionContext ctx);
-    void pollNativePromptTriggers(InteractionTickOutput& out);
+    void syncNativePrompts(Entity puppetPed, InteractionContext ctx, bool nativeUiActive);
+    void pollNativePromptTriggers(InteractionTickOutput& out, uint32_t nowMs);
+    void applyTriggeredSideEffects(InteractionAction act, uint32_t nowMs);
 
     std::wstring ini_;
     InteractionContextResolver resolver_;
@@ -89,9 +96,11 @@ private:
     std::vector<uint32_t> pedSuppressedHashes_;
     std::vector<uint32_t> globalSuppressedHashes_;
 
-    // Tracked native _UI_PROMPT_* handles (only registered when style==Native or verified GXT hash exists).
+    // Tracked native _UI_PROMPT_* handles (re-synced whenever variable slots or target entity change).
     InteractionContext promptCtx_ = InteractionContext::None;
+    uint64_t promptSig_ = 0;
     Entity promptEntity_{};
+    bool dumpedPromptsOnce_ = false;
     struct NativePromptSlot {
         int handle = 0;
         InteractionAction action = InteractionAction::None;

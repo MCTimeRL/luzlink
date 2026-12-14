@@ -14,7 +14,7 @@
 ![Spielversion](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.18.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)
+[![LuzLink für Windows herunterladen](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20F%C3%9CR%20WINDOWS-0.19.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)
 
 [Features](#features) · [Screenshots](#screenshots) · [Schnellstart](#schnellstart) · [Steuerung](#steuerung) · [Versionen](#versionen) · [Mitmachen](#mitmachen) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.18.1 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.18.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA (gebündelte `LuzHook.dll` auf beiden PCs mitaktualisieren). Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
+> **LuzLink 0.19.1 ist ein Release Candidate.** Ihr braucht beide dieselbe Nebenversion (`0.19.x`) und GTA VI `1.0.2.1` (Build `1794606036`) unter VODKA (gebündelte `LuzHook.dll` auf beiden PCs mitaktualisieren). Sichert vorher eure Spielstände. Ein kompletter Durchlauf auf zwei PCs ist noch nicht bestätigt, und genau dafür brauchen wir [eure Testberichte](#testen).
 
 ---
 
@@ -115,7 +115,7 @@ Direktverbindung, AES-256-GCM-Verschlüsselung und ein sechsstelliger Code zum V
 
 ## ✨ Features
 
-Alles hier steckt in **0.17.0**. Die Markierung zeigt, wie weit ein Feature belegt ist:
+Alles hier steckt in **0.19.1**. Die Markierung zeigt, wie weit ein Feature belegt ist:
 
 | Zeichen | Bedeutung |
 |:---:|---|
@@ -129,16 +129,17 @@ Alles hier steckt in **0.17.0**. Die Markierung zeigt, wie weit ein Feature bele
 | | Feature |
 |:---:|---|
 | ✅ | Eigener verschlüsselter, zuverlässiger UDP-Kanal (AES-256-GCM), der Paketverlust wegsteckt |
-| ✅ | **F4-Koop-Karte** mit Sitzung, Verbindung (inkl. **Versionshinweise / Release Notes im Menü**), Diagnose und Einstellungen |
+| ✅ | **F4-Koop-Karte** mit fünf Tabs **Spielen · Koop · Verbindung** (inkl. **Versionshinweise im Menü**) · **Einstellungen · Diagnose** + Ablehnen-Buttons für Einladungen |
 | ✅ | **Vorab-Checkliste** beim ersten Verbinden: Speicherhinweis, Schnellspeichern im Spiel, 1-Klick-Backup & 2-Stufen-Unlock |
 | ✅ | Versions- und Mod-Check beim Verbinden: Unterschiede werden benannt, statt abzustürzen |
 | ✅ | Pause-Erkennung: Der Partner sieht, dass du pausierst, und eine unterbrochene Sitzung lässt sich fortsetzen |
 | ✅ | Senderate, die sich an euren Upload anpasst |
+| 🧪 | **6-stellige Räume & Freunde online (`S1.11`)**: Raumcode über BitTorrent-DHT + LAN teilen (ohne eigenen Server) oder direkt über DPAPI-Freundesliste mit Live-Online-Status & 1-Klick-Anfrage beitreten |
 | 🧪 | **Einladungscodes** (`LZ-…`) und Antwortcodes (`LR-…`): kein IP-Abtippen |
 | 🧪 | Automatische **LAN-Suche** |
 | 🧪 | Router-Port öffnen (UPnP / NAT-PMP), Hole-Punching, IPv6 und optional ein eigenes Relay |
 
-Details: [Verbinden](docs/verbinden.md) · [Kanal](docs/kanal.md) · [Handshake](docs/handshake.md) · [Bandbreite](docs/bandbreite.md)
+Details: [Räume & Freunde](docs/raeume.md) · [Verbinden](docs/verbinden.md) · [Kanal](docs/kanal.md) · [Handshake](docs/handshake.md) · [Bandbreite](docs/bandbreite.md)
 
 </details>
 
@@ -152,13 +153,13 @@ Details: [Verbinden](docs/verbinden.md) · [Kanal](docs/kanal.md) · [Handshake]
 | ✅ | **Rollentausch**: nebeneinander **T** halten |
 | ✅ | Dein Partner geht, rennt und sprintet durch deine Welt |
 | ✅ | **Null-Lag-Namensschild** über deinem Partner (Live-GPU-Kameraprojektion, 0,00 ms Skriptlast) |
-| 🧪 | **Ziel-Fokus-Menü (`S14`)**: Partner anvisieren (`RMB`/`LT`) für Rollentausch, Grüßen, `500 $`, Medkit, Revive, Fahrersitz & 1-Zeilen-Auto-Pille (unterdrückt Vanille-`TALK`/`TAUNT`, nativer GXT-Text-Hook) |
+| 🧪 | **Ziel-Fokus-Menü (`S14` + `S14 V2`)**: Partner anvisieren (`RMB`/`LT`, `4–30 m`) für Rollentausch, **Küssen**, **Hände halten** (Nebeneinander-Gehen), **Herrufen**, Grüßen, `500 $`, Medkit, Revive, Fahrersitz & 1-Zeilen-Auto-Pille (unterdrückt Vanille-`TALK`/`TAUNT`, native GXT-Prompts) |
 | 🧪 | Springen, Klettern, Schwimmen, Tauchen, Deckung, Leitern und Ragdoll |
 | 🧪 | Gesten, Handy-Pose und Szenario-Animationen |
 | 🧪 | Kopfbewegung und Augenkontakt |
 | 🧪 | Gesprochene Sätze aus dem Mund der Partnerfigur |
 | 🧪 | Outfits, Dreck, Nässe, Schweiß und Blut |
-| 🧪 | Balken für Leben, Rüstung und Ausdauer, Trefferblitz und Todesmeldungen |
+| ✅ | Balken für Leben, Rüstung und Ausdauer, Trefferblitz und Todesmeldungen |
 
 Details: [Rollen](docs/rollen.md) · [Eigene Figur](docs/figur.md) · [Bewegung](docs/bewegung.md) · [Animationen](docs/animationen.md) · [Blick](docs/blick.md) · [Stimme](docs/stimme.md) · [Aussehen](docs/aussehen.md) · [Vitalwerte](docs/vitalwerte.md)
 
@@ -172,7 +173,7 @@ Details: [Rollen](docs/rollen.md) · [Eigene Figur](docs/figur.md) · [Bewegung]
 |:---:|---|
 | ✅ | Die Uhrzeit des Hosts |
 | 🧪 | Wetter |
-| 🧪 | Geteilte Fahrzeuge und Figuren (**bis 256 Entities/Seite, 96 Ambient @ 150 m** via lockfreiem 16-Slice-Scanner) mit klarer Besitzübergabe |
+| 🧪 | Geteilte Fahrzeuge und Figuren (**bis 512 Entities/Seite, 160 Ambient** via lockfreiem 16-Slice-Scanner `384` Treffer/Art) mit Zweiphasen-Priorität & Polizei-/Kampf-Sync |
 | 🧪 | Derselbe Verkehr und dieselben Passanten, wenn ihr nah beieinander seid |
 | 🧪 | Gemeinsame Fahndungssterne und Polizei ohne doppelte Streifen |
 | 🧪 | Türen und Tore |
@@ -180,7 +181,7 @@ Details: [Rollen](docs/rollen.md) · [Eigene Figur](docs/figur.md) · [Bewegung]
 | 🧪 | Explosionen und Feuer ohne endlose Kettenreaktionen |
 | 🧪 | Tiere, auch Vögel und Raubtiere |
 | 🧪 | Karten- und Innenraum-Änderungen aus dem Spiel des Hosts |
-| 🧪 | Weit auseinander unterwegs: Das Entfernungs-Streaming sichert die Partnerfigur und hält sie auf der Karte |
+| ✅ | Weit auseinander unterwegs: Das Entfernungs-Streaming sichert die Partnerfigur und hält sie auf der Karte |
 
 Details: [Entities](docs/entities.md) · [Verkehr](docs/verkehr.md) · [Fahndung](docs/fahndung.md) · [Türen und Pickups](docs/welt-props.md) · [Explosionen](docs/explosionen.md) · [Tiere](docs/tiere.md) · [Weltzustand](docs/weltzustand.md) · [Streaming](docs/streaming.md)
 
@@ -277,13 +278,13 @@ Details: [Spielstandübertragung](docs/story.md) · [Story-Koop](docs/story-coop
 
 | | Feature |
 |:---:|---|
-| 🧪 | Jeder macht sein Ding: Innenräume und Nebenaktivitäten, während der andere etwas anderes tut |
+| ✅ | Jeder macht sein Ding: Innenräume und Nebenaktivitäten, während der andere etwas anderes tut |
 | 🧪 | Per Himmelskamera zum Partner fliegen |
 | 🧪 | **Unabhängige Dual-Wegpunkte** für Host und Gast, gleichzeitig auf Karte und Minimap sichtbar |
 | 🧪 | **Beifahrer-Minimap-Navi**: Im Auto des Fahrers wird dessen GPS-Route mit Pille übernommen und beim Aussteigen dein eigenes Ziel wiederhergestellt |
 | 🧪 | **Klickbare Pause-Karte**: Klick auf den Partnerpunkt folgt live, Klick auf seinen Zielpunkt übernimmt die Route; HUD blendet auf der Karte sauber aus |
 | 🧪 | **3D-Pings** mit **B**; ein markiertes Auto behält den Marker beim Fahren. Doppelt drücken warnt vor Gefahr |
-| 🧪 | Pfeile am Bildschirmrand, wenn der Partner außer Sicht ist |
+| ✅ | Pfeile am Bildschirmrand, wenn der Partner außer Sicht ist |
 | 🧪 | Textchat im Spiel mit **Y** |
 
 Details: [Karte, Pings und Chat](docs/comms.md) · [Karten-UI & Wegpunkte](docs/karte-ui.md) · [Fokus-Menü](docs/interaktionen.md) · [Innenräume und Aktivitäten](docs/presence.md)
@@ -315,10 +316,10 @@ Sprachchat übernimmt bewusst Discord. Details: [Discord](docs/discord.md) · [P
 |:---:|---|
 | ✅ | Geist-Modus (**F9**): die eigene Bewegung abspielen, ganz ohne zweiten PC |
 | ✅ | Hot-Reload beim Entwickeln |
-| 🧪 | Diagnose-Tab mit Ping, Datenverkehr, Frame-Zeit und CSV-Netzlog |
-| 🧪 | Desync-Erkennung mit automatischem Neuabgleich |
+| ✅ | Diagnose-Tab mit Ping, Datenverkehr, Frame-Zeit und CSV-Netzlog |
+| ✅ | Desync-Erkennung mit automatischem Neuabgleich |
 | 🧪 | Aufnahme, Wiedergabe und simulierte schlechte Leitungen |
-| 🧪 | Skripte für Installation, Update und Deinstallation per Doppelklick |
+| ✅ | Skripte für Installation, Update und Deinstallation per Doppelklick |
 
 Details: [Diagnose](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulierter Partner](docs/begleiter.md) · [Verteilung](docs/verteilung.md)
 
@@ -326,8 +327,9 @@ Details: [Diagnose](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulierte
 
 ### 🔭 Live-Testfokus
 
-Steckt ab **`0.17.0`** komplett im Paket und wartet auf die gemeinsame Spielprobe ([Ablauf in live-tests.md](docs/live-tests.md)):
+Steckt ab **`0.19.1`** komplett im Paket und wartet auf die gemeinsame Spielprobe ([Ablauf in live-tests.md](docs/live-tests.md)):
 
+- [ ] **Räume, Freunde online & 5-Tab-F4-Menü (`R1–R12`, `S1.11`)**: 6-stellige BitTorrent-DHT-/LAN-Räume, DPAPI-Freundesliste mit Online-Status, Ablehnen-Buttons sowie `EntitySync 512` & Polizei-/Kampf-Sync prüfen ([Räume-Doku](docs/raeume.md))
 - [ ] **In-Game-Handy- & Cross-Save-Handelsbrücke (`PT15-01`–`PT15-06`, Port `27340`)**: `BuckMe Koop`, `$0`-Fallback, Bar-Übergabe, Waffen-/Aufsatz-/Munitions-Treuhand, Rollback und `LuzLink`/`LuzMenu`-Kacheln im Spiel prüfen ([Konzept](docs/handy-bruecke.md) · [Analyse](docs/research/handy.md))
 - [ ] **Zwei-PC- & Begleiter-Abnahme (`FIX24`–`FIX27`, `IN14-01..06`, `UI16-01..07`, `PF01`)**: Nachtests aller Features und Korrekturen im [Test-Tracker](docs/ingame-tests.md)
 
@@ -375,7 +377,8 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 
 | Version | Datum | Höhepunkte |
 |---|---|---|
-| **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** · aktuell | 14.12.2026 | Ruckelfreie Multi-Tick-`AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) gegen 50–700-ms-Verkehrs-/Tausch-Hänger, Geister-Cleanup (`pollSpawn(0, nullptr)` + Typ-Scan-Fix), `fakepeer --scenario stress` (`24` Autos/Passanten im Wechsel) & `LT1`-Prüfplan (`8.394` Checks, `34/34` UDP-Suiten, `499/499` YSC-Natives über `83` Dateien) |
+| **[0.19.1](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)** · aktuell | 14.12.2026 | **`S1.11` 6-stellige Räume & Freunde online**, überarbeitetes **5-Tab-F4-Menü** (+ Ablehnen-Buttons, `Card::K uint16_t`, ~50 EN/DE-Meldungen), **`EntitySync` 512 & Polizei-/Kampf-Sync** (Zweiphasen-Priorität, `160` Ambient), **`S14 V2`** Küssen/Hände halten/Herrufen & GXT-Prompts, **3rd-Person-`PhoneTrade`-Fix & `LuzHook`-Konto-/Outfit-Härtung** (`LuzHook.dll` `2.242.048` B), **`S11.2` PostFX-Tracer** & flüssiges Auto-Aufschließen (**`12.279` Checks, `35/35` UDP-Suiten, `500/500` YSC-Natives über `84` Dateien**) |
+| **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** | 14.12.2026 | Ruckelfreie Multi-Tick-`AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) gegen 50–700-ms-Verkehrs-/Tausch-Hänger, Geister-Cleanup (`pollSpawn(0, nullptr)` + Typ-Scan-Fix), `fakepeer --scenario stress` (`24` Autos/Passanten im Wechsel) & `LT1`-Prüfplan (`8.394` Checks, `34/34` UDP-Suiten, `499/499` YSC-Natives über `83` Dateien) |
 | **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** | 14.12.2026 | Outfit/Haare/Farbe/Nägel (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), getrenntes Fahrzeug-`presetHash` (`+0x2E4`), asynchrone Spawns (`beginSpawn*`/`pollSpawn`), Polizei-/Missions-Parität & Schalldämpfer-Sync, `32` Welt-Blips & `240` IPLs, Charakter-`voiceHash` + echte GXT-Untertitel, Hand-Props & flüssiges Gehen (`8.394` Checks, `34/34` UDP-Suiten, `499/499` YSC-Natives) |
 | **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** | 13.12.2026 | Robustes `Strg+V` / `Umschalt+Einfg` / `Enter`-Auto-Paste + Umbruch-`codeIn`, direkte Host-IP-Anzeige (`Öffentlich`/`LAN`), Firewall `Privat & Öffentlich`, Rad/Deg-Fahrzeugrotation & ±180°-Wrap, `477/477` YSC-Natives (`IS_PED_DUCKING`-Blacklist), VODKA `getGameBase()` für `S14`-GXT/Viewport & ruhiges Grüßen (`8.346` Checks, `34/34` UDP-Suiten) |
 | **[0.16.2](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)** | 13.12.2026 | Gehärteter S8-Story-Koop: deterministischer ASLR-freier `flowDigest`, echte `getSavesPath`/`getSaveBackups`-Gast-Save-Rückkehr, Preflight `mods\Luz\saves`, `> 120 m & > 160 m/s` Checkpoint-Schutz, Solo-Protagonist- & Blip-Guard (`8.344` Checks, `34/34` UDP-Suiten) |
@@ -385,15 +388,15 @@ Entwicklertasten und alle Einstellungen stehen im [technischen Leitfaden](DEVELO
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13.12.2026 | Deutlich mehr Story-Koop, Einladungscodes, Discord, automatischer Neuabgleich, 1-Klick-Installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13.12.2026 | Erster öffentlicher Release Candidate: verschlüsselter Kanal, Rollen, gemeinsame Welt, Gesten, Vitalwerte |
 
-[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.18.1](https://github.com/acuteflower/luzlink/releases/download/v0.18.1/SHA256SUMS.txt)
+[Ganze Versionsgeschichte](docs/releases.de.md) · [Ausführliches Changelog](CHANGELOG.md) · [Prüfsummen für 0.19.1](https://github.com/acuteflower/luzlink/releases/download/v0.19.1/SHA256SUMS.txt)
 
 <a name="bekannte-probleme"></a>
 
-### ⚠️ Bekannte Probleme & offene Nachtests (`0.18.1`)
+### ⚠️ Bekannte Probleme & offene Nachtests (`0.19.1`)
 
-Gefunden in früheren `0.14.0`–`0.17.0`-Tests. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`), die `0.18.0`-Paritätsfixes sowie die `0.18.1`-`AsyncSpawn`-/Geister-Cleanup-Fixes stecken komplett in `0.18.1`**; die offizielle 2-PC-Abnahme auf `0.18.1`, `LT1` und `PT15`-Tests stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Gefunden in früheren `0.14.0`–`0.17.0`-Tests. **Die Korrekturen `FIX24`–`FIX27` (`OV-24`–`OV-27`), das `0.18.0`/`0.18.1`-Paritäts-/AsyncSpawn-Paket sowie `0.19.1` (Räume/Freunde, `EntitySync 512`/Polizei-Kampf, `S14 V2`, `PhoneTrade`-3rd-Person-Schutz & `LuzHook`-Konto-/Outfit-Härtung) stecken komplett in `0.19.1`**; die offizielle 2-PC-Abnahme auf `0.19.1`, `R1–R12`, `LT1` und `PT15`-Tests stehen noch aus, siehe [Test-Übersicht](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Stand in `0.18.1` | Kurzfassung |
+| ID | Stand in `0.19.1` | Kurzfassung |
 |---|---|---|
 | FIX24 | Fix gebaut (Nachtest offen) | `6000 ms`-Einstiegsfenster & Sitzprüfung nach Türöffnen |
 | FIX25 | Fix gebaut (Nachtest offen) | Blip-Style auf verifiziertes `0x1857A152` umgestellt |

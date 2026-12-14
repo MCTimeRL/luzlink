@@ -10,6 +10,7 @@
 #include "luzlink/connect.h"
 #include "luzlink/diag.h"
 #include "luzlink/portmap.h"
+#include "luzlink/room.h"
 #include "luzlink/udp.h"
 
 namespace luzlink {
@@ -18,6 +19,8 @@ struct NetOptions {
     bool lan = true, upnp = true, ipv6 = true;  // [net] lan=, upnp=, ipv6=
     std::string stun;                           // [net] stun=: "" the public defaults, "off", or "host:port,…"
     std::string relay;                          // [net] relay=host:port of one's own tools/relay.py
+    // S1.11: [net] dht= "" the public BitTorrent DHT routers, "off", or "host:port,…" (a DHT of one's own).
+    std::string dht;
 };
 
 // What the card and the diagnostics show.
@@ -38,6 +41,9 @@ struct MeetInfo {
         bool compatible = true;  // same protocol
     };
     std::vector<LanHost> lan;
+    // S1.11: the room (docs/raeume.md).
+    bool room = false, roomHost = false, roomFound = false, dhtReady = false;
+    RoomFinder::Info roomInfo;
 };
 
 class Meeting {
@@ -56,6 +62,14 @@ public:
     void host(Link& link, uint16_t port, bool keepKey, bool dualStack, const Beacon& about, uint32_t now);
     // Joining with a code: STUN and, for the return code, this PC's addresses. RELAY from the code, or 0.
     void guest(const Fingerprint& fp, Addr relay, uint16_t port, bool dualStack, uint32_t now);
+    // S1.11, after host(): the room with KEY is open (the DHT, answers to probes, knocks).
+    void hostRoom(const RoomKey& key, uint32_t now);
+    // S1.11: a guest looks for the room with KEY: STUN and the DHT, probes, the LAN.
+    void seekRoom(const RoomKey& key, uint16_t port, bool dualStack, uint32_t now);
+    // S1.11, guest: the host answered. Its invite code and the way that answered; false when there is none yet.
+    bool roomFound(std::string& invite, Addr& from) const;
+    // S1.11, guest: joining with the answered code: as guest() but the room stays as it is.
+    void roomJoined(const Fingerprint& fp, Addr relay, uint32_t now);
     // The session ends. The router keeps the port open (another host() follows) unless release().
     void end();
     void release();    // the port mapping back to the router (on leaving)
@@ -71,6 +85,12 @@ public:
     void listen(bool want, uint32_t now);
 
     const MeetInfo& info(uint32_t now);
+    // S1.11b: the invite code while hosting (empty while it is put together, or not hosting).
+    std::string inviteCode(uint32_t now) const {
+        return conn_.role() == Connector::Role::Host ? conn_.inviteCode(now) : std::string();
+    }
+    // S1.11b friends online: the DHT start nodes, resolved once on a worker. True (and OUT) once they are known.
+    bool dhtNodes(std::vector<Addr>& out);
     // The plugin is going away: the workers give up between steps.
     static void stopWorkers();
 
@@ -84,7 +104,12 @@ private:
     std::wstring dir_, ini_;
     NetOptions opt_;
     Connector conn_;
+    RoomFinder room_;
+    std::vector<Addr> stunAddrs_;  // kept for roomJoined
+    bool dualStack_ = false;
     std::shared_ptr<Job> job_;
+    std::shared_ptr<Job> dhtJob_;  // S1.11b
+    std::vector<Addr> dhtKnown_;
     PortMapping mapping_;
     uint32_t renewAt_ = 0;
     uint16_t port_ = 0;

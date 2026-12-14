@@ -379,11 +379,12 @@ bool CombatSync::allowSendHit(uint32_t now) {
 }
 
 void CombatSync::queueLocalHit(DamageTarget target, NetId netId, uint32_t weapon, int32_t bone, float rawDamage,
-                               Vec3 hitPos, Vec3 impulse, bool isMelee, bool isTakedown, uint32_t /*now*/) {
+                               Vec3 hitPos, Vec3 impulse, bool isMelee, bool isTakedown, uint32_t /*now*/,
+                               bool npcHostile) {
     if (!cfg_.damageEnabled || !std::isfinite(rawDamage) || rawDamage <= 0.f) return;
     if (target == DamageTarget::None) return;
     if (target == DamageTarget::Partner) {
-        if (!effectiveFriendlyFire()) {
+        if (!npcHostile && !effectiveFriendlyFire()) {
             stats_.friendlyFireBlocked++;
             return;
         }
@@ -396,7 +397,7 @@ void CombatSync::queueLocalHit(DamageTarget target, NetId netId, uint32_t weapon
     if (isHeadshotBone(bone)) flags |= kDmgFlagHeadshot;
     if (isMelee) flags |= kDmgFlagMelee;
     if (isTakedown) flags |= kDmgFlagTakedown;
-    if (target == DamageTarget::Partner) flags |= kDmgFlagFriendlyFire;
+    if (target == DamageTarget::Partner) flags |= npcHostile ? kDmgFlagNpcHostile : kDmgFlagFriendlyFire;
 
     // Aggregate multiple hits within the same tick onto the same target (e.g. shotgun pellets at ~19 Hz).
     for (auto& a : aggHits_) {
@@ -538,8 +539,9 @@ void CombatSync::onDamageEvent(const DamageEvent& ev, uint32_t /*now*/) {
     const bool takedown = (ev.flags & kDmgFlagTakedown) != 0;
 
     if (ev.target == DamageTarget::Partner) {
-        // Defense-in-depth (S5.9): verify friendly fire locally even if sender thought it was on.
-        if (!effectiveFriendlyFire()) {
+        const bool npcHostile = (ev.flags & kDmgFlagNpcHostile) != 0;
+        // Defense-in-depth (S5.9): verify friendly fire locally for player hits; host NPC hits relay cleanly.
+        if (!npcHostile && !effectiveFriendlyFire()) {
             stats_.friendlyFireBlocked++;
             return;
         }
@@ -551,6 +553,7 @@ void CombatSync::onDamageEvent(const DamageEvent& ev, uint32_t /*now*/) {
         ord.headshot = headshot;
         ord.melee = melee;
         ord.takedown = takedown;
+        ord.npcHostile = npcHostile;
         ord.hitPos = ev.hitPos;
         ord.impulse = ev.impulse;
         pending_.partnerDamage.push_back(ord);

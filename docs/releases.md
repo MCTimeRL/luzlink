@@ -6,6 +6,18 @@ LuzLink was built in a very short, very busy stretch. Versions marked **release*
 
 Both players need the same major and minor version.
 
+## 0.19.1 · `S1.11` Rooms & Friends Online, 5-Tab F4 Card, `EntitySync` 512 / Police Combat, `S14 V2` & `S15`/`LuzHook` Hardening
+
+**Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1) *(requires `0.19.x` + bundled `LuzHook.dll` on both PCs)*
+
+- 🧩 **`S1.11` 6-Digit Rooms, Persistent Friends Online & Redesigned 5-Tab F4 Card (`core/room.*`, `core/friendnet.*`, `plugin/rooms.cpp`, `plugin/card.*`, `docs/raeume.md`)**: create/join sessions with 6-digit codes exchanged live via read-only BitTorrent DHT (`"ro":1`, BEP 5) + LAN broadcast (`Packet 0x16 Room` subbytes 1–7, KRPC `'d'`, `Ev::Friend = 35`), persist up to 32 DPAPI-protected friends in `friends.dat` with live online/hosting presence & 1-click Join/Request/Invite actions, plus a redesigned 5-tab F4 card (**Play · Co-op · Connection · Settings · Diagnostics**), invite decline actions (`Mission`/`Presence`/`Property`), `Card::K` widened to `uint16_t`, and ~50 EN/DE bilingual status notifications
+- 🛡️ **`EntitySync` 512, Two-Pass Priority Scheduling & Police/Hostile Combat Sync (`core/entities.*`, `core/population.*`, `core/wanted.*`, `core/damage.*`, `plugin/shared.*`, `plugin/ghost.cpp`, `plugin/damage.cpp`, `plugin/wanted.cpp`, `plugin/safe_ecs.h`)**: raises entity sync pool to `512` per side (`160` ambient, `384` `SwissWorldScanner` hits/kind, `240/265 m` population distances), schedules high-priority `Interacted`/`Mission`/`PlayerVehicle`/police entities ahead of ambient traffic, adds `kCombatFlagPolice` / `kCombatFlagShooting` / `CombatTarget` + hostile NPC hit sync (`kDmgFlagNpcHostile`), and smooths vehicle catch-up nudging (`>= 3.0 m` excess-only in `Puppet::applyVehicle`)
+- 💑 **`S14 V2`, `S15` PhoneTrade, `LuzHook` & `S11.2` Presentation (`core/interaction.*`, `core/companion.*`, `plugin/phonetrade.cpp`, `plugin/gxt_hook.*`, `..\luzhook\src\cash.cpp`, `..\luzhook\src\outfit.cpp`)**: adds close-range `Kiss`, `HoldHands` (side-by-side walk), `CallOver`, distance bands (`4–30 m`), `FlyToPartner`/`PingPartner`/`OpenBuckMe`/`BoardTogether`/`RobberySignal` & GXT prompt labels; fixes 3rd-person `nativePhoneRunning` overlay gating + stale cash resets; adds `LuzHook` SEH Swiss-table cash lookup & bank slot hashes + removes blacklisted `VI_REQUEST_PED_OUTFIT_ASYNC` fallback; adds live `AnimPostFx_Play` hash tracer (`[hud] skycam_postfx_trace`)
+- ✅ **In-game confirmed milestones updated (`README`, `docs/ingame-tests.md`)**: Health/armour/stamina/death (`V01–V05`), distance streaming (`STREAM-ST01..04`), independent interiors/activities (`PR02`, `PR04`), edge compass arrows (`CH11`), diagnostics tab & CSV (`D01`, `D02`, `D04`), auto/manual desync resync (`RS01`, `RS02`), and 1-click install/update/uninstall scripts (`IN01`, `IN02`)
+- `kLinkVersion = 0x001301` (`0.19.1`), Discord RPC (`v0.19`), **`12,279` core checks (`0` failed)**, **`35/35` UDP suites `ALL PASSED`**, **`500/500` YSC-confirmed natives across `84` files (`1,566` call sites, `0` warnings)**, manifest `18` pages / `448` `i18n.de` keys, `LuzLink.asi` (`4,632,064` B), bundled `LuzHook.dll` (`2,242,048` B, `9/9` `luzhook\tools\test.ps1` `all passed`)
+
+**Known issues / retests:** see the [README](../README.md#known-issues).
+
 ## 0.18.1 · Frame-smooth `AsyncSpawn` & `beginGiveWeapon`, orphan cleanup & `stress` test
 
 **Release candidate** · 14 December 2026 · [Download](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1) *(wire-compatible with `0.18.x`; update bundled `LuzHook.dll` on both PCs)*

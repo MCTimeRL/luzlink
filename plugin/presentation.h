@@ -8,6 +8,7 @@
 #include <string>
 
 #include "game.h"
+#include "gxt_hook.h"
 #include "luzlink/presentation.h"
 
 namespace luzlink::game {
@@ -19,6 +20,7 @@ public:
         PresentationStats stats;
         PresentationOverlay overlay;
         uint8_t previewKindIndex = 0;
+        GxtTextHook::PostFxTraceSnapshot postFxTrace;
     };
 
     void load(const std::wstring& iniPath);
@@ -30,6 +32,8 @@ public:
     void setSkyCamFx(bool on, const std::wstring& iniPath);
     void setSkyCamSound(bool on, const std::wstring& iniPath);
     void setTransitions(bool on, const std::wstring& iniPath);
+    void setSkyCamPostFxTrace(bool on, const std::wstring& iniPath);
+    bool applyTracedPostFxHash(const std::wstring& iniPath, uint32_t* outHash = nullptr, int32_t* outLayer = nullptr);
 
     // S11.3 triggers called from Ghost / Downed / StoryCoop / Streaming.
     void onPuppetAppeared(uint32_t now, Puppet& puppet);
@@ -59,6 +63,7 @@ private:
     PresentationEngine engine_{};
     bool postFxStarted_ = false;
     uint32_t activePostFxHash_ = 0;
+    int32_t activePostFxLayer_ = -1;
     bool nativeFadeActive_ = false;
     uint8_t previewKindIndex_ = 0;
 };

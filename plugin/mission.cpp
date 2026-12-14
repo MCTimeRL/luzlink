@@ -10,6 +10,12 @@
 
 namespace luzlink::game {
 namespace {
+// Popups follow the Windows UI language, like Ghost::say callers in ghost.cpp.
+bool uiGerman() {
+    static const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    return de;
+}
+const char* ui(const char* en, const char* de) { return uiGerman() ? de : en; }
 
 constexpr uint32_t kBuild1021 = 1794606036u;
 // Verified GTA VI 1.0.2.1 (Build 1794606036) natives & global RVA (docs/research/mission.md).
@@ -214,11 +220,11 @@ bool MissionController::sendFlightInvite(uint32_t now, const NotifyFn& notify) {
     const Entity me = activeLocalPed();
     const Vec3 pos = exists(me) ? posOf(me) : sync_.missionAnchor();
     if (!sync_.active()) {
-        if (notify) notify("Aktuell läuft keine Host-Mission für eine Einladung", true, 2);
+        if (notify) notify(ui("No host mission running to invite to", "Aktuell läuft keine Host-Mission für eine Einladung"), true, 2);
         return false;
     }
     if (!sync_.sendFlightInvite(pos, now)) return false;
-    if (notify) notify("Missions-Flug-Einladung an Partner gesendet", true, 1);
+    if (notify) notify(ui("Mission flight invite sent to partner", "Missions-Flug-Einladung an Partner gesendet"), true, 1);
     return true;
 }
 
@@ -232,19 +238,19 @@ bool MissionController::acceptFlightInvite(uint32_t now, const FlyFn& flyToPartn
     if (!sync_.replyInvite(true, distM, now, &targetPos)) {
         // Even if the 30 s banner expired, allow direct SkyCam flight while Host mission is still active.
         if (sync_.active() && flyToPartner && flyToPartner()) {
-            if (notify) notify("Fliege zur laufenden Mission des Hosts …", true, 1);
+            if (notify) notify(ui("Flying to the host's running mission …", "Fliege zur laufenden Mission des Hosts …"), true, 1);
             return true;
         }
         return false;
     }
     if (flyToPartner) (void)flyToPartner();
-    if (notify) notify("Missions-Einladung angenommen — SkyCam-Flug zum Host startet", true, 1);
+    if (notify) notify(ui("Mission invite accepted — SkyCam flight to host starting", "Missions-Einladung angenommen — SkyCam-Flug zum Host startet"), true, 1);
     return true;
 }
 
 bool MissionController::declineFlightInvite(uint32_t now, const NotifyFn& notify) {
     if (!sync_.replyInvite(false, 0, now)) return false;
-    if (notify) notify("Missions-Flug-Einladung abgelehnt", true, 0);
+    if (notify) notify(ui("Mission flight invite declined", "Missions-Flug-Einladung abgelehnt"), true, 0);
     return true;
 }
 
@@ -252,7 +258,7 @@ bool MissionController::toggleManualTestMission(uint32_t now, const NotifyFn& no
     if (!host_ || !sessionActive_ || !cfg_.enabled) return false;
     if (sync_.active()) {
         if (sync_.endManualMission(MissionOutcome::Passed, now)) {
-            if (notify) notify("Test-Mission beendet (Ev::MissionState End)", true, 1);
+            if (notify) notify(ui("Test mission ended (Ev::MissionState End)", "Test-Mission beendet (Ev::MissionState End)"), true, 1);
             return true;
         }
         return false;
@@ -260,7 +266,7 @@ bool MissionController::toggleManualTestMission(uint32_t now, const NotifyFn& no
     const Entity me = activeLocalPed();
     const Vec3 pos = exists(me) ? posOf(me) : Vec3{};
     if (sync_.startManualMission("Koop-Mission (Test)", pos, now)) {
-        if (notify) notify("Test-Mission gestartet — Flug-Einladung an Partner gesendet", true, 1);
+        if (notify) notify(ui("Test mission started — flight invite sent to partner", "Test-Mission gestartet — Flug-Einladung an Partner gesendet"), true, 1);
         return true;
     }
     return false;
@@ -274,16 +280,17 @@ bool MissionController::saveCoopProgress(uint32_t now, const SaveProfileFn& save
         const bool sent = sync_.requestSaveCheckpoint(SaveReason::Manual, snapshotFlowDigestOnce(),
                                                       "Koop-Speicherpunkt", now);
         if (notify) {
-            notify(sent ? "Koop-Speicherpunkt an Partner gesendet (Gast-SP bleibt unberührt)"
-                        : "Koop-Speicher-Sync ist deaktiviert",
+            notify(sent ? ui("Co-op save point sent to partner (guest story save untouched)",
+                           "Koop-Speicherpunkt an Partner gesendet (Gast-SP bleibt unberührt)")
+                        : ui("Co-op save sync is off", "Koop-Speicher-Sync ist deaktiviert"),
                    true, sent ? 1 : 2);
         }
         return sent;
     }
     const bool ok = saveProfile ? saveProfile(&digest) : false;
     if (notify) {
-        notify(ok ? "Koop-Fortschritt gesichert (SP-Spielstand unberührt)"
-                  : "Koop-Profil konnte nicht gespeichert werden",
+        notify(ok ? ui("Co-op progress saved (story save untouched)", "Koop-Fortschritt gesichert (SP-Spielstand unberührt)")
+                  : ui("Could not save co-op profile", "Koop-Profil konnte nicht gespeichert werden"),
                true, ok ? 1 : 2);
     }
     return ok;
@@ -297,31 +304,35 @@ bool MissionController::onEvent(const MissionEvent& ev, uint32_t now, const Noti
 
     switch (ev.op) {
     case MissionOp::Start:
-        notify("Host hat Mission gestartet: " + (ev.text.empty() ? std::string("Story-Mission") : ev.text), true, 1);
+        notify(ui("Host started a mission: ", "Host hat Mission gestartet: ") +
+                   (ev.text.empty() ? std::string(ui("Story mission", "Story-Mission")) : ev.text),
+               true, 1);
         break;
     case MissionOp::End:
-        notify(std::string("Host-Mission ") + missionOutcomeName(ev.outcome, true), true,
+        notify(std::string(ui("Host mission ", "Host-Mission ")) + missionOutcomeName(ev.outcome, uiGerman()), true,
                ev.outcome == MissionOutcome::Passed ? 1 : 2);
         break;
     case MissionOp::Invite:
-        notify("Missions-Einladung: F4 → „Zur Mission des Hosts fliegen“ (30 s)", true, 0);
+        notify(ui("Mission invite: F4 → \"Fly to host's mission\" (30 s)", "Missions-Einladung: F4 → „Zur Mission des Hosts fliegen“ (30 s)"), true, 0);
         break;
     case MissionOp::InviteReply:
-        notify(ev.accepted ? "Partner fliegt per SkyCam zur Mission" : "Partner bleibt vorerst separat", true,
+        notify(ev.accepted ? ui("Partner is flying to the mission via SkyCam", "Partner fliegt per SkyCam zur Mission")
+                           : ui("Partner stays separate for now", "Partner bleibt vorerst separat"),
+               true,
                ev.accepted ? 1 : 0);
         break;
     case MissionOp::GuestConflict:
-        notify("Hinweis: Gast hat lokal einen Solo-Trigger berührt (Host-Vorrang aktiv)", true, 2);
+        notify(ui("Note: guest touched a local solo trigger (host has priority)", "Hinweis: Gast hat lokal einen Solo-Trigger berührt (Host-Vorrang aktiv)"), true, 2);
         break;
     case MissionOp::Objective:
-        if (!ev.text.empty()) notify("Missionsziel: " + ev.text, true, 0);
+        if (!ev.text.empty()) notify(ui("Objective: ", "Missionsziel: ") + ev.text, true, 0);
         break;
     case MissionOp::SaveCheckpoint:
-        notify("Host hat gespeichert — sichere Koop-Fortschritt …", false, 0);
+        notify(ui("Host saved — saving co-op progress …", "Host hat gespeichert — sichere Koop-Fortschritt …"), false, 0);
         break;
     case MissionOp::SaveAck:
-        notify(ev.accepted ? "Partner hat Koop-Fortschritt gesichert (S8.10)"
-                           : "Hinweis: Gast konnte Koop-Profil nicht sichern",
+        notify(ev.accepted ? ui("Partner saved co-op progress (S8.10)", "Partner hat Koop-Fortschritt gesichert (S8.10)")
+                           : ui("Note: guest could not save co-op profile", "Hinweis: Gast konnte Koop-Profil nicht sichern"),
                false, ev.accepted ? 1 : 2);
         break;
     default: break;
@@ -360,8 +371,8 @@ void MissionController::tick(Link& link, const SharedWorld& shared, uint32_t now
             if (prevActive != sync_.active()) {
                 wasMissionActive_ = sync_.active();
                 if (notify) {
-                    notify(wasMissionActive_ ? "Story-Mission erkannt — Partner benachrichtigt"
-                                             : "Story-Mission beendet",
+                    notify(wasMissionActive_ ? ui("Story mission detected — partner notified", "Story-Mission erkannt — Partner benachrichtigt")
+                                             : ui("Story mission ended", "Story-Mission beendet"),
                            true, 1);
                 }
             }
@@ -373,7 +384,7 @@ void MissionController::tick(Link& link, const SharedWorld& shared, uint32_t now
                     if (sync_.requestSaveCheckpoint(SaveReason::HostSave, snapshotFlowDigestOnce(),
                                                     "Host Auto-Save", now) &&
                         notify) {
-                        notify("Host-Speicherung erkannt — Partner sichert Koop-Profil", false, 1);
+                        notify(ui("Host save detected — partner saves co-op profile", "Host-Speicherung erkannt — Partner sichert Koop-Profil"), false, 1);
                     }
                 }
                 wasAutoSavePending_ = autoSavePending;
@@ -385,7 +396,7 @@ void MissionController::tick(Link& link, const SharedWorld& shared, uint32_t now
             const bool guestLocalTrigger = hud && !sync_.active();
             sync_.observeGuest(guestLocalTrigger, cut, 0, now);
             if (sync_.takeGuestConflictWarning() && notify) {
-                notify("Nur der Host kann Story-Missionen starten (Solo-Trigger blockiert)", true, 2);
+                notify(ui("Only the host can start story missions (solo trigger blocked)", "Nur der Host kann Story-Missionen starten (Solo-Trigger blockiert)"), true, 2);
             }
         }
     }
@@ -400,8 +411,8 @@ void MissionController::tick(Link& link, const SharedWorld& shared, uint32_t now
             const bool ok = saveGuestProfile ? saveGuestProfile(&digest) : false;
             sync_.sendSaveAck(saveSeq, ok, digest);
             if (notify) {
-                notify(ok ? "Koop-Fortschritt gesichert (SP-Spielstand unberührt)"
-                          : "Koop-Profil konnte nicht gesichert werden",
+                notify(ok ? ui("Co-op progress saved (story save untouched)", "Koop-Fortschritt gesichert (SP-Spielstand unberührt)")
+                          : ui("Could not save co-op profile", "Koop-Profil konnte nicht gesichert werden"),
                        true, ok ? 1 : 2);
             }
         }

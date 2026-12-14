@@ -47,6 +47,8 @@ struct PresentationConfig {
     bool skycamSound = true;         // [hud] skycam_sound=1
     uint32_t skycamPostFxHash = 0;   // [hud] skycam_postfx_hash=0 (optional FX2 stackhash for _ANIMPOSTFX_PLAY_TAG)
     bool transitions = true;         // [hud] transitions=1
+    int32_t skycamPostFxLayer = -1;  // [hud] skycam_postfx_layer=-1 (-1 = native _ANIMPOSTFX_PLAY_TAG; >=0 = raw layer)
+    bool skycamPostFxTrace = false;  // [hud] skycam_postfx_trace=0 (live AnimPostFx_Play 0x00B2CB00 hash tracer)
 };
 
 // Render-thread snapshot copied into View (immutable, 0 game calls in luzui).

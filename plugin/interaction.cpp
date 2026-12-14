@@ -380,9 +380,10 @@ void InteractionPlugin::load(const std::wstring& iniPath, bool german) {
     c.style = parseStyle(stBuf);
     c.hideVanillaTaunt = GetPrivateProfileIntW(L"interaction", L"hide_vanilla_taunt", 1, ini_.c_str()) != 0;
     c.keepPillFallback = GetPrivateProfileIntW(L"interaction", L"keep_pill_fallback", 0, ini_.c_str()) != 0;
-    c.maxRangeM = static_cast<float>(std::clamp<int>(GetPrivateProfileIntW(L"interaction", L"max_range_m", 4, ini_.c_str()), 2, 8));
+    c.maxRangeM = static_cast<float>(std::clamp<int>(GetPrivateProfileIntW(L"interaction", L"max_range_m", 18, ini_.c_str()), 4, 30));
     c.vehicleContext = GetPrivateProfileIntW(L"interaction", L"vehicle_context", 1, ini_.c_str()) != 0;
     c.companionOrders = GetPrivateProfileIntW(L"interaction", L"companion_orders", 1, ini_.c_str()) != 0;
+    c.coupleActions = GetPrivateProfileIntW(L"interaction", L"couple_actions", 1, ini_.c_str()) != 0;
     c.holdSwapMs = static_cast<uint32_t>(std::clamp<int>(GetPrivateProfileIntW(L"interaction", L"hold_swap_ms", 700, ini_.c_str()), 250, 3000));
     c.holdReviveMs = static_cast<uint32_t>(std::clamp<int>(GetPrivateProfileIntW(L"interaction", L"hold_revive_ms", 2000, ini_.c_str()), 500, 5000));
     c.german = german;
@@ -411,7 +412,9 @@ void InteractionPlugin::reset() {
     deleteAllPromptsSafe();
     prompts_ = {};
     promptCtx_ = InteractionContext::None;
+    promptSig_ = 0;
     promptEntity_ = {};
+    dumpedPromptsOnce_ = false;
     const int pid = game::activeLocalPlayerId();
     restoreGlobalSuppressedPrompts(pid);
     if (tauntHidden_ && tauntPed_.valid()) {
@@ -444,6 +447,7 @@ void InteractionPlugin::setStyle(InteractionStyle st) {
     deleteAllPromptsSafe();
     prompts_ = {};
     promptCtx_ = InteractionContext::None;
+    promptSig_ = 0;
 }
 
 void InteractionPlugin::setHideVanillaTaunt(bool on) {
@@ -475,7 +479,7 @@ void InteractionPlugin::setKeepPillFallback(bool on) {
 
 void InteractionPlugin::setMaxRangeM(float m) {
     auto c = resolver_.config();
-    c.maxRangeM = std::clamp(m, 2.0f, 8.0f);
+    c.maxRangeM = std::clamp(m, 4.0f, 30.0f);
     resolver_.configure(c);
     if (!ini_.empty()) WritePrivateProfileStringW(L"interaction", L"max_range_m", std::to_wstring(static_cast<int>(c.maxRangeM + 0.5f)).c_str(), ini_.c_str());
 }
@@ -492,6 +496,13 @@ void InteractionPlugin::setCompanionOrders(bool on) {
     c.companionOrders = on;
     resolver_.configure(c);
     if (!ini_.empty()) WritePrivateProfileStringW(L"interaction", L"companion_orders", on ? L"1" : L"0", ini_.c_str());
+}
+
+void InteractionPlugin::setCoupleActions(bool on) {
+    auto c = resolver_.config();
+    c.coupleActions = on;
+    resolver_.configure(c);
+    if (!ini_.empty()) WritePrivateProfileStringW(L"interaction", L"couple_actions", on ? L"1" : L"0", ini_.c_str());
 }
 
 void InteractionPlugin::setHoldSwapMs(uint32_t ms) {
@@ -583,24 +594,32 @@ void InteractionPlugin::applyVanillaPromptOverride(int playerId, Entity puppetPe
     }
 }
 
-void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext ctx) {
+void InteractionPlugin::applyTriggeredSideEffects(InteractionAction act, uint32_t nowMs) {
+    if (act == InteractionAction::Kiss) {
+        resolver_.startKissWindow(nowMs);
+    } else if (act == InteractionAction::HoldHands) {
+        resolver_.setHoldingHands(!resolver_.holdingHands());
+    }
+}
+
+void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext ctx, bool nativeUiActive) {
     const auto& cfg = resolver_.config();
     const bool gxtOn = GxtTextHook::active();
     const bool useNativeMode = cfg.enabled && gxtOn && (cfg.style != InteractionStyle::Anchor);
     const bool footOrDowned = (ctx == InteractionContext::PedFoot || ctx == InteractionContext::Companion ||
                                ctx == InteractionContext::PedDowned);
-    const bool nativeReplaced = useNativeMode && footOrDowned;
+    // Keep GXT text overrides armed across the entire focus range (so TALK/TAUNT never flash),
+    // but only hide the Luz-HUD panel when GTA VI's native lock-on box is actually visible on screen!
+    const bool gxtReplaced = useNativeMode && footOrDowned;
+    const bool nativeReplaced = gxtReplaced && (nativeUiActive || cfg.style == InteractionStyle::Native);
 
-    // Update live GXT text replacements for GTA VI's native TALK & TAUNT rows whenever targeting the partner!
-    if (nativeReplaced) {
+    if (gxtReplaced) {
         const auto& slots = resolver_.frame().slots;
         const bool de = cfg.german;
         const std::string talkLabel = !slots.empty() ? (de ? slots[0].labelDe : slots[0].labelEn)
-                                                     : (de ? "Charakter tauschen" : "Swap leads");
+                                                     : (de ? "Küssen" : "Kiss");
         const std::string tauntLabel = slots.size() > 1 ? (de ? slots[1].labelDe : slots[1].labelEn)
-                                                        : (de ? "Grüßen / Spruch" : "Greet / Quip");
-        // Pin the live-verified GTA VI 1.0.2.1 TALK/TAUNT GXT hashes directly (O(1) zero-flicker lookup)
-        // AND keep case-insensitive string matching for any other locale/variant!
+                                                        : (de ? "Hände halten" : "Hold hands");
         GxtTextHook::setHash(kGxtHashTalk, talkLabel.c_str());
         GxtTextHook::setHash(kGxtHashTaunt, tauntLabel.c_str());
         GxtTextHook::setMatch("TALK", talkLabel.c_str());
@@ -627,6 +646,8 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
     } else {
         GxtTextHook::setHash(kGxtHashTalk, nullptr);
         GxtTextHook::setHash(kGxtHashTaunt, nullptr);
+        GxtTextHook::setHash(kSynthGxtSlot3, nullptr);
+        GxtTextHook::setHash(kSynthGxtSlot4, nullptr);
         GxtTextHook::setMatchActive(false);
     }
 
@@ -636,38 +657,59 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
                                   nativeExists(kHashPromptDelete) && nativeExists(kHashPromptSetControl);
 
     if (!wantExtraPrompts) {
-        if (promptCtx_ != InteractionContext::None) {
+        if (promptCtx_ != InteractionContext::None || promptSig_ != 0) {
             for (auto& slot : g_livePromptHandles) {
                 const int h = slot.exchange(0, std::memory_order_acq_rel);
                 if (h != 0) deletePromptHandleSeh(h);
             }
             prompts_ = {};
             promptCtx_ = InteractionContext::None;
+            promptSig_ = 0;
             promptEntity_ = {};
         }
-        resolver_.setNativePromptState(nativeReplaced, 0, tauntHidden_, vanillaSuppressedActive_, gxtOn, nativeReplaced);
+        resolver_.setNativePromptState(gxtReplaced, 0, tauntHidden_, vanillaSuppressedActive_, gxtOn, nativeReplaced);
         return;
     }
 
-    if (ctx == promptCtx_ && puppetPed == promptEntity_) {
+    // Build a fast 64-bit signature of the current dynamic slots (page, distance band, action list, hold modes & labels)
+    // so switching pages or activities immediately updates _UI_PROMPT_* rows instead of getting stuck!
+    const auto& fr = resolver_.frame();
+    const auto& slots = fr.slots;
+    uint64_t sig = 14695981039346656037ull;
+    auto mix = [&](uint64_t v) {
+        sig ^= v;
+        sig *= 1099511628211ull;
+    };
+    mix(static_cast<uint64_t>(ctx));
+    mix(fr.page);
+    mix(slots.size());
+    for (size_t i = 2; i < slots.size() && i < kInteractionMaxSlotsPerPage; ++i) {
+        mix(static_cast<uint64_t>(slots[i].action));
+        mix(slots[i].isHold ? 1u : 0u);
+        mix(slots[i].holdMs);
+        mix(slots[i].enabled ? 1u : 0u);
+        const std::string& lbl = cfg.german ? slots[i].labelDe : slots[i].labelEn;
+        for (char c : lbl) mix(static_cast<unsigned char>(c));
+    }
+
+    if (ctx == promptCtx_ && puppetPed == promptEntity_ && sig == promptSig_) {
         uint8_t activeCnt = 0;
         for (const auto& s : prompts_) if (s.handle != 0) ++activeCnt;
         resolver_.setNativePromptState(true, activeCnt, tauntHidden_, vanillaSuppressedActive_, gxtOn, nativeReplaced);
         return;
     }
 
-    // Context or target changed: delete previous _UI_PROMPT_* handles first (zero leaks!).
+    // Dynamic slots, page or target changed: delete previous _UI_PROMPT_* handles cleanly first (zero leaks!).
     for (auto& slot : g_livePromptHandles) {
         const int h = slot.exchange(0, std::memory_order_acq_rel);
         if (h != 0) deletePromptHandleSeh(h);
     }
     prompts_ = {};
     promptCtx_ = ctx;
+    promptSig_ = sig;
     promptEntity_ = puppetPed;
 
-    const auto& slots = resolver_.frame().slots;
     uint8_t created = 0;
-    // Slots 0 & 1 live on GTA VI's native TALK & TAUNT rows; register slots 2 & 3 as extra native _UI_PROMPT_* entries!
     for (size_t i = 2; i < slots.size() && i < kInteractionMaxSlotsPerPage; ++i) {
         const auto& sl = slots[i];
         const int gxtHash = static_cast<int>(i == 2 ? kSynthGxtSlot3 : kSynthGxtSlot4);
@@ -683,7 +725,7 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
     resolver_.setNativePromptState(true, created, tauntHidden_, vanillaSuppressedActive_, gxtOn, nativeReplaced);
 }
 
-void InteractionPlugin::pollNativePromptTriggers(InteractionTickOutput& out) {
+void InteractionPlugin::pollNativePromptTriggers(InteractionTickOutput& out, uint32_t nowMs) {
     if (out.triggeredAction != InteractionAction::None) return;
     for (const auto& s : prompts_) {
         if (s.handle == 0) continue;
@@ -699,6 +741,7 @@ void InteractionPlugin::pollNativePromptTriggers(InteractionTickOutput& out) {
         }
         if (fired) {
             out.triggeredAction = s.action;
+            applyTriggeredSideEffects(s.action, nowMs);
             return;
         }
     }
@@ -712,7 +755,7 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
 
     if (!cfg.enabled || !baseIn.inSession || !baseIn.connected || !lf.meValid) {
         applyVanillaPromptOverride(lf.playerId, puppetPed, false, false);
-        syncNativePrompts({}, InteractionContext::None);
+        syncNativePrompts({}, InteractionContext::None, false);
         InteractionInput off = baseIn;
         off.connected = false;
         (void)resolver_.tick(off, nowMs);
@@ -735,26 +778,34 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
     }
 
     // 1. Native target-focus polling (0.03 ms, alignas(16)).
-    // Strictly requires actual aim/lock-on (GET_PLAYER_INTERACTION_TARGET_ENTITY == puppetPed, or holding RMB/LT while looking at puppetPed).
-    in.nativeFocus = queryNativeTarget(lf.playerId, puppetPed);
+    // Covers BOTH GTA VI's native lock-on at any distance (up to 25+ m -> zero vanilla Talk/Taunt bleed!)
+    // AND manual RMB/LT gaze focus up to cfg.maxRangeM!
+    const bool engineLockon = queryNativeTarget(lf.playerId, puppetPed);
+    in.nativeFocus = engineLockon;
     in.lookAngleDeg = gazeAngleDeg2D(lf.myPos, lf.myHeading, puppetPos);
+    const float maxGazeDeg = (in.distanceM > 8.0f) ? 22.0f : kInteractionMaxGazeDeg;
     if (!in.nativeFocus && keys.ltHeld && in.distanceM <= cfg.maxRangeM + 0.5f && !in.localArmed) {
-        if (in.lookAngleDeg <= kInteractionMaxGazeDeg) in.nativeFocus = true;
+        if (in.lookAngleDeg <= maxGazeDeg) in.nativeFocus = true;
     }
 
     const bool nativeGxtMode = (cfg.style != InteractionStyle::Anchor) && GxtTextHook::active();
 
-    // 2. When Native GXT mode is active on foot: KEEP GTA VI's native TALK/TAUNT rows visible so our GXT hook
-    //    replaces their text natively, force-enable their CUIPrompt instances (bit 0 via 0x00508870 so neither row
-    //    looks greyed out on our partner ped!), AND intercept their button presses + silence vanilla ambient speech!
-    //    In Anchor (Luz-HUD overlay) mode: cleanly suppress vanilla TALK/TAUNT instead.
+    // 2. When Native GXT mode is active on foot: keep GTA VI's native TALK/TAUNT rows visible so our GXT hook
+    //    replaces their text natively, force-enable their CUIPrompt instances (bit 0 via 0x00508870), AND intercept
+    //    their button presses + silence vanilla ambient speech!
     bool nativeTapSlot0 = false;
     bool nativeTapSlot1 = false;
+    bool nativeUiActive = false;
     if (nativeGxtMode && in.nativeFocus && !in.sameVehicle) {
         applyVanillaPromptOverride(lf.playerId, puppetPed, false, false);
         uintptr_t activeUis[8] = {};
         const size_t uiCount = collectActiveInteractionUiPromptsSeh(activeUis, 8);
+        nativeUiActive = (uiCount > 0) || engineLockon;
         GxtTextHook::setForceEnablePrompts(activeUis, uiCount);
+        if (uiCount > 0 && !dumpedPromptsOnce_) {
+            dumpedPromptsOnce_ = true;
+            GxtTextHook::dumpInteractionPrompts("partner_focus");
+        }
 
         bool talkHeld = false;
         bool talkJust = false;
@@ -770,22 +821,19 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
             if (talkHeld) in.keyReviveHeld = true;
             if (tauntJust) in.keyGivePressed = true;
         } else {
-            // Remember native (A) / (X) taps to dispatch directly to the exact visible slots[0] / slots[1] below!
             nativeTapSlot0 = talkJust;
             nativeTapSlot1 = tauntJust;
         }
     } else {
         GxtTextHook::clearForceEnablePrompts();
-        // Luz-HUD Anchor mode (or not focused): suppress vanilla TALK/TAUNT cleanly when in Anchor mode.
         applyVanillaPromptOverride(lf.playerId, puppetPed, in.nativeFocus && !in.sameVehicle,
                                    !nativeGxtMode && cfg.hideVanillaTaunt && puppetPed.valid());
     }
 
-    // 3. Resolve context, hold timer, abort guards & action trigger in pure core.
+    // 3. Resolve variable context, dynamic candidates, hold timer, abort guards & action trigger in pure core.
     out.triggeredAction = resolver_.tick(in, nowMs);
 
-    // 3b. In Native GXT mode, tapping GTA VI's native (A) / (X) buttons directly triggers the exact action shown on
-    //     row 0 / row 1 (e.g. Page 1: (A) Charakter tauschen, (X) Grüßen / Spruch; Page 2: slots[0] / slots[1])!
+    // 3b. In Native GXT mode, tapping GTA VI's native (A) / (X) buttons dispatches straight to dynamic slots[0] / slots[1]!
     if (out.triggeredAction == InteractionAction::None && (nativeTapSlot0 || nativeTapSlot1)) {
         const auto& slots = resolver_.frame().slots;
         const bool tapReady = (lastNativeTapMs_ == 0 || static_cast<uint32_t>(nowMs - lastNativeTapMs_) >= 350u);
@@ -793,16 +841,27 @@ InteractionTickOutput InteractionPlugin::tick(const InteractionInput& baseIn, co
             if (nativeTapSlot0 && !slots.empty() && slots[0].enabled) {
                 out.triggeredAction = slots[0].action;
                 lastNativeTapMs_ = nowMs ? nowMs : 1u;
+                applyTriggeredSideEffects(out.triggeredAction, nowMs);
             } else if (nativeTapSlot1 && slots.size() > 1 && slots[1].enabled) {
                 out.triggeredAction = slots[1].action;
                 lastNativeTapMs_ = nowMs ? nowMs : 1u;
+                applyTriggeredSideEffects(out.triggeredAction, nowMs);
             }
         }
     }
 
-    // 4. Sync optional _UI_PROMPT_* handles and poll native completions.
-    syncNativePrompts(puppetPed, resolver_.frame().context);
-    pollNativePromptTriggers(out);
+    // 4. Sync optional _UI_PROMPT_* handles (re-synced automatically on dynamic slot/page change) & poll native triggers.
+    syncNativePrompts(puppetPed, resolver_.frame().context, nativeUiActive);
+    pollNativePromptTriggers(out, nowMs);
+
+    // If a native _UI_PROMPT_* slot triggered NextPage, flip page immediately on the next tick.
+    if (out.triggeredAction == InteractionAction::NextPage) {
+        InteractionInput pageIn = in;
+        pageIn.keyPagePressed = true;
+        (void)resolver_.tick(pageIn, nowMs);
+        syncNativePrompts(puppetPed, resolver_.frame().context, nativeUiActive);
+        out.triggeredAction = InteractionAction::None;
+    }
 
     // 5. 1-tick conflict suppression ONLY for keys consumed by S14 while active!
     const auto& fr = resolver_.frame();

@@ -48,8 +48,8 @@ void encode(const PopulationState& s, Writer& w) {
     w.u8(std::min<uint8_t>(s.ambientBudget, kMaxAmbientBudget));
     w.u8(std::min<uint8_t>(s.ambientVehicles, kMaxAmbientBudget));
     w.u8(std::min<uint8_t>(s.ambientPeds, kMaxAmbientBudget));
-    const uint16_t enterM = std::clamp<uint16_t>(s.enterDistM, 20u, 300u);
-    const uint16_t leaveM = std::clamp<uint16_t>(s.leaveDistM, enterM, 350u);
+    const uint16_t enterM = std::clamp<uint16_t>(s.enterDistM, 20u, 350u);
+    const uint16_t leaveM = std::clamp<uint16_t>(s.leaveDistM, enterM, 400u);
     w.u16(enterM);
     w.u16(leaveM);
     w.u8(s.densityCapVeh);
@@ -76,8 +76,8 @@ bool decode(Reader& r, PopulationState& out) {
     if (s.ambientBudget > kMaxAmbientBudget || s.ambientVehicles > kMaxAmbientBudget ||
         s.ambientPeds > kMaxAmbientBudget)
         return false;
-    if (s.enterDistM < 20u || s.enterDistM > 300u) return false;
-    if (s.leaveDistM < s.enterDistM || s.leaveDistM > 350u) return false;
+    if (s.enterDistM < 20u || s.enterDistM > 350u) return false;
+    if (s.leaveDistM < s.enterDistM || s.leaveDistM > 400u) return false;
     s.mode = static_cast<PopulationMode>(mode);
     out = s;
     return true;
@@ -86,10 +86,10 @@ bool decode(Reader& r, PopulationState& out) {
 void PopulationController::configure(const PopulationConfig& cfg) {
     cfg_ = cfg;
     cfg_.maxAmbient = std::min<uint8_t>(cfg_.maxAmbient, kMaxAmbientBudget);
-    cfg_.enterDist = std::clamp(cfg_.enterDist, 40.f, 160.f);
-    cfg_.leaveDist = std::clamp(std::max(cfg_.leaveDist, cfg_.enterDist + 10.f), cfg_.enterDist + 10.f, 175.f);
+    cfg_.enterDist = std::clamp(cfg_.enterDist, 40.f, 240.f);
+    cfg_.leaveDist = std::clamp(std::max(cfg_.leaveDist, cfg_.enterDist + 10.f), cfg_.enterDist + 10.f, 265.f);
     cfg_.guestCleanupRadius = std::clamp(cfg_.guestCleanupRadius, 30.f, cfg_.enterDist);
-    cfg_.maxCleanupsPerScan = std::clamp<uint8_t>(cfg_.maxCleanupsPerScan, 1, 12);
+    cfg_.maxCleanupsPerScan = std::clamp<uint8_t>(cfg_.maxCleanupsPerScan, 1, 16);
     if (cfg_.staleTimeoutMs < 1500) cfg_.staleTimeoutMs = 1500;
 }
 

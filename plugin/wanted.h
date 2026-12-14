@@ -44,6 +44,7 @@ public:
 
     // True when the host should auto-adopt nearby active cops & police vehicles into S3.1 SharedWorld.
     bool shouldShareCops() const { return shareCops_; }
+    bool shouldTargetPuppet() const { return targetPuppet_; }
     bool coupled() const { return sync_.coupled(); }
     Info info() const;
 
@@ -56,6 +57,7 @@ private:
     WantedConfig cfg_{};
     WantedSync sync_{true};
     bool shareCops_ = false;
+    bool targetPuppet_ = false;
 
     // Local game side-effect state (always cleanly restored on decouple / session end).
     bool randomCopsDisabled_ = false;

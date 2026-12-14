@@ -70,6 +70,18 @@ constexpr int kHeadlightChannelHash = static_cast<int>(0xC6A2C4F2u);
 // Verified GTA VI 1.0.2.1 S5.5/S5.6/S5.7 damage & ragdoll impulse natives (docs/research/kampf.md).
 constexpr uint64_t kApplyDamageToPed = 0x29C0E72B968EA831ull;
 constexpr uint64_t kApplyForceToEntity = 0xCCC0F63B0EA170A2ull;
+// Verified GTA VI 1.0.2.1 police combat & weapon sync natives (natives.h).
+constexpr uint64_t kIsPedInCombat = 0x9959D871B7A60E03ull;
+constexpr uint64_t kIsPedShooting = 0x32F80E5ECB9E97D7ull;
+constexpr uint64_t kGetSelectedPedWeapon = 0xA8FED2547BDA3A0Full;
+constexpr uint64_t kSetCurrentPedWeapon = 0xAB6883F352096D4Dull;
+constexpr uint64_t kSetPedInfiniteAmmoClip = 0x494358BE0455E1F9ull;
+constexpr uint64_t kRegisterTarget = 0x05CB045DD0DA2651ull;
+constexpr uint64_t kTaskCombatPed = 0xF8453B7B0E991B7Bull;
+constexpr uint64_t kTaskGoToWhileAiming = 0xC7A4753FEECEA54Cull;
+constexpr uint64_t kShootSingleBullet = 0x389F90D37989AB34ull;
+constexpr uint64_t kSetPedCanArmIk = 0xEC4B37BE93C4B292ull;
+constexpr uint64_t kSetIkTarget = 0x903113263CD8863Eull;
 
 bool isAnimalEntity(Entity e) { return ecs::isAnimalSafe(e); }
 
@@ -448,15 +460,16 @@ void SharedWorld::load(const std::wstring& iniPath) {
     logLine(line);
 
     // S3.3 traffic & pedestrian sharing ([world] in LuzLink.ini).
+    cfg_.maxReliablePerTick = 16;
     PopulationConfig pcfg;
     pcfg.enabled = iniInt(iniPath, L"world", L"traffic", 1) != 0;
-    pcfg.maxAmbient = static_cast<uint8_t>(std::clamp(iniInt(iniPath, L"world", L"traffic_budget", 64), 0,
+    pcfg.maxAmbient = static_cast<uint8_t>(std::clamp(iniInt(iniPath, L"world", L"traffic_budget", 112), 0,
                                                       static_cast<int>(kMaxAmbientBudget)));
-    pcfg.enterDist = static_cast<float>(std::clamp(iniInt(iniPath, L"world", L"traffic_radius", 150), 60, 160));
-    pcfg.leaveDist = std::min(175.f, pcfg.enterDist + 15.f);
+    pcfg.enterDist = static_cast<float>(std::clamp(iniInt(iniPath, L"world", L"traffic_radius", 190), 80, 240));
+    pcfg.leaveDist = std::min(265.f, pcfg.enterDist + 20.f);
     pcfg.suppressGuest = iniInt(iniPath, L"world", L"traffic_suppress", 1) != 0;
-    pcfg.guestCleanupRadius = std::min(145.f, pcfg.enterDist - 5.f);
-    pcfg.maxCleanupsPerScan = 6;
+    pcfg.guestCleanupRadius = std::clamp(pcfg.enterDist - 5.f, 60.f, 235.f);
+    pcfg.maxCleanupsPerScan = 8;
     pcfg.probe = iniInt(iniPath, L"world", L"traffic_probe", 0) != 0;
     pop_.configure(pcfg);
     pop_.reset(true);
@@ -612,7 +625,7 @@ bool SharedWorld::applyDescription(Entity e, const Description& d, std::string* 
 }
 
 EntityFrame SharedWorld::readFrame(Entity e, Thing kind, uint32_t now, bool fullFlags, bool lightweightAmbient,
-                                   Binding* cache) const {
+                                   Binding* cache, Entity me, Entity puppet, bool shareCops) const {
     EntityFrame f;
     f.timeMs = now;
     bool gotFastTransform = false;
@@ -655,6 +668,9 @@ EntityFrame SharedWorld::readFrame(Entity e, Thing kind, uint32_t now, bool full
             f.pedFlags = cache->lastFrame.pedFlags;
             f.vehicleId = cache->lastFrame.vehicleId;
             f.seat = cache->lastFrame.seat;
+            f.combatFlags = cache->lastFrame.combatFlags;
+            f.combatTarget = cache->lastFrame.combatTarget;
+            f.combatWeapon = cache->lastFrame.combatWeapon;
             return f;
         }
         const bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE) != FALSE;
@@ -667,10 +683,43 @@ EntityFrame SharedWorld::readFrame(Entity e, Thing kind, uint32_t now, bool full
         } else {
             f.gait = movementOf(e, inVeh);
             if (PED::IS_PED_FLEEING(e)) f.pedFlags |= kPedFlagFleeing;
-            if (PED::IS_PED_IN_COMBAT(e, Entity{})) f.pedFlags |= kPedFlagCombat;
+            if (nativeExists(kIsPedInCombat) && PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE)
+                f.pedFlags |= kPedFlagCombat;
             if (nativeExists(kIsEntityOnFire) && FIRE::IS_ENTITY_ON_FIRE(e) != FALSE) f.pedFlags |= kPedFlagOnFire;
             const bool animal = cache ? cache->isAnimal : isAnimalEntity(e);
             if (animal && (f.pedFlags & (kPedFlagCombat | kPedFlagFleeing))) f.pedFlags |= kPedFlagAnimalAlerted;
+            if (!animal && !(f.pedFlags & kPedFlagDead) && (f.pedFlags & kPedFlagCombat)) {
+                if (ecs::isPedACopSafe(e) || shareCops) {
+                    if (ecs::isPedACopSafe(e)) f.combatFlags |= kCombatFlagPolice;
+                }
+                if (nativeExists(kIsPedShooting) && PED::IS_PED_SHOOTING(e) != FALSE)
+                    f.combatFlags |= kCombatFlagShooting;
+                if (nativeExists(kGetSelectedPedWeapon)) {
+                    const uint32_t wep = static_cast<uint32_t>(WEAPON::GET_SELECTED_PED_WEAPON(e));
+                    if (wep != 0) f.combatWeapon = wep;
+                }
+                const bool vsMe = exists(me) && PED::IS_PED_IN_COMBAT(e, me) != FALSE;
+                const bool vsPup = exists(puppet) && PED::IS_PED_IN_COMBAT(e, puppet) != FALSE;
+                if (vsMe && vsPup) {
+                    const float dMe = length(f.pos - position(me));
+                    const float dPup = length(f.pos - position(puppet));
+                    f.combatTarget = (dPup + 4.f < dMe) ? CombatTarget::Peer : CombatTarget::Owner;
+                } else if (vsPup) {
+                    f.combatTarget = CombatTarget::Peer;
+                } else if (vsMe) {
+                    f.combatTarget = CombatTarget::Owner;
+                } else if (f.combatFlags & kCombatFlagPolice) {
+                    if (exists(me) && exists(puppet)) {
+                        const float dMe = length(f.pos - position(me));
+                        const float dPup = length(f.pos - position(puppet));
+                        f.combatTarget = (dPup + 4.f < dMe) ? CombatTarget::Peer : CombatTarget::Owner;
+                    } else {
+                        f.combatTarget = CombatTarget::Auto;
+                    }
+                } else {
+                    f.combatTarget = CombatTarget::Auto;
+                }
+            }
         }
         if (inVeh) {
             const Entity veh = PED::GET_VEHICLE_PED_IS_USING(e, FALSE);
@@ -687,7 +736,8 @@ EntityFrame SharedWorld::readFrame(Entity e, Thing kind, uint32_t now, bool full
 }
 
 void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, const EntityFrame& f, Binding& b,
-                               uint32_t now, bool localRidingOrEntering) {
+                               uint32_t now, bool localRidingOrEntering, Entity localPed, Entity puppet,
+                               Vec3 peerPos) {
     if (kind == Thing::Ped) {
         const bool isAnimal = (desc.flags & kDescAnimal) != 0;
         // Seated in a shared vehicle: seat cleanly and skip ground velocity / walking tasks.
@@ -760,6 +810,103 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
         const float speed = length(Vec3{f.vel.x, f.vel.y, 0.f});
         const float missXY = length(Vec3{miss.x, miss.y, 0.f});
         const bool moving = f.gait == Move::Walk || f.gait == Move::Run || f.gait == Move::Sprint || speed > 0.35f;
+
+        // Remote hostile/cop combat replay on Guest: keep weapon equipped, aim smoothly without TASK_STAND_STILL
+        // cancelling the aim stance, and emit visual/audible 0-damage shots while Host owns authoritative damage.
+        if (!isAnimal && !(f.pedFlags & (kPedFlagDead | kPedFlagRagdoll)) && (f.pedFlags & kPedFlagCombat)) {
+            b.combatModeApplied = true;
+            if (f.combatWeapon != 0 && nativeExists(kGetSelectedPedWeapon) && nativeExists(kSetCurrentPedWeapon)) {
+                const uint32_t held = static_cast<uint32_t>(WEAPON::GET_SELECTED_PED_WEAPON(e));
+                if (held != f.combatWeapon && (!b.nextWeaponSyncMs || timeDiff(now, b.nextWeaponSyncMs) >= 0)) {
+                    b.nextWeaponSyncMs = now + 180u;
+                    if (WEAPON::HAS_PED_GOT_WEAPON(e, f.combatWeapon, 0, FALSE) != FALSE) {
+                        b.combatGive.cancel();
+                        WEAPON::SET_CURRENT_PED_WEAPON(e, f.combatWeapon, TRUE, 0, FALSE, FALSE, 0);
+                        if (nativeExists(kSetPedInfiniteAmmoClip)) WEAPON::SET_PED_INFINITE_AMMO_CLIP(e, TRUE);
+                        b.lastCombatWeapon = f.combatWeapon;
+                    } else if (b.combatGive.step(e, f.combatWeapon) == SpawnStep::Ready) {
+                        WEAPON::SET_CURRENT_PED_WEAPON(e, f.combatWeapon, TRUE, 0, FALSE, FALSE, 0);
+                        if (nativeExists(kSetPedInfiniteAmmoClip)) WEAPON::SET_PED_INFINITE_AMMO_CLIP(e, TRUE);
+                        b.lastCombatWeapon = f.combatWeapon;
+                    }
+                }
+            }
+
+            const float hdgRad = f.rot.z * (kPi / 180.f);
+            const Vec3 fwd{-std::sin(hdgRad), std::cos(hdgRad), 0.f};
+            Vec3 aimPos = f.pos + fwd * 18.f + Vec3{0.f, 0.f, 1.35f};
+            Entity targetEnt{};
+            if (f.combatTarget == CombatTarget::Owner && exists(puppet)) {
+                targetEnt = puppet;
+            } else if (f.combatTarget == CombatTarget::Peer && exists(localPed)) {
+                targetEnt = localPed;
+            } else {
+                const bool haveL = exists(localPed);
+                const bool haveP = exists(puppet);
+                if (haveL && haveP) {
+                    const float dL = length(f.pos - position(localPed));
+                    const float dP = length(f.pos - position(puppet));
+                    targetEnt = (dL <= dP) ? localPed : puppet;
+                } else if (haveL) {
+                    targetEnt = localPed;
+                } else if (haveP) {
+                    targetEnt = puppet;
+                }
+            }
+            if (targetEnt.valid()) {
+                aimPos = position(targetEnt) + Vec3{0.f, 0.f, 0.45f};
+            } else if (f.combatTarget == CombatTarget::Owner && length(peerPos) > 1.f) {
+                aimPos = peerPos + Vec3{0.f, 0.f, 0.45f};
+            }
+
+            const float pace = (f.gait == Move::Sprint) ? 3.f : (f.gait == Move::Run) ? 2.f : moving ? 1.f : 0.f;
+            if (!b.nextAimTaskMs || timeDiff(now, b.nextAimTaskMs) >= 0) {
+                const Vec3 goTo = moving ? (f.pos + Vec3{f.vel.x, f.vel.y, 0.f} * 0.45f) : f.pos;
+                if (nativeExists(kTaskGoToWhileAiming)) {
+                    TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(e, toGame(goTo), toGame(aimPos), pace, 0.25f, 0, 0,
+                                                                 0u, Entity{});
+                } else if (moving) {
+                    TASK::TASK_GO_TO_COORD_ANY_MEANS(e, toGame(goTo), pace, Entity{}, FALSE, 0, 0.f);
+                }
+                b.nextAimTaskMs = now + (moving ? 280u : 450u);
+            }
+            if (nativeExists(kSetPedCanArmIk) && nativeExists(kSetIkTarget)) {
+                PED::SET_PED_CAN_ARM_IK(e, TRUE);
+                PED::SET_IK_TARGET(e, 4, Entity{}, -1, toGame(aimPos), 0, 180, 220);
+                PED::SET_IK_TARGET(e, 1, Entity{}, -1, toGame(aimPos), 0, 180, 220);
+            }
+            if (!snap && (missXY >= 0.85f || std::fabs(miss.z) > 0.75f)) {
+                Vec3 pull = miss * (error > 2.5f ? 5.f / error : 1.8f);
+                Vec3 vel = moving ? (f.vel + pull) : pull;
+                if (std::fabs(miss.z) <= 0.75f) vel.z = entityVelocity(e).z;
+                ENTITY::SET_ENTITY_VELOCITY(e, toGame(vel));
+            }
+            if ((f.combatFlags & kCombatFlagShooting) != 0 && f.combatWeapon != 0 &&
+                nativeExists(kShootSingleBullet) && (!b.nextShotAtMs || timeDiff(now, b.nextShotAtMs) >= 0)) {
+                b.nextShotAtMs = now + 220u;
+                Vec3 dir = aimPos - (here + Vec3{0.f, 0.f, 1.38f});
+                const float dlen = length(dir);
+                dir = (dlen > 0.1f) ? (dir * (1.f / dlen)) : fwd;
+                const Vec3 muzzle = here + dir * 0.48f + Vec3{0.f, 0.f, 1.38f};
+                const uint32_t j = (now >> 4) ^ static_cast<uint32_t>(e.a);
+                const float jx = static_cast<float>(static_cast<int>(j & 7u) - 3) * 0.06f;
+                const float jy = static_cast<float>(static_cast<int>((j >> 3) & 7u) - 3) * 0.06f;
+                const float jz = static_cast<float>(static_cast<int>((j >> 6) & 7u) - 3) * 0.04f;
+                const Vec3 shotEnd = aimPos + Vec3{jx, jy, jz};
+                // Damage = 0: visual tracer & gunshot sound on Guest only; Host owns authoritative damage.
+                MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(toGame(muzzle), toGame(shotEnd), 0, TRUE, f.combatWeapon, e,
+                                                         TRUE, -1.f, FALSE);
+            }
+            b.lastGait = f.gait;
+            return;
+        }
+        if (b.combatModeApplied) {
+            b.combatModeApplied = false;
+            b.nextShotAtMs = 0;
+            b.nextAimTaskMs = 0;
+            b.combatGive.cancel();
+        }
+
         if (moving) {
             const float pace = f.gait == Move::Sprint ? 3.f : f.gait == Move::Run ? 2.f : 1.f;
             if (b.lastGait != f.gait || !b.nextTaskMs || timeDiff(now, b.nextTaskMs) >= 0) {
@@ -775,6 +922,13 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
                 ENTITY::SET_ENTITY_VELOCITY(e, toGame(vel));
             }
         } else {
+            const float targetHdg = f.rot.z * kPi / 180.f;
+            const float yawErr = std::fabs(std::remainder(targetHdg - ENTITY::GET_ENTITY_HEADING(e), 2.f * kPi));
+            if (!(f.pedFlags & kPedFlagHandsUp) && !snap && b.lastGait == f.gait && missXY <= 0.45f &&
+                std::fabs(miss.z) <= 0.75f && yawErr <= 0.55f) {
+                b.lastGait = f.gait;
+                return;
+            }
             if ((b.lastGait == Move::Walk || b.lastGait == Move::Run || b.lastGait == Move::Sprint) &&
                 speed < 0.15f && (!b.nextTaskMs || timeDiff(now, b.nextTaskMs) >= 0)) {
                 TASK::TASK_STAND_STILL(e, 400);
@@ -789,9 +943,8 @@ void SharedWorld::followEntity(Entity e, Thing kind, const Description& desc, co
                 if (std::fabs(miss.z) <= 0.75f) pull.z = entityVelocity(e).z;
                 ENTITY::SET_ENTITY_VELOCITY(e, toGame(pull));
             }
-            const float targetHdg = f.rot.z * kPi / 180.f;
             PED::SET_PED_DESIRED_HEADING(e, targetHdg);
-            if (snap || std::fabs(std::remainder(targetHdg - ENTITY::GET_ENTITY_HEADING(e), 2.f * kPi)) > 0.55f) {
+            if (snap || yawErr > 0.55f) {
                 ENTITY::SET_ENTITY_HEADING(e, targetHdg);
             }
         }
@@ -1234,6 +1387,7 @@ bool applyVehicleModsBridge(Vehicle v, uint32_t presetHash, const std::vector<ui
 }
 
 void SharedWorld::dropSpawn(Binding& b) {
+    b.combatGive.cancel();
     if (b.spawnTask == 0) return;
     if (auto cfn = bridge().cancelSpawn) cfn(b.spawnTask);  // LuzHook deletes what it creates after all
     b.spawnTask = 0;
@@ -1388,17 +1542,17 @@ void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, En
     };
     std::vector<AmbientCandidate> cands;
     std::vector<RefCandidate> refs;
-    cands.reserve(32);
-    refs.reserve(32);
+    cands.reserve(64);
+    refs.reserve(64);
 
-    static constexpr int kMaxAmbientInspect = 32;  // lock-free ECS scan allows wider 32-entity slices < 0.15 ms
+    static constexpr int kMaxAmbientInspect = 64;  // lock-free ECS scan covers visible-radius traffic fast
     if (ambPhase == 0) {
         if (swissScanner_.ready()) {
             const auto& hits = swissScanner_.vehicles();
             const int total = static_cast<int>(hits.size());
             const int limit = std::min(total, kMaxAmbientInspect);
             const int start = total > 0 ? (ambVehCursor_ % total) : 0;
-            if (total > 0) ambVehCursor_ = static_cast<uint8_t>((start + limit) % total);
+            if (total > 0) ambVehCursor_ = static_cast<uint16_t>((start + limit) % total);
             for (int step = 0; step < limit; ++step) {
                 const auto& h = hits[static_cast<size_t>((start + step) % total)];
                 const Entity v = h.entity;
@@ -1448,7 +1602,7 @@ void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, En
             const int nearVehs = scanNearby(me, true, nearBuf.data(), static_cast<int>(nearBuf.size()));
             const int limit = std::min(nearVehs, kMaxAmbientInspect);
             const int start = nearVehs > 0 ? (ambVehCursor_ % nearVehs) : 0;
-            if (nearVehs > 0) ambVehCursor_ = static_cast<uint8_t>((start + limit) % nearVehs);
+            if (nearVehs > 0) ambVehCursor_ = static_cast<uint16_t>((start + limit) % nearVehs);
             for (int step = 0; step < limit; ++step) {
                 const Entity v = nearBuf[static_cast<size_t>((start + step) % nearVehs)];
                 if (v == car || idOf(v) || !exists(v) || isProtected(v, me, puppet, secondary, bodyOwns)) continue;
@@ -1503,7 +1657,7 @@ void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, En
             const int total = static_cast<int>(hits.size());
             const int limit = std::min(total, kMaxAmbientInspect);
             const int start = total > 0 ? (ambPedCursor_ % total) : 0;
-            if (total > 0) ambPedCursor_ = static_cast<uint8_t>((start + limit) % total);
+            if (total > 0) ambPedCursor_ = static_cast<uint16_t>((start + limit) % total);
             for (int step = 0; step < limit; ++step) {
                 const auto& h = hits[static_cast<size_t>((start + step) % total)];
                 const Entity p = h.entity;
@@ -1531,7 +1685,7 @@ void SharedWorld::tickHostAmbient(Link& link, uint32_t now, uint8_t ambPhase, En
             const int nearPeds = scanNearby(me, false, nearBuf.data(), static_cast<int>(nearBuf.size()));
             const int limit = std::min(nearPeds, kMaxAmbientInspect);
             const int start = nearPeds > 0 ? (ambPedCursor_ % nearPeds) : 0;
-            if (nearPeds > 0) ambPedCursor_ = static_cast<uint8_t>((start + limit) % nearPeds);
+            if (nearPeds > 0) ambPedCursor_ = static_cast<uint16_t>((start + limit) % nearPeds);
             for (int step = 0; step < limit; ++step) {
                 const Entity p = nearBuf[static_cast<size_t>((start + step) % nearPeds)];
                 if (idOf(p) || !exists(p) || isProtected(p, me, puppet, secondary, bodyOwns)) continue;
@@ -1616,7 +1770,7 @@ void SharedWorld::tickGuestAmbientCleanup(uint32_t /*now*/, uint8_t ambPhase, En
     cands.reserve(32);
     refs.reserve(32);
 
-    static constexpr int kMaxCleanInspect = 16;
+    static constexpr int kMaxCleanInspect = 24;
     if (ambPhase == 0) {
         auto inspectVeh = [&](Entity v, Vec3 vpos, uint32_t popType, bool isMission) {
             if (v == car || isMission || !PopulationController::isAmbientPopType(popType) || idOf(v) != 0) return;
@@ -1655,7 +1809,7 @@ void SharedWorld::tickGuestAmbientCleanup(uint32_t /*now*/, uint8_t ambPhase, En
             const int total = static_cast<int>(hits.size());
             const int limit = std::min(total, kMaxCleanInspect);
             const int start = total > 0 ? (guestCleanVehCursor_ % total) : 0;
-            if (total > 0) guestCleanVehCursor_ = static_cast<uint8_t>((start + limit) % total);
+            if (total > 0) guestCleanVehCursor_ = static_cast<uint16_t>((start + limit) % total);
             for (int step = 0; step < limit; ++step) {
                 const auto& h = hits[static_cast<size_t>((start + step) % total)];
                 inspectVeh(h.entity, Vec3{h.posX, h.posY, h.posZ}, h.popType, h.isMission);
@@ -1665,7 +1819,7 @@ void SharedWorld::tickGuestAmbientCleanup(uint32_t /*now*/, uint8_t ambPhase, En
             const int nearVehs = scanNearby(me, true, nearBuf.data(), static_cast<int>(nearBuf.size()));
             const int limit = std::min(nearVehs, kMaxCleanInspect);
             const int start = nearVehs > 0 ? (guestCleanVehCursor_ % nearVehs) : 0;
-            if (nearVehs > 0) guestCleanVehCursor_ = static_cast<uint8_t>((start + limit) % nearVehs);
+            if (nearVehs > 0) guestCleanVehCursor_ = static_cast<uint16_t>((start + limit) % nearVehs);
             for (int step = 0; step < limit; ++step) {
                 const Entity v = nearBuf[static_cast<size_t>((start + step) % nearVehs)];
                 if (v == car || idOf(v) != 0 || !exists(v)) continue;
@@ -1702,7 +1856,7 @@ void SharedWorld::tickGuestAmbientCleanup(uint32_t /*now*/, uint8_t ambPhase, En
             const int total = static_cast<int>(hits.size());
             const int limit = std::min(total, kMaxCleanInspect);
             const int start = total > 0 ? (guestCleanPedCursor_ % total) : 0;
-            if (total > 0) guestCleanPedCursor_ = static_cast<uint8_t>((start + limit) % total);
+            if (total > 0) guestCleanPedCursor_ = static_cast<uint16_t>((start + limit) % total);
             for (int step = 0; step < limit; ++step) {
                 const auto& h = hits[static_cast<size_t>((start + step) % total)];
                 inspectPed(h.entity, Vec3{h.posX, h.posY, h.posZ}, h.popType, h.isMission);
@@ -1712,7 +1866,7 @@ void SharedWorld::tickGuestAmbientCleanup(uint32_t /*now*/, uint8_t ambPhase, En
             const int nearPeds = scanNearby(me, false, nearBuf.data(), static_cast<int>(nearBuf.size()));
             const int limit = std::min(nearPeds, kMaxCleanInspect);
             const int start = nearPeds > 0 ? (guestCleanPedCursor_ % nearPeds) : 0;
-            if (nearPeds > 0) guestCleanPedCursor_ = static_cast<uint8_t>((start + limit) % nearPeds);
+            if (nearPeds > 0) guestCleanPedCursor_ = static_cast<uint16_t>((start + limit) % nearPeds);
             for (int step = 0; step < limit; ++step) {
                 const Entity p = nearBuf[static_cast<size_t>((start + step) % nearPeds)];
                 if (idOf(p) != 0 || !exists(p)) continue;
@@ -1854,8 +2008,8 @@ Entity SharedWorld::vehicle(NetId id, VehicleState& frame, uint32_t renderTime) 
 
 void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t renderTime,
                        const PedState* peer, Entity puppet, bool suspended,
-                       const std::function<bool(Entity)>& bodyOwns, bool shareCops, bool autoVehTakeover,
-                       FrameBudgetGovernor* perf) {
+                       const std::function<bool(Entity)>& bodyOwns, bool shareCops, bool targetPuppet,
+                       bool autoVehTakeover, FrameBudgetGovernor* perf) {
     pollPendingOutfitsBridge();
     if (!cfg_.enabled) return;
     const auto& lf = localFrame();
@@ -1864,16 +2018,17 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
     const Vec3 here = lf.valid ? lf.myPos : position(me);
     const Entity car = playerCar();
     const Entity secondary = lf.valid ? lf.secondaryPed : PLAYER::VI_GET_SECONDARY_PLAYER_PED();
+    const Vec3 peerPos = peer ? peer->pos : Vec3{};
     ++tickCounter_;
 
     // Advance 1/16 slice of lock-free Entity Swiss-Table world scanner (~0.04 ms, 0 spinlock natives, no 32-entity cap).
     if (!suspended && ecs::buildSupported()) {
-        const float scanRad = std::max(cfg_.enterDist + 10.f, (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 175.f);
+        const float scanRad = std::max(cfg_.enterDist + 20.f, (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 235.f);
         swissScanner_.stepSlice(here.x, here.y, here.z, scanRad, now);
     }
 
-    constexpr int kMaxAdoptionsPerTick = 8;
-    constexpr int kMaxHeavyDescPerTick = 4;
+    constexpr int kMaxAdoptionsPerTick = 12;
+    constexpr int kMaxHeavyDescPerTick = 6;
     int adoptionsThisTick = 0;
     int heavyDescThisTick = 0;
     bool scanRanThisTick = false;
@@ -1979,6 +2134,8 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             }
         }
 
+        const float promoteLimit =
+            std::max(cfg_.enterDist, (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : EntitySync::kEnter);
         auto promote = [&](Entity target, EntityPriority prio, bool mission) {
             if (!exists(target) || isProtected(target, me, puppet, secondary, bodyOwns)) return;
             if (const NetId existing = idOf(target)) {
@@ -1986,7 +2143,9 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 if (ENTITY::IS_ENTITY_A_VEHICLE(target)) adoptVehicleOccupants(target, prio, mission);
                 return;
             }
-            if (length(position(target) - here) > EntitySync::kEnter) return;
+            const Vec3 tp = position(target);
+            const float effDist = peer ? std::min(length(tp - here), length(tp - peerPos)) : length(tp - here);
+            if (effDist > promoteLimit) return;
             if (ENTITY::IS_ENTITY_A_PED(target))
                 tryAdoptBudgeted(target, Thing::Ped, prio, mission);
             else if (ENTITY::IS_ENTITY_A_VEHICLE(target)) {
@@ -2007,7 +2166,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(playerId, reinterpret_cast<uint64_t>(&aimTarget)))
             promote(aimTarget, EntityPriority::Interacted, false);
 
-        static constexpr int kMaxScanInspect = 48;  // lock-free Swiss scanner covers police & mission peds fast
+        static constexpr int kMaxScanInspect = 64;  // lock-free Swiss scanner covers police & mission peds fast
         scanRanThisTick = true;
         if (scanPhase_ == 0) {
             scanPhase_ = 1;
@@ -2019,7 +2178,8 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                     if (!st || !st->mine || st->priority >= EntityPriority::Interacted) return;
                 }
                 const float missionPedRange = (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 60.f;
-                const float maxPedDist = std::max(host_ && shareCops ? 120.f : 60.f, missionPedRange);
+                const float copPedRange = std::max(cfg_.enterDist - 15.f, 185.f);
+                const float maxPedDist = std::max(host_ && shareCops ? copPedRange : 60.f, missionPedRange);
                 if (dist > maxPedDist) return;
                 if (!exists(p) || isProtected(p, me, puppet, secondary, bodyOwns)) return;
                 const bool touchedMe =
@@ -2032,7 +2192,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 } else if (host_ && cfg_.missions && dist <= missionPedRange &&
                            (knownMission || ENTITY::IS_ENTITY_A_MISSION_ENTITY(p))) {
                     promote(p, EntityPriority::Mission, true);
-                } else if (host_ && shareCops && dist <= 120.f && copPedsThisScan < 24 &&
+                } else if (host_ && shareCops && dist <= copPedRange && copPedsThisScan < 48 &&
                            (ecs::isPedACopSafe(p) ||
                             PED::IS_PED_IN_COMBAT(p, me) != FALSE ||
                             (exists(puppet) && PED::IS_PED_IN_COMBAT(p, puppet) != FALSE))) {
@@ -2052,17 +2212,17 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 order.reserve(hits.size());
                 for (size_t i = 0; i < hits.size(); ++i) {
                     const auto& h = hits[i];
-                    if (h.isMission || length(Vec3{h.posX, h.posY, h.posZ} - here) <= 105.f) order.push_back(i);
+                    if (h.isMission || length(Vec3{h.posX, h.posY, h.posZ} - here) <= 135.f) order.push_back(i);
                 }
                 const int prioCount = static_cast<int>(order.size());
                 for (size_t i = 0; i < hits.size(); ++i) {
                     const auto& h = hits[i];
-                    if (!h.isMission && length(Vec3{h.posX, h.posY, h.posZ} - here) > 105.f) order.push_back(i);
+                    if (!h.isMission && length(Vec3{h.posX, h.posY, h.posZ} - here) > 135.f) order.push_back(i);
                 }
                 const int total = static_cast<int>(order.size());
-                const int limit = std::min(total, std::max(kMaxScanInspect, std::min(prioCount, 72)));
+                const int limit = std::min(total, std::max(kMaxScanInspect, std::min(prioCount, 96)));
                 const int start = (prioCount >= limit || total == 0) ? 0 : (scanPedCursor_ % total);
-                if (total > 0 && prioCount < limit) scanPedCursor_ = static_cast<uint8_t>((start + limit) % total);
+                if (total > 0 && prioCount < limit) scanPedCursor_ = static_cast<uint16_t>((start + limit) % total);
                 for (int step = 0; step < limit; ++step) {
                     const auto& h = hits[order[static_cast<size_t>((start + step) % total)]];
                     inspectPedScan(h.entity, length(Vec3{h.posX, h.posY, h.posZ} - here), h.isMission);
@@ -2072,7 +2232,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 const int nearPeds = scanNearby(me, false, nearBuf.data(), static_cast<int>(nearBuf.size()));
                 const int limit = std::min(nearPeds, kMaxScanInspect);
                 const int start = nearPeds > 0 ? (scanPedCursor_ % nearPeds) : 0;
-                if (nearPeds > 0) scanPedCursor_ = static_cast<uint8_t>((start + limit) % nearPeds);
+                if (nearPeds > 0) scanPedCursor_ = static_cast<uint16_t>((start + limit) % nearPeds);
                 for (int step = 0; step < limit; ++step) {
                     const Entity p = nearBuf[static_cast<size_t>((start + step) % nearPeds)];
                     inspectPedScan(p, length(position(p) - here), false);
@@ -2089,7 +2249,8 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                     if (!st || !st->mine || st->priority >= EntityPriority::Interacted) return;
                 }
                 const float missionVehRange = (host_ && cfg_.missions && missionFarActive_) ? missionFarRangeM_ : 80.f;
-                const float maxVehDist = std::max(host_ && shareCops ? 135.f : 80.f, missionVehRange);
+                const float copVehRange = std::max(cfg_.enterDist, 205.f);
+                const float maxVehDist = std::max(host_ && shareCops ? copVehRange : 80.f, missionVehRange);
                 if (dist > maxVehDist) return;
                 if (!exists(v) || isProtected(v, me, puppet, secondary, bodyOwns)) return;
                 const bool touchedMe =
@@ -2102,7 +2263,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 } else if (host_ && cfg_.missions && dist <= missionVehRange &&
                            (knownMission || ENTITY::IS_ENTITY_A_MISSION_ENTITY(v))) {
                     promote(v, EntityPriority::Mission, true);
-                } else if (host_ && shareCops && dist <= 135.f && copVehsThisScan < 16 &&
+                } else if (host_ && shareCops && dist <= copVehRange && copVehsThisScan < 40 &&
                            ((nativeExists(kIsLawEnforcementVehicle) && ecs::canQueryLawVehicle(v) &&
                              VEHICLE::_IS_LAW_ENFORCEMENT_VEHICLE(v) != FALSE) ||
                             VEHICLE::IS_VEHICLE_SIREN_ON(v) != FALSE)) {
@@ -2116,17 +2277,17 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 order.reserve(hits.size());
                 for (size_t i = 0; i < hits.size(); ++i) {
                     const auto& h = hits[i];
-                    if (h.isMission || length(Vec3{h.posX, h.posY, h.posZ} - here) <= 120.f) order.push_back(i);
+                    if (h.isMission || length(Vec3{h.posX, h.posY, h.posZ} - here) <= 150.f) order.push_back(i);
                 }
                 const int prioCount = static_cast<int>(order.size());
                 for (size_t i = 0; i < hits.size(); ++i) {
                     const auto& h = hits[i];
-                    if (!h.isMission && length(Vec3{h.posX, h.posY, h.posZ} - here) > 120.f) order.push_back(i);
+                    if (!h.isMission && length(Vec3{h.posX, h.posY, h.posZ} - here) > 150.f) order.push_back(i);
                 }
                 const int total = static_cast<int>(order.size());
-                const int limit = std::min(total, std::max(kMaxScanInspect, std::min(prioCount, 72)));
+                const int limit = std::min(total, std::max(kMaxScanInspect, std::min(prioCount, 96)));
                 const int start = (prioCount >= limit || total == 0) ? 0 : (scanVehCursor_ % total);
-                if (total > 0 && prioCount < limit) scanVehCursor_ = static_cast<uint8_t>((start + limit) % total);
+                if (total > 0 && prioCount < limit) scanVehCursor_ = static_cast<uint16_t>((start + limit) % total);
                 for (int step = 0; step < limit; ++step) {
                     const auto& h = hits[order[static_cast<size_t>((start + step) % total)]];
                     inspectVehScan(h.entity, length(Vec3{h.posX, h.posY, h.posZ} - here), h.isMission);
@@ -2136,7 +2297,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                 const int nearVehs = scanNearby(me, true, nearBuf.data(), static_cast<int>(nearBuf.size()));
                 const int limit = std::min(nearVehs, kMaxScanInspect);
                 const int start = nearVehs > 0 ? (scanVehCursor_ % nearVehs) : 0;
-                if (nearVehs > 0) scanVehCursor_ = static_cast<uint8_t>((start + limit) % nearVehs);
+                if (nearVehs > 0) scanVehCursor_ = static_cast<uint16_t>((start + limit) % nearVehs);
                 for (int step = 0; step < limit; ++step) {
                     const Entity v = nearBuf[static_cast<size_t>((start + step) % nearVehs)];
                     inspectVehScan(v, length(position(v) - here), false);
@@ -2147,7 +2308,6 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
 
     // S3.3 shared ambient traffic & pedestrians (never run ambient scan in the same tick as an interaction scan).
     const bool connected = link.state() == Link::State::Connected;
-    const Vec3 peerPos = peer ? peer->pos : Vec3{};
     if (host_) {
         PopulationState ps;
         bool releaseAmb = false;
@@ -2279,8 +2439,8 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
         bool spawned = false;
         for (const SpawnCand& sc : spawnQueue) {
             if (hasAsyncSpawn) {
-                const int maxActive = (sc.prio >= EntityPriority::Interacted) ? 10 : 6;
-                if (activeAsync >= maxActive || startedThisTick >= 4) break;
+                const int maxActive = (sc.prio >= EntityPriority::Interacted) ? 14 : 8;
+                if (activeAsync >= maxActive || startedThisTick >= 6) break;
             } else if (spawned) {
                 break;
             }
@@ -2485,7 +2645,7 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             const bool wantSlowFlags = !b.sampled || !b.nextSlowFlags || timeDiff(now, b.nextSlowFlags) >= 0;
             const bool fullFlags = wantSlowFlags && (isCritical || slowFlagsRefreshedThisTick < kMaxSlowFlagsPerTick);
             const bool lightAmb = isAmbient && !isPlayerVeh;
-            EntityFrame f = readFrame(b.ref, kind, now, fullFlags, lightAmb, &b);
+            EntityFrame f = readFrame(b.ref, kind, now, fullFlags, lightAmb, &b, me, puppet, shareCops);
             if (fullFlags) {
                 if (!isCritical) ++slowFlagsRefreshedThisTick;
                 const uint32_t sfPeriod =
@@ -2536,10 +2696,29 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
                     if (drv.valid() && drv == puppet) f.seats &= ~1u;
                 }
             }
+            const bool isCopPed =
+                (kind == Thing::Ped) && (((f.combatFlags & kCombatFlagPolice) != 0) || ecs::isPedACopSafe(b.ref));
+            if (host_ && shareCops && targetPuppet && isCopPed && exists(puppet) &&
+                !(f.pedFlags & (kPedFlagDead | kPedFlagRagdoll | kPedFlagInVehicle)) &&
+                (!b.nextTargetCheckMs || timeDiff(now, b.nextTargetCheckMs) >= 0)) {
+                b.nextTargetCheckMs = now + 750u + ((static_cast<uint32_t>(id) * 43u) % 250u);
+                if (ecs::canUsePedIntelligence(b.ref)) {
+                    if (nativeExists(kRegisterTarget)) PED::REGISTER_TARGET(b.ref, puppet, TRUE);
+                    const float dMe = length(f.pos - here);
+                    const float dPup = length(f.pos - peerPos);
+                    const bool targetingMe = PED::IS_PED_IN_COMBAT(b.ref, me) != FALSE;
+                    const bool targetingPup = PED::IS_PED_IN_COMBAT(b.ref, puppet) != FALSE;
+                    if (dPup + 6.f < dMe && !targetingPup && !(targetingMe && dMe < 25.f) &&
+                        nativeExists(kTaskCombatPed)) {
+                        TASK::TASK_COMBAT_PED(b.ref, puppet, 0, 0, 16, 0);
+                    }
+                }
+            }
             const bool canTransfer =
                 !suspended && !s.pinned && !blockedByPersonal &&
                 ((kind == Thing::Vehicle && (!localDrivesThis || yielded)) ||
-                 (kind == Thing::Ped && cfg_.pedHandoff && !(f.pedFlags & (kPedFlagDead | kPedFlagInVehicle))));
+                 (kind == Thing::Ped && cfg_.pedHandoff && !isCopPed &&
+                  !(f.pedFlags & (kPedFlagDead | kPedFlagInVehicle))));
             sync_.update(id, f, canTransfer);
             continue;
         }
@@ -2572,8 +2751,6 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             }
         }
         const bool isMission = (s.desc.flags & kDescMission) != 0;
-        const float baseSpawnLimit = std::max(EntitySync::kLeave, cfg_.leaveDist);
-        const float spawnLimit = (isMission && missionFarActive_) ? std::max(baseSpawnLimit, missionFarRangeM_) : baseSpawnLimit;
         const float distHere = length(f.pos - here);
         if (isMission && missionFarActive_ && distHere > 150.f && distHere <= missionFarRangeM_ &&
             (!nextMissionColPreload_ || timeDiff(now, nextMissionColPreload_) >= 0)) {
@@ -2633,11 +2810,14 @@ void SharedWorld::tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t re
             kind == Thing::Vehicle &&
             (b.ref == car || (ecs::canUsePedIntelligence(me) && PED::IS_PED_GETTING_INTO_A_VEHICLE(me) &&
                               PED::GET_VEHICLE_PED_IS_ENTERING(me, FALSE) == b.ref));
-        // Distance-tiered Guest follow pacing keeps 64-96 remote entities smooth without per-tick spinlock bursts.
+        // Distance-tiered Guest follow pacing keeps 112-160 remote entities smooth while combat/cops stay 1-tick crisp.
+        const bool isCombatPed = (kind == Thing::Ped) && ((f.pedFlags & kPedFlagCombat) != 0);
         const uint32_t followStride =
-            (localRidingOrEntering || isMission || distHere <= 50.f) ? 1u : (distHere <= 105.f ? 2u : 3u);
+            (localRidingOrEntering || isMission || isCombatPed || distHere <= 55.f)
+                ? 1u
+                : (distHere <= 120.f ? 2u : (distHere <= 170.f ? 3u : 4u));
         if (followStride > 1u && ((tickCounter_ + id) % followStride) != 0u) continue;
-        followEntity(b.ref, kind, s.desc, f, b, now, localRidingOrEntering);
+        followEntity(b.ref, kind, s.desc, f, b, now, localRidingOrEntering, me, puppet, peerPos);
     }
 
     farMissionCount_ = farMissionFound;

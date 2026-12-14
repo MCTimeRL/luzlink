@@ -143,8 +143,11 @@ void PresentationController::load(const std::wstring& iniPath) {
     cfg_.skycamFx = readIniInt(iniPath_, L"skycam_fx", 1) != 0;
     cfg_.skycamSound = readIniInt(iniPath_, L"skycam_sound", 1) != 0;
     cfg_.skycamPostFxHash = readIniHash(iniPath_, L"skycam_postfx_hash");
+    cfg_.skycamPostFxLayer = readIniInt(iniPath_, L"skycam_postfx_layer", -1);
+    cfg_.skycamPostFxTrace = readIniInt(iniPath_, L"skycam_postfx_trace", 0) != 0;
     cfg_.transitions = readIniInt(iniPath_, L"transitions", 1) != 0;
     engine_.configure(cfg_);
+    if (cfg_.skycamPostFxTrace) (void)GxtTextHook::setPostFxTrace(true);
 }
 
 void PresentationController::stopAudio() { PlaySoundW(nullptr, nullptr, 0); }
@@ -182,6 +185,39 @@ void PresentationController::setTransitions(bool on, const std::wstring& iniPath
     engine_.configure(cfg_);
     writeIniBool(iniPath, L"transitions", on);
     if (!on) revokeNativeFade(250);
+}
+
+void PresentationController::setSkyCamPostFxTrace(bool on, const std::wstring& iniPath) {
+    cfg_.skycamPostFxTrace = on;
+    engine_.configure(cfg_);
+    writeIniBool(iniPath, L"skycam_postfx_trace", on);
+    (void)GxtTextHook::setPostFxTrace(on);
+}
+
+bool PresentationController::applyTracedPostFxHash(const std::wstring& iniPath, uint32_t* outHash, int32_t* outLayer) {
+    const auto snap = GxtTextHook::postFxTraceSnapshot();
+    uint32_t h = snap.switchHash ? snap.switchHash : snap.lastHash;
+    int32_t layer = snap.switchHash ? snap.switchLayer : snap.lastLayer;
+    if (h == 0) {
+        // Fallback to the verified GTA VI 1.0.2.1 CPlayerSwitchMgr CamPushInNeutral hash (0x15B714F1, layer=2).
+        h = 0x15B714F1u;
+        layer = 2;
+    }
+    stopEnginePostFx();
+    cfg_.skycamPostFxHash = h;
+    cfg_.skycamPostFxLayer = layer;
+    engine_.configure(cfg_);
+    if (!iniPath.empty()) {
+        wchar_t hbuf[32]{};
+        std::swprintf(hbuf, 32, L"0x%08X", h);
+        WritePrivateProfileStringW(L"hud", L"skycam_postfx_hash", hbuf, iniPath.c_str());
+        wchar_t lbuf[16]{};
+        std::swprintf(lbuf, 16, L"%d", layer);
+        WritePrivateProfileStringW(L"hud", L"skycam_postfx_layer", lbuf, iniPath.c_str());
+    }
+    if (outHash) *outHash = h;
+    if (outLayer) *outLayer = layer;
+    return true;
 }
 
 void PresentationController::onPuppetAppeared(uint32_t now, Puppet& puppet) {
@@ -238,19 +274,32 @@ void PresentationController::playCueSound(SkyCue cue) {
 
 void PresentationController::startEnginePostFx() {
     if (cfg_.skycamPostFxHash == 0 || postFxStarted_) return;
+    if (cfg_.skycamPostFxLayer >= 0 && cfg_.skycamPostFxLayer != 0x14 &&
+        GxtTextHook::playEnginePostFxRaw(cfg_.skycamPostFxHash, cfg_.skycamPostFxLayer, 1.0f)) {
+        postFxStarted_ = true;
+        activePostFxHash_ = cfg_.skycamPostFxHash;
+        activePostFxLayer_ = cfg_.skycamPostFxLayer;
+        return;
+    }
     if (!nativeExists(kAnimPostFxPlayTag)) return;
     GRAPHICS::_ANIMPOSTFX_PLAY_TAG(cfg_.skycamPostFxHash);
     postFxStarted_ = true;
     activePostFxHash_ = cfg_.skycamPostFxHash;
+    activePostFxLayer_ = -1;
 }
 
 void PresentationController::stopEnginePostFx() {
     if (!postFxStarted_) return;
-    if (activePostFxHash_ != 0 && nativeExists(kAnimPostFxStopHash)) {
-        GRAPHICS::_ANIMPOSTFX_STOP_STACKHASH_POSTFX(activePostFxHash_);
+    if (activePostFxHash_ != 0) {
+        if (activePostFxLayer_ >= 0 && activePostFxLayer_ != 0x14) {
+            (void)GxtTextHook::stopEnginePostFxRaw(activePostFxHash_, activePostFxLayer_);
+        } else if (nativeExists(kAnimPostFxStopHash)) {
+            GRAPHICS::_ANIMPOSTFX_STOP_STACKHASH_POSTFX(activePostFxHash_);
+        }
     }
     postFxStarted_ = false;
     activePostFxHash_ = 0;
+    activePostFxLayer_ = -1;
 }
 
 void PresentationController::startNativeFade(uint32_t durationMs) {
@@ -293,6 +342,7 @@ PresentationController::Info PresentationController::info() const {
     out.stats = engine_.stats();
     out.overlay = engine_.overlay();
     out.previewKindIndex = previewKindIndex_;
+    out.postFxTrace = GxtTextHook::postFxTraceSnapshot();
     return out;
 }
 

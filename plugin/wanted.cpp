@@ -181,6 +181,7 @@ void WantedController::reset(bool host, uint32_t now, Entity puppet) {
     restoreDispatch();
     restorePuppetGroup(puppet);
     shareCops_ = false;
+    targetPuppet_ = false;
     sync_.reset(host, now);
 }
 
@@ -294,8 +295,10 @@ void WantedController::tick(Link& link, uint32_t now, const PedState* peer, Enti
 
     if (cmd.targetPuppet && exists(puppet)) {
         applyPuppetTargeting(me, puppet);
+        targetPuppet_ = true;
     } else {
         restorePuppetGroup(puppet);
+        targetPuppet_ = false;
     }
 
     shareCops_ = cmd.shareHostCops;

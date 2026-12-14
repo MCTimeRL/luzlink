@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title LuzLink v0.18.1 - 1-Klick-Installation (GTA VI Koop)
+title LuzLink v0.19.1 - 1-Klick-Installation (GTA VI Koop)
 echo ============================================================
-echo   LuzLink v0.18.1 - 1-Klick-Installation (GTA VI 1.0.2.1)
+echo   LuzLink v0.19.1 - 1-Klick-Installation (GTA VI 1.0.2.1)
 echo ============================================================
 echo.
 

@@ -50,6 +50,19 @@ constexpr uint8_t kPedFlagInVehicle = 1u << 5;
 constexpr uint8_t kPedFlagAnimalAlerted = 1u << 6;  // S3.8: alerted / charging / airborne wildlife hint
 constexpr uint8_t kPedFlagOnFire = 1u << 7;         // S3.7: entity currently burning
 
+// Police / hostile ped combat sub-sync on EntityFrame (serialized ONLY when kPedFlagCombat is set on Thing::Ped).
+constexpr uint8_t kCombatFlagPolice = 1u << 0;
+constexpr uint8_t kCombatFlagShooting = 1u << 1;
+constexpr uint8_t kCombatFlagValidMask = kCombatFlagPolice | kCombatFlagShooting;
+
+enum class CombatTarget : uint8_t {
+    None = 0,
+    Owner = 1,  // entity owner's local player (from peer's view: the puppet)
+    Peer = 2,   // peer player (from peer's view: local player `me`)
+    Auto = 3,   // general hostile / nearest player
+    Count
+};
+
 // Vehicle state flags carried on Msg::Entity and Create/Give.
 constexpr uint8_t kVehFlagEngineOn = 1u << 0;
 constexpr uint8_t kVehFlagLightsOn = 1u << 1;
@@ -96,6 +109,9 @@ struct EntityFrame : VehicleState {
     float steering = 0;       // normalized steer bias [-1, 1] (Thing::Vehicle)
     uint16_t seats = 0;       // driver at bit zero (Thing::Vehicle)
     uint8_t vehFlags = 0;     // kVehFlag* (Thing::Vehicle)
+    uint8_t combatFlags = 0;                 // kCombatFlag* (Thing::Ped with kPedFlagCombat)
+    CombatTarget combatTarget = CombatTarget::None;
+    uint32_t combatWeapon = 0;               // equipped weapon hash (Thing::Ped with kPedFlagCombat)
 };
 EntityFrame blend(const EntityFrame& a, const EntityFrame& b, float t, float dt);
 EntityFrame extrapolate(const EntityFrame& s, float seconds);
@@ -182,7 +198,7 @@ struct EntityStats {
 
 class EntitySync {
 public:
-    static constexpr size_t kPerSide = 256;
+    static constexpr size_t kPerSide = 512;
     static constexpr float kEnter = 140.f, kLeave = 150.f;
     explicit EntitySync(bool host = true) : host_(host) {}
 

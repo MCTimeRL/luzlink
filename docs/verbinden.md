@@ -4,6 +4,11 @@ Der Host öffnet eine Sitzung, kopiert einen Einladungscode, schickt ihn (z. B. 
 Keine IP abtippen, kein VPN, kein fremder Server, der mitliest. Stand: gebaut und auf einem PC geprüft
 (`tools/test-verbinden.py`), im Spiel noch offen ([live-tests.md](live-tests.md), Port `27336`).
 
+> **Seit S1.11 der „lange Weg“.** Im F4 steht jetzt oben der Raum mit sechs Ziffern und die Freundesliste
+> ([raeume.md](raeume.md)); beide liefern unter der Haube genau diesen Einladungscode, nur frisch im Moment des
+> Beitretens. Ein vorher verschickter Code kann veralten (Adressen beim Erzeugen eingefroren, siehe raeume.md
+> „Warum“).
+
 ## Was der Spieler sieht (F4)
 
 | Wo | Zeile | Wofür |

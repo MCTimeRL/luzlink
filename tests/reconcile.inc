@@ -55,6 +55,41 @@ static void testReconciliation() {
     CHECK(measured(25, 10, 0) == SyncLevel::Drift);
     CHECK(measured(25, 0, 4) == SyncLevel::Desync);
 
+    // 1.2: PauseDebouncer suppresses <400 ms pause/resume flaps without adding resume latency.
+    {
+        PauseDebouncer db;
+        CHECK(!db.paused() && db.onEvent(true, 1000) == PauseDebouncer::Edge::None);
+        CHECK(db.tick(1350) == PauseDebouncer::Edge::None && !db.paused());
+        CHECK(db.tick(1400) == PauseDebouncer::Edge::Paused && db.paused());
+        // Resume is immediate (0 ms delay).
+        CHECK(db.onEvent(false, 2000) == PauseDebouncer::Edge::Resumed && !db.paused());
+        // Simulate 13.12. 1 ms TOCTOU flap right after resume -> completely suppressed!
+        CHECK(db.onEvent(true, 2001) == PauseDebouncer::Edge::None && !db.paused());
+        CHECK(db.onEvent(false, 2002) == PauseDebouncer::Edge::None && !db.paused());
+        CHECK(db.suppressedFlaps() == 1u);
+        CHECK(db.tick(2600) == PauseDebouncer::Edge::None && !db.paused());
+    }
+
+    // 1.3: PosHistory::speedAt & SyncMonitor::remoteThreshold scale gently above 20 m/s while keeping <=20 m/s exact.
+    {
+        CHECK(near(SyncMonitor::remoteThreshold(0.f), 6.0f, 0.001f));
+        CHECK(near(SyncMonitor::remoteThreshold(20.f), 6.0f, 0.001f));
+        CHECK(near(SyncMonitor::remoteThreshold(36.f), 10.0f, 0.001f));
+        SyncMonitor sm;
+        sm.reset(1000);
+        // Driving fast at 36 m/s (130 km/h): 7.5 m mirror error is Drift, NOT false Desync; 11 m IS Desync!
+        for (uint32_t t = 1000; t <= 2000; t += 50) sm.recordSelf(t, {(t - 1000) * 0.036f, 0.f, 0.f});
+        LocalSyncState loc{};
+        SyncCheckEvent fastDrift{};
+        fastDrift.peerSampleTimeMs = 1500;
+        fastDrift.peerSeenPos = {18.f + 7.5f, 0.f, 0.f};
+        sm.onRemoteCheck(2000, fastDrift, loc);
+        CHECK(sm.evaluate(2000).axes[static_cast<size_t>(SyncAxis::RemotePos)].level == SyncLevel::Drift);
+        fastDrift.peerSeenPos = {18.f + 11.0f, 0.f, 0.f};
+        sm.onRemoteCheck(2100, fastDrift, loc);
+        CHECK(sm.evaluate(2100).axes[static_cast<size_t>(SyncAxis::RemotePos)].level == SyncLevel::Desync);
+    }
+
     CoverHold hold;
     CHECK(hold.sample(Move::Still, {}, {}) == Move::Still);
     CHECK(hold.sample(Move::Cover, {}, {}) == Move::Cover);

@@ -43,7 +43,7 @@ public:
     void onStop() override;
 
 private:
-    enum class K : uint8_t {
+    enum class K : uint16_t {  // 256+ rows since the invite answers: uint8_t wrapped onto Host/Join
         Header, Host, Join, Last, Fly, Leave, Address, Status, Partner, Ping, Loss, Rate, Events, Crypto, Code,
         Probe, Name, Port, Panel, Tags, Compat, Roles, Swap, Resume, Pace, Upload,
         DiagSync, DiagPuppet, DiagCheck, DiagStates, DiagEvents, DiagPerf, DiagAppearance, DiagEntities, DiagTraffic,
@@ -72,13 +72,13 @@ private:
         StoryMarkObjective, StoryTriggerCheckpoint, StoryFlyToObjective, StoryToggleSolo, StoryToggleSpectate,
         DiagPresence, PresenceInteriors, PresencePortalRefresh, PresenceSideActivities,
         PresenceCycleAct, PresenceToggleAct, PresenceSendInvite, PresenceAcceptInvite, PresenceRefreshPortal,
-        DiagPresentation, SkyCamFx, SkyCamSound, Transitions, PreviewSkyCam, PreviewTransition,
+        DiagPresentation, SkyCamFx, SkyCamSound, Transitions, SkyCamPostFxTrace, SkyCamPostFxApply, PreviewSkyCam, PreviewTransition,
         DiagLookSpeech, DiagResync, LookEnabled, SpeechEnabled, SpeechTestLine, StoryActivateSave,
         DiscordStatus, DiscordPrepareInvite, DiscordAcceptReq, DiscordDeclineReq, DiscordRegisterUri,
         DiagDiscord, DiscordEnabled, DiscordAllowJoin, DiscordAutoAccept, DiscordShowCharacter,
         DiscordShowActivity, DiscordShowPartner, DiscordStatusDisplay,
         DiagInteraction, IntEnabled, IntStyle, IntHideTaunt, IntKeepPill, IntMaxRange, IntVehicleCtx,
-        IntCompanionOrders, IntGreetTest, IntCompanionToggle,
+        IntCompanionOrders, IntCoupleActions, IntGreetTest, IntCompanionToggle,
         MapUiFollowPartner, MapUiAdoptPeerWp, DiagMapUi,
         MapUiEnabled, MapUiIndepWp, MapUiPassengerAdopt, MapUiClickableDots, MapUiFollowWp, MapUiHideHud,
         MapUiMinimapPill, MapUiHoverCard, MapUiPauseMapRe, MapUiDiagProbe,
@@ -88,7 +88,10 @@ private:
         PreflightSaveNotice, PreflightQuickSave, PreflightBackup, PreflightSwitchStatus,
         PreflightWarnSetting, PreflightExpUnlock, PreflightExpRamSwitch, PreflightConfirm, PreflightCancel,
         ReleaseNotes,
-        Invite, Reply, MyCode, LanHost, Path, NetLan, NetUpnp, NetIpv6, DiagMeet  // S1.10
+        Invite, Reply, MyCode, LanHost, Path, NetLan, NetUpnp, NetIpv6, DiagMeet,  // S1.10
+        RoomCreate, RoomJoin, RoomCode, Friend, FriendsOn,                        // S1.11
+        FriendAccept, FriendDecline, FriendsOnline,                               // S1.11b
+        EconDeclineInvite, MissionDeclineInvite, PresenceDeclineInvite            // invite answers
     };
     struct Row {
         K k;
@@ -115,6 +118,9 @@ private:
     std::wstring stateText() const;
     std::wstring refusalText() const;  // why the host said no, in a sentence (S1.3)
     std::wstring target() const;       // whom a guest calls: the address, or the invite code's start
+    std::wstring ago(const std::string& friendId) const;  // S1.11
+    const View::FriendRow* friendOf(const std::string& id) const;  // S1.11b
+    void addFriendRows(std::vector<Row>& r, bool inviting) const;   // S1.11b: the Play tab's friends
     const Check* checkOf(const Row& r) const;
     D2D1_COLOR_F fitColor(Fit f) const;
     D2D1_COLOR_F syncColor(SyncLevel l) const;
@@ -178,6 +184,9 @@ private:
     int pageDir_ = 1;
     int tab_ = 0, sel_ = 1;
     std::string join_, reply_, name_, port_;
+    std::string room_;               // S1.11: the six digits being typed
+    std::string forgetArmed_;        // the friend Del was pressed on once (twice removes)
+    double forgetAt_ = -10;
     std::string chat_;        // the line being typed (UTF-8)
     bool chatFresh_ = true;   // cleared when it opens
     bool nameDirty_ = false, portDirty_ = false;
@@ -213,6 +222,8 @@ private:
     float phoneAnimAmt_ = 0.f;
     int phoneHoverSlot_ = -1;       // -1 none, 14 LuzLink Row-4 Col-3, 15 LuzMenu Row-4 Col-4
     int phoneTab1Scroll_ = 0;       // First visible index rendered in Tab 1 list
+    bool phoneHasTransform_ = false;
+    D2D1_MATRIX_3X2_F phoneToScreen_ = D2D1::Matrix3x2F::Identity();
     D2D1_RECT_F phoneRectTileLuzLink_{};
     D2D1_RECT_F phoneRectTileLuzMenu_{};
     D2D1_RECT_F phoneRectBuckMeBanner_{};

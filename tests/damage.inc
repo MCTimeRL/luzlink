@@ -419,4 +419,24 @@ static void testDamage() {
               decode(rr, recDec) && recDec == am);
         std::filesystem::remove(recPath);
     }
+
+    // 7. Hostile NPC / police hit relay onto Partner bypasses FriendlyFire=OFF cleanly via kDmgFlagNpcHostile.
+    {
+        CombatConfig cfg;
+        cfg.friendlyFire = false;
+        CombatSync host, guest;
+        host.configure(cfg);
+        guest.configure(cfg);
+        host.reset(true, 1000);
+        guest.reset(false, 1000);
+
+        host.queueLocalHit(DamageTarget::Partner, 0, 0x1B06D571u, 24818, 18.f, {1, 2, 3}, {1, 0, 0}, false, false,
+                           1020, /*npcHostile=*/true);
+        auto hd = host.tick(1020);
+        CHECK(hd.outgoingDamage.size() == 1 && (hd.outgoingDamage[0].flags & kDmgFlagNpcHostile) != 0);
+        guest.onDamageEvent(hd.outgoingDamage[0], 1030);
+        auto gd = guest.tick(1030);
+        CHECK(gd.partnerDamage.size() == 1 && gd.partnerDamage[0].npcHostile &&
+              near(gd.partnerDamage[0].rawDamage, 18.f, 0.1f));
+    }
 }

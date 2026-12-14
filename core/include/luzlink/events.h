@@ -46,6 +46,7 @@ enum class Ev : uint8_t {
     Interaction = 32,         // S14: target-focus interactions (Greet, Ack, CompanionHold, ActionHint; interaction.h)
     MapUi = 33,               // S16: dual waypoints, passenger nav, follow notify & pause-map UI (mapui.h)
     PhoneTrade = 34,          // S15: smartphone BuckMe/cash/weapon/ammo escrow trade bridge (phonetrade.h)
+    Friend = 35,              // S1.11: friend list hello & the shared room secret (room.h)
 };
 
 struct ProfileEvent {

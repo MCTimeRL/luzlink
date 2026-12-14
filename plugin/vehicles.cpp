@@ -12,6 +12,12 @@
 namespace luzlink::game {
 
 namespace {
+// Popups follow the Windows UI language, like Ghost::say callers in ghost.cpp.
+bool uiGerman() {
+    static const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    return de;
+}
+const char* ui(const char* en, const char* de) { return uiGerman() ? de : en; }
 
 bool readIniBool(const std::wstring& path, const wchar_t* key, bool def) {
     return GetPrivateProfileIntW(L"vehicles", key, def ? 1 : 0, path.c_str()) != 0;
@@ -280,7 +286,7 @@ void VehicleController::tick(Link& link, SharedWorld& shared, uint32_t now, cons
                     TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
                     if (!lastFullToastAt_ || timeDiff(now, lastFullToastAt_) >= 2000) {
                         lastFullToastAt_ = now;
-                        if (notify) notify("Fahrzeug ist voll — Fahrersitz ist besetzt", true, 2);
+                        if (notify) notify(ui("Vehicle is full — driver seat taken", "Fahrzeug ist voll — Fahrersitz ist besetzt"), true, 2);
                     }
                 }
             }
@@ -348,10 +354,10 @@ void VehicleController::tick(Link& link, SharedWorld& shared, uint32_t now, cons
             TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
             if (notify) {
                 const char* msg = drain.denyReason == SeatDenyReason::DriverProtected
-                                      ? "Fahrersitz ist geschützt — kein freier Beifahrersitz"
+                                      ? ui("Driver seat is protected — no free passenger seat", "Fahrersitz ist geschützt — kein freier Beifahrersitz")
                                       : drain.denyReason == SeatDenyReason::Full
-                                            ? "Fahrzeug ist voll"
-                                            : "Einstieg vom Besitzer abgelehnt";
+                                            ? ui("Vehicle is full", "Fahrzeug ist voll")
+                                            : ui("Owner declined boarding", "Einstieg vom Besitzer abgelehnt");
                 notify(msg, true, 2);
             }
         }
@@ -370,7 +376,7 @@ void VehicleController::tick(Link& link, SharedWorld& shared, uint32_t now, cons
 
     // 7. Apply cooperative driver swap notifications and seat/ownership execution.
     if (drain.swapIncoming && notify) {
-        notify("Partner möchte den Fahrersitz tauschen (F4 → Fahrersitz tauschen)", true, 0);
+        notify(ui("Partner wants to swap the driver seat (F4 → Swap driver seat)", "Partner möchte den Fahrersitz tauschen (F4 → Fahrersitz tauschen)"), true, 0);
     }
     if (drain.swapExecute) {
         swapExecVeh_ = drain.swapExecVehicle;
@@ -413,11 +419,11 @@ void VehicleController::tick(Link& link, SharedWorld& shared, uint32_t now, cons
         swapSeatApplied_ = false;
     }
 
-    if (drain.swapCompleted && notify) notify("Fahrersitz getauscht", true, 1);
+    if (drain.swapCompleted && notify) notify(ui("Driver seat swapped", "Fahrersitz getauscht"), true, 1);
     if (drain.swapFailed && notify) {
         const char* msg = drain.swapFailReason == SeatDenyReason::SwapTimeout
-                              ? "Fahrersitz-Tausch abgelaufen"
-                              : "Fahrersitz-Tausch abgelehnt";
+                              ? ui("Driver seat swap timed out", "Fahrersitz-Tausch abgelaufen")
+                              : ui("Driver seat swap declined", "Fahrersitz-Tausch abgelehnt");
         notify(msg, true, 2);
     }
 

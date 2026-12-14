@@ -17,6 +17,9 @@ namespace {
 std::atomic<bool> g_stopWorkers{false};
 
 const char* const kDefaultStun = "stun.cloudflare.com:3478,stun.l.google.com:19302";
+// S1.11: the public BitTorrent DHT's well-known entry points (BEP 5). Only a lookup starts there.
+const char* const kDefaultDht = "router.bittorrent.com:6881,dht.transmissionbt.com:6881,router.utorrent.com:6881,"
+                                "dht.libtorrent.org:25401";
 
 std::string narrowAscii(const wchar_t* w) {
     std::string s;
@@ -80,6 +83,7 @@ struct Meeting::Job {
     std::mutex m;
     // Asked (set before the thread starts).
     std::vector<std::string> stun;
+    std::vector<std::string> dht;  // S1.11
     std::string relay;
     bool map = false;
     uint16_t port = 0;
@@ -89,6 +93,7 @@ struct Meeting::Job {
     bool abandoned = false, releaseIfAbandoned = false;
     bool resolved = false, resolvedTaken = false;
     std::vector<Addr> stunAddrs;
+    std::vector<Addr> dhtAddrs;
     Addr relayAddr = 0;
     bool mapDone = false, mapTaken = false;
     PortMapping mapping;
@@ -110,9 +115,16 @@ struct Meeting::Worker {
             if (a && !isAddr6(a) && stun.size() < 3) stun.push_back(a);
         }
         const Addr relay = j.relay.empty() || g_stopWorkers ? 0 : resolveTarget(j.relay, 27400);
+        std::vector<Addr> dht;
+        for (const std::string& s : j.dht) {
+            if (g_stopWorkers) return;
+            const Addr a = resolveTarget(s, 6881);
+            if (a && !isAddr6(a) && dht.size() < 6) dht.push_back(a);
+        }
         {
             std::lock_guard<std::mutex> l(j.m);
             j.stunAddrs = stun;
+            j.dhtAddrs = dht;
             j.relayAddr = relay;
             j.resolved = true;
         }
@@ -154,6 +166,27 @@ struct Meeting::Worker {
 
 void Meeting::stopWorkers() { g_stopWorkers = true; }
 
+bool Meeting::dhtNodes(std::vector<Addr>& out) {
+    if (!dhtKnown_.empty()) {
+        out = dhtKnown_;
+        return true;
+    }
+    if (!dhtJob_) {
+        const std::string dht = opt_.dht.empty() || opt_.dht == "auto" ? kDefaultDht : opt_.dht;
+        if (dht == "off" || dht == "0") return false;
+        dhtJob_ = std::make_shared<Job>();
+        dhtJob_->dht = split(dht);
+        Worker::start(dhtJob_);
+        return false;
+    }
+    std::lock_guard<std::mutex> l(dhtJob_->m);
+    if (!dhtJob_->resolved) return false;
+    dhtKnown_ = dhtJob_->dhtAddrs;
+    if (dhtKnown_.empty()) dhtJob_.reset();  // no answer (offline?): asked again next time
+    out = dhtKnown_;
+    return !out.empty();
+}
+
 Meeting::~Meeting() = default;
 
 void Meeting::load(const std::wstring& dir, const std::wstring& ini) {
@@ -164,6 +197,7 @@ void Meeting::load(const std::wstring& dir, const std::wstring& ini) {
     opt_.ipv6 = GetPrivateProfileIntW(L"net", L"ipv6", 1, ini.c_str()) != 0;
     opt_.stun = iniText(ini, L"stun");
     opt_.relay = iniText(ini, L"relay");
+    opt_.dht = iniText(ini, L"dht");
 }
 
 void Meeting::setLan(bool on) {
@@ -195,6 +229,8 @@ void Meeting::startWorker(bool resolve, bool map, uint16_t port) {
         const std::string stun = opt_.stun.empty() || opt_.stun == "auto" ? kDefaultStun : opt_.stun;
         if (stun != "off" && stun != "0") job->stun = split(stun);
         if (conn_.role() == Connector::Role::Host) job->relay = opt_.relay;
+        const std::string dht = opt_.dht.empty() || opt_.dht == "auto" ? kDefaultDht : opt_.dht;
+        if (dht != "off" && dht != "0") job->dht = split(dht);
     }
     job->map = map;
     job->port = port;
@@ -243,6 +279,46 @@ void Meeting::guest(const Fingerprint& fp, Addr relay, uint16_t port, bool dualS
     startWorker(true, false, port);
 }
 
+void Meeting::hostRoom(const RoomKey& key, uint32_t now) {
+    room_.startHost(key, port_, now);
+    // The job of host() resolves the DHT's routers too; if it is done already, ask again.
+    if (job_) {
+        std::lock_guard<std::mutex> l(job_->m);
+        if (job_->resolvedTaken && !job_->dhtAddrs.empty()) room_.setBootstrap(job_->dhtAddrs, now);
+    }
+}
+
+void Meeting::seekRoom(const RoomKey& key, uint16_t port, bool dualStack, uint32_t now) {
+    end();
+    port_ = port;
+    dualStack_ = dualStack;
+    conn_.startGuest(Fingerprint{}, port, now);  // STUN only: our own public address, never probed
+    fillLocal(port, dualStack);
+    room_.startGuest(key, port, now);
+    // A host in this network answers on its game port (27315 and the nine after it, as host() takes them).
+    std::vector<Addr> lan;
+    if (opt_.lan)
+        for (const uint32_t b : broadcastAddresses())
+            for (uint16_t p = kDefaultPort; p < kDefaultPort + 10 && lan.size() < 40; p++) lan.push_back(makeAddr(b, p));
+    room_.setLanTargets(std::move(lan));
+    router_.clear();
+    startWorker(true, false, port);
+}
+
+bool Meeting::roomFound(std::string& invite, Addr& from) const {
+    if (room_.role() != RoomFinder::Role::Guest || !room_.found()) return false;
+    invite = room_.foundInvite();
+    from = room_.foundFrom();
+    return true;
+}
+
+void Meeting::roomJoined(const Fingerprint& fp, Addr relay, uint32_t now) {
+    conn_.startGuest(fp, port_, now);
+    fillLocal(port_, dualStack_);
+    if (!stunAddrs_.empty()) conn_.setStunServers(stunAddrs_, now);
+    if (relay) conn_.setRelay(relay);
+}
+
 void Meeting::end() {
     if (job_) {
         std::lock_guard<std::mutex> l(job_->m);
@@ -252,6 +328,8 @@ void Meeting::end() {
     }
     job_.reset();
     conn_.stop();
+    room_.stop();
+    stunAddrs_.clear();
     relayAddr_ = 0;
     mapped_ = false;
     readyNoted_ = pairedNoted_ = false;
@@ -284,6 +362,13 @@ void Meeting::takeResults(uint32_t now, TrafficLog& log) {
         if (!job_->stun.empty() && job_->stunAddrs.empty())
             log.note(now, "connect: no STUN server resolved (offline?): the code has no public address");
         if (!job_->stunAddrs.empty()) conn_.setStunServers(job_->stunAddrs, now);
+        stunAddrs_ = job_->stunAddrs;
+        if (!job_->dhtAddrs.empty()) {
+            room_.setBootstrap(job_->dhtAddrs, now);
+            if (room_.role() != RoomFinder::Role::Off) log.note(now, "room: the DHT routers answer by name");
+        } else if (!job_->dht.empty() && room_.role() != RoomFinder::Role::Off) {
+            log.note(now, "room: no DHT router resolved (offline?): only the LAN is searched");
+        }
         if (job_->relayAddr) {
             relayAddr_ = job_->relayAddr;
             conn_.setRelay(job_->relayAddr);
@@ -308,6 +393,10 @@ void Meeting::takeResults(uint32_t now, TrafficLog& log) {
 }
 
 bool Meeting::onPacket(Addr from, const std::vector<uint8_t>& data, uint32_t now, Link& link, TrafficLog& log) {
+    if (!data.empty() && room_.onPacket(from, data.data(), data.size(), now)) {  // S1.11
+        log.onMeet(false, data.size());
+        return true;
+    }
     if (data.empty() || !conn_.onPacket(from, data.data(), data.size(), now, link)) return false;
     log.onMeet(false, data.size());
     const Connector::Info i = conn_.info();
@@ -345,6 +434,16 @@ void Meeting::tick(Link& link, std::vector<Link::Out>& send, uint32_t now, Traff
         send.push_back(std::move(o));
     }
     conn_.outbox().clear();
+    if (room_.role() != RoomFinder::Role::Off) {  // S1.11
+        if (hosting) room_.setInvite(conn_.inviteCode(now));
+        room_.setSelf(conn_.info().stunMapped);
+        room_.tick(now, link.state() == Link::State::Connected);
+        for (Link::Out& o : room_.outbox()) {
+            log.onMeet(true, o.data.size());
+            send.push_back(std::move(o));
+        }
+        room_.outbox().clear();
+    }
 }
 
 bool Meeting::punch(const std::string& code, uint32_t now) {
@@ -388,6 +487,11 @@ const MeetInfo& Meeting::info(uint32_t now) {
     info_.punchesSent = i.punchesSent;
     info_.punchesIn = i.punchesIn;
     info_.beaconsSent = i.beaconsSent;
+    info_.room = room_.role() != RoomFinder::Role::Off;
+    info_.roomHost = room_.role() == RoomFinder::Role::Host;
+    info_.roomFound = room_.found();
+    info_.roomInfo = room_.info();
+    info_.dhtReady = info_.roomInfo.bootstrapped;
     info_.lan.clear();
     for (const LanDirectory::Entry& e : lan_.entries())
         info_.lan.push_back({e.beacon.name, addrText(e.game), e.beacon.model, {}, e.beacon.protocol == kProtocol});

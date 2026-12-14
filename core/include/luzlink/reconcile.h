@@ -21,7 +21,7 @@ inline CorrectionStep reconcile(Vec3 miss, Vec3 velocity, float dt) {
     // Smooth only the excess outside the 2.5 m sphere. Exponential decay is independent of tick rate.
     const bool medium = distance >= 2.5f;
     const float excess = medium ? distance - 2.5f : 0.f;
-    const float fraction = medium ? -std::expm1(-3.f * std::clamp(dt, 0.f, .1f)) * excess / distance : 0.f;
+    const float fraction = medium ? -std::expm1(-4.2f * std::clamp(dt, 0.f, .1f)) * excess / distance : 0.f;
     const Vec3 step = miss * fraction;
     const Vec3 residual = miss - step;
     const float n = length(residual);

@@ -1121,13 +1121,15 @@ void PhoneTradeController::pollPhoneState(Entity me, uint32_t now) {
             if (mm >= 0 && mm <= 59) clockMinute_ = static_cast<uint8_t>(mm);
         }
 
+        const bool nativePhoneRunning = taskActive || mobActive || (state > 0);
         const bool prevActive = phoneActive_;
         const bool prevHome = homeScreenActive_;
         const bool prevBuckMe = buckMeActive_;
         phoneState_ = state;
-        homeScreenActive_ = uiHome;
-        buckMeActive_ = uiBuckMe;
-        phoneActive_ = taskActive || mobActive || uiHome || uiBuckMe || uiPhoneBase || (state > 0);
+        phoneActive_ = nativePhoneRunning;
+        homeScreenActive_ = nativePhoneRunning && uiHome && !uiBuckMe;
+        buckMeActive_ = nativePhoneRunning && uiBuckMe;
+        if (phoneActive_ && !prevActive) nextBalanceAt_ = 0;
         if (phoneActive_ != prevActive || homeScreenActive_ != prevHome || buckMeActive_ != prevBuckMe) {
             char buf[224];
             std::snprintf(buf, sizeof(buf),
@@ -1293,7 +1295,16 @@ void PhoneTradeController::updatePhoneProjection3D(Entity me, uint32_t /*now*/) 
 
     if (updatedFromProp) return;
 
-    // Layer 2: Ped right-hand bone anchor if the handheld prop pointer is hidden/unavailable in current camera mode.
+    // If the physical handheld phone prop IS present in 3rd-person (small in world/screen space) and our app
+    // is not open, suppress overlay completely — never fall back to floating beside the hand bone on a bed/bench.
+    if (exists(phoneEnt) && !appOpen_) {
+        hasScreenRect_ = false;
+        hasWorldQuad_ = false;
+        phoneQuadFromProp_ = false;
+        return;
+    }
+
+    // Layer 2: Ped right-hand bone anchor only when no physical prop handle is returned while closeup UI is active.
     hasWorldQuad_ = false;
     phoneQuadFromProp_ = false;
     if (nativeExists(kNatGetPedBoneCoords)) {
@@ -1348,6 +1359,18 @@ void PhoneTradeController::pollNativeUiBridge(Entity /*me*/, uint32_t /*now*/) {
     focusedTileIdx_ = focused;
     nativeVmTiles_ = (mask & 4) != 0;
     buckMePartnerInjected_ = (mask & 8) != 0;
+
+    static int s_lastMask = -1, s_lastFoc = -2, s_lastApp = -2, s_lastPay = -2;
+    if (mask != s_lastMask || focused != s_lastFoc || appCnt != s_lastApp || payeeCnt != s_lastPay) {
+        s_lastMask = mask;
+        s_lastFoc = focused;
+        s_lastApp = appCnt;
+        s_lastPay = payeeCnt;
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "LuzLink S15: nativeUi mask=%d focused=%d apps=%d payees=%d", mask, focused,
+                      appCnt, payeeCnt);
+        logLine(buf);
+    }
 }
 
 void PhoneTradeController::refreshBalances(Entity me, uint32_t now, bool force) {
@@ -1361,15 +1384,15 @@ void PhoneTradeController::refreshBalances(Entity me, uint32_t now, bool force) 
         const int mask = fnSplit(&p, &b);
         hasPocket_ = (mask & 1) != 0;
         hasBank_ = (mask & 2) != 0;
-        if (hasPocket_) pocketCash_ = p;
-        if (hasBank_) bankCash_ = b;
+        pocketCash_ = hasPocket_ ? p : 0;
+        bankCash_ = hasBank_ ? b : 0;
         return;
     }
     int64_t p = 0, b = 0;
     hasPocket_ = readCashSlotNative(me, kPhoneSlotPocketHash, p);
     hasBank_ = readCashSlotNative(me, kPhoneSlotBankHash, b);
-    if (hasPocket_) pocketCash_ = p;
-    if (hasBank_) bankCash_ = b;
+    pocketCash_ = hasPocket_ ? p : 0;
+    bankCash_ = hasBank_ ? b : 0;
 }
 
 void PhoneTradeController::refreshLocalInventory(Entity me, uint32_t now, bool force) {
@@ -1559,7 +1582,7 @@ void PhoneTradeController::rebuildView(const PhoneTradeFiberContext* ctx) {
     view_.buckMeActive = buckMeActive_;
     view_.appOpen = appOpen_;
     view_.activeTab = activeTab_;
-    view_.tilesInjected = cfg.nativeTiles && homeScreenActive_ && !buckMeActive_;
+    view_.tilesInjected = cfg.nativeTiles && homeScreenActive_ && !buckMeActive_ && hasScreenRect_;
     view_.nativeVmTiles = nativeVmTiles_;
     view_.buckMePartnerInjected = buckMePartnerInjected_;
     view_.focusedTileIdx = focusedTileIdx_;

@@ -41,7 +41,7 @@ public:
     void tick(Link& link, const Pacer& pacer, uint32_t now, uint32_t renderTime,
               const PedState* peer, Entity puppet, bool suspended,
               const std::function<bool(Entity)>& bodyOwns = {}, bool shareCops = false,
-              bool autoVehTakeover = true, FrameBudgetGovernor* perf = nullptr);
+              bool targetPuppet = false, bool autoVehTakeover = true, FrameBudgetGovernor* perf = nullptr);
 
     NetId adopt(Entity entity, Thing kind, uint32_t now,
                 EntityPriority priority = EntityPriority::Interacted, bool mission = false,
@@ -147,6 +147,13 @@ private:
         uint32_t nextValidate = 0;
         int8_t maxPassengers = -1;
         bool isAnimal = false;
+        AsyncGive combatGive;
+        uint32_t lastCombatWeapon = 0;
+        uint32_t nextWeaponSyncMs = 0;
+        uint32_t nextShotAtMs = 0;
+        uint32_t nextAimTaskMs = 0;
+        uint32_t nextTargetCheckMs = 0;
+        bool combatModeApplied = false;
         EntityFrame lastFrame{};
         Vec3 pos{};
     };
@@ -193,9 +200,11 @@ private:
     Description readDescription(Entity e, Thing kind, bool mission, bool allowHeavy = true) const;
     bool applyDescription(Entity e, const Description& d, std::string* methodOut) const;
     EntityFrame readFrame(Entity e, Thing kind, uint32_t now, bool fullFlags = true,
-                          bool lightweightAmbient = false, Binding* cache = nullptr) const;
+                          bool lightweightAmbient = false, Binding* cache = nullptr,
+                          Entity me = {}, Entity puppet = {}, bool shareCops = false) const;
     void followEntity(Entity e, Thing kind, const Description& desc, const EntityFrame& f, Binding& b, uint32_t now,
-                      bool localRidingOrEntering = false);
+                      bool localRidingOrEntering = false, Entity localPed = {}, Entity puppet = {},
+                      Vec3 peerPos = {});
 
     EntityConfig cfg_;
     bool wildlifeEnabled_ = true;       // S3.8 [world] wildlife=1
@@ -219,12 +228,12 @@ private:
     uint32_t nextAmbientScan_ = 0;
     uint8_t scanPhase_ = 0;
     uint8_t ambPhase_ = 0;
-    uint8_t scanPedCursor_ = 0;
-    uint8_t scanVehCursor_ = 0;
-    uint8_t ambPedCursor_ = 0;
-    uint8_t ambVehCursor_ = 0;
-    uint8_t guestCleanPedCursor_ = 0;
-    uint8_t guestCleanVehCursor_ = 0;
+    uint16_t scanPedCursor_ = 0;
+    uint16_t scanVehCursor_ = 0;
+    uint16_t ambPedCursor_ = 0;
+    uint16_t ambVehCursor_ = 0;
+    uint16_t guestCleanPedCursor_ = 0;
+    uint16_t guestCleanVehCursor_ = 0;
     uint32_t nextCapRefresh_ = 0;
     bool capsSuppressed_ = false;
     float appliedVehCap_ = 1.f;

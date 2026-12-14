@@ -88,7 +88,8 @@ Geordnet, genau einmal zugestellt, bei Bedarf automatisch bis `256 KB` fragmenti
 | `32` | `Ev::Interaction` | **S14.4** | **belegt** | Ziel-Fokus-Aktionen (`Greet`/`Ack`/`CompanionHold`/`ActionHint`, `interaction.h`, 15 B <= 24 B) |
 | `33` | `Ev::MapUi` | **S16.5** | **belegt** | Karten-UI, Dual-Wegpunkt-Besitzer/Tracking (`WaypointSyncState`/`FollowNotify`/`RouteAck`, `mapui.h`, 22 B <= 28 B) |
 | `34` | `Ev::PhoneTrade` | **S15.1** | **reserviert** | Handy-, `BuckMe`- & Cross-Save-Handelsbrücke (`Offer`/`Accept`/`Escrow`/`Commit`/`Rollback`, `phonetrade.h`) |
-| `35..47` | *(frei)* | Reserve | offen | Nur nach Reservierung in dieser Tabelle vergeben |
+| `35` | `Ev::Friend` | **S1.11** | **belegt** | Freundesliste: `Hello` (PlayerId + Name) beidseitig beim Verbinden, `Secret` (32-B-Raumgeheimnis) Host → Gast (`room.h`, `docs/raeume.md`) |
+| `36..47` | *(frei)* | Reserve | offen | Nur nach Reservierung in dieser Tabelle vergeben |
 
 ### 2.2b Klartext-Pakettypen `Packet` (`uint8_t`, erstes Byte, `core/include/luzlink/link.h`)
 
@@ -100,10 +101,13 @@ Geordnet, genau einmal zugestellt, bei Bedarf automatisch bis `256 KB` fragmenti
 | `0x13` | `Punch` | **S1.10** | **belegt**: Hole-Punch-Sonde (Sitzung + Nonce, sonst nichts) |
 | `0x14` | `Beacon` | **S1.10** | **belegt**: LAN-Beacon (Name, Figur, Port, Schlüssel-Fingerabdruck) |
 | `0x15` | `RelayHello` | **S1.10** | **belegt**: Anmeldung am selbst gehosteten Relay |
-| `0x16..0x1F` | *(frei)* | Reserve | nur nach Eintrag hier |
+| `0x16` | `Room` | **S1.11** | **belegt**: Raum-Treffen, 2. Byte `1` Probe · `2` Answer (Einladungscode, HMAC) · `3` Knock (`room.h`); **S1.11b** Freunde online `4` Status · `5` Anfrage · `6` JoinAsk · `7` JoinCode (`friendnet.h`); `8..255` frei |
+| `0x17..0x1F` | *(frei)* | Reserve | nur nach Eintrag hier |
+| `0x64` (`'d'`) | KRPC | **S1.11** | **belegt**: BitTorrent-DHT-Antworten (bencode-Dictionary, BEP 5) auf dem Spielsocket; nur Antworten auf eigene Anfragen werden ausgewertet |
 
+INI für S1.11: `[net] dht=` (Startknoten, `off` schaltet die Raumsuche übers Internet ab); neue Sektion `[friends]` (`id=` eigene PlayerId, `remember=`, `online=` Online-Status S1.11b). Freundesliste in `mods\Luz\LuzLink\friends.dat` (DPAPI).
 INI für S1.10: Schlüssel in `[net]` (`stun=`, `upnp=`, `ipv6=`, `lan=`, `relay=`); neue Sektion `[invite]` (reserviert). INI für **S14**: `[interaction]`. INI für **S15 (reserviert)**: `[phonetrade]`. INI für **S16**: `[mapui]`.
-Bauordner: S1.10 `build/s110` · S9.2/S9.3 `build/s9` · S10.4/S10.8* `build/s1048` · **S12.4* Begleiter-`fakepeer` `build/s124`** · S12.9 `build/s129` · **S12.10 Härtung & Performance `build/hardening`** · **S13 Discord RPC `build/s13`** · **Live-Fix (`OV-24..OV-26`) `build/fix_live`** · **S14 Ziel-Fokus-Interaktionen `build/s14`** · **S15 Handy- & Handels-Brücke `build/s15`** · **S16 Karten-UI `build/s16`**.
+Bauordner: S1.10 `build/s110` · S9.2/S9.3 `build/s9` · S10.4/S10.8* `build/s1048` · **S12.4* Begleiter-`fakepeer` `build/s124`** · S12.9 `build/s129` · **S12.10 Härtung & Performance `build/hardening`** · **S13 Discord RPC `build/s13`** · **Live-Fix (`OV-24..OV-26`) `build/fix_live`** · **S14 Ziel-Fokus-Interaktionen `build/s14`** · **S15 Handy- & Handels-Brücke `build/s15`** · **S16 Karten-UI `build/s16`** · **S1.11 Räume & Freunde `build/rooms`**.
 
 ### 2.3 `Link::send` State-Keys (`uint32_t`, Deduplizierung im S1.8-Budget)
 
@@ -138,7 +142,7 @@ Bauordner: S1.10 `build/s110` · S9.2/S9.3 `build/s9` · S10.4/S10.8* `build/s10
    - Für manuelle Spieltests in `docs/live-tests.md` gelten feste Standardports pro Säule:
      `27315` Spielstandard · `27320–27323` Basis/Kompatibilität · `27324` S2.4 Gesten · `27325` S2.6 Aussehen · `27326` S2.7 Vitalwerte · `27327` S4 Fahrzeuge · `27328` S5 Kampf · `27329` S3.3–S3.7 Welt/Polizei/Türen · `27330` S10 HUD/Comms · `27331` S3.1 Entities · `27332` S6 Überfälle · `27333` S7 Läden · `27334` S8 Story · `27335` S9 Unabhängig/Interiors · `27336` **S1.10** Verbinden (Einladungscode, Hole-Punching) · `27337` **S13** Discord RPC / Live-Aktivitäten · `27338` **S14** Ziel-Fokus-Interaktionen · **`27339` S16 Karten-UI & Wegpunkte** · **`27340` S15 Handy- & Handels-Brücke** *(bei Umsetzung Firewall-Regel `27314–27339` auf `27314–27340` in `package.ps1` / `dist/*.cmd` mitziehen)* · `27314` **S1.10** LAN-Beacon (Broadcast, fest, nicht für Spielverkehr).
 3. **INI- & Manifest-Sektionen (`LuzLink.ini` & `LuzLink.luz.json`):**
-   - Belegt: `[net]`, `[session]`, `[ghost]`, `[hud]`, `[body]`, `[animation]`, `[appearance]`, `[entities]`, `[world]` (S3.3–S3.10), `[vehicles]` (S4.2–S4.10), `[combat]` (S5.1–S5.10), `[robbery]` (S6.1–S6.5), `[economy]` (S7.1–S7.7), `[story]` (S8.1–S8.10), `[presence]` (S9.2/S9.3), `[comms]` (S10, ohne eigenen Sprachchat), **`[discord]` (S13.1–S13.5)**, **`[interaction]` (S14.1–S14.5)**, **`[phonetrade]` (S15, reserviert)**, **`[mapui]` (S16.1–S16.5)**, `[diag]`.
+   - Belegt: `[net]`, `[session]`, `[ghost]`, `[hud]`, `[body]`, `[animation]`, `[appearance]`, `[entities]`, `[world]` (S3.3–S3.10), `[vehicles]` (S4.2–S4.10), `[combat]` (S5.1–S5.10), `[robbery]` (S6.1–S6.5), `[economy]` (S7.1–S7.7), `[story]` (S8.1–S8.10), `[presence]` (S9.2/S9.3), `[comms]` (S10, ohne eigenen Sprachchat), **`[discord]` (S13.1–S13.5)**, **`[interaction]` (S14.1–S14.5)**, **`[phonetrade]` (S15, reserviert)**, **`[mapui]` (S16.1–S16.5)**, **`[friends]` (S1.11)**, `[diag]`.
    - Details zu **`[mapui]`** (S16): `enabled`, `independent_waypoints`, `passenger_adopt`, `clickable_dots`, `follow_partner_wp`, `hide_hud_on_map`, `minimap_pill`, `hover_card`, `pause_map_re`, `follow_interval_ms`, `arrive_dist_m`, `diag_probe`.
    - Details zu **`[interaction]`** (S14): `enabled`, `style` (`auto`/`native`/`anchor`), `hide_vanilla_taunt`, `keep_pill_fallback`, `max_range_m`, `vehicle_context`, `companion_orders`, `hold_swap_ms`, `hold_revive_ms`.
    - Details zu **`[discord]`** (S13): `enabled`, `allow_join`, `auto_accept_friends`, `launch_cmd`, `show_character`, `show_activity`, `show_partner`, `status_display`, `app_id`. Kaltstart-URI-Handler ausschließlich ohne Admin-Zwang unter `HKCU\Software\Classes\discord-<appid>` (mit sauberem Entfernen im Uninstaller `S12.8` und über F4).
@@ -178,7 +182,7 @@ Diese Fehler führten im Spiel nachweislich zu Abstürzen, korrupten Stacks oder
 
 | Thema | Verboten (Crash / Bug) | Pflicht-Weg in LuzLink |
 |---|---|---|
-| **`*_ASYNC`-Natives** | Niemals mit `0`-Delegate aufrufen (`_FORCE_SPAWN_PERSCHAR_ASYNC(..., 0, 0)` crasht bei `0x50008`, T30; `VI_REQUEST_PED_OUTFIT_ASYNC` meiden). | Synchrone Alternativen nutzen (z. B. Outfit-Collection-Bridge `_FORCE_APPLY_OUTFIT_FROM_COLLECTION_TO_PED`). |
+| **`*_ASYNC`-Natives** | Niemals mit `0`-Delegate aufrufen (`_FORCE_SPAWN_PERSCHAR_ASYNC(..., 0, 0)` crasht bei `0x50008`, T30; `VI_REQUEST_PED_OUTFIT_ASYNC` meiden, auch nicht als Fallback in LuzHook `src/outfit.cpp`). Ausnahme: `_FETCH_OUTFIT_COLLECTION_KITS_ASYNC(col, 0, 0)`, dort ist die `0` ein Abbruch-Token, das der Handler (`0x03E840E0` → `0x3EB5E50`) nur als Wert kopiert; seit `0.18.0` live. | Synchrone Alternativen nutzen (z. B. Outfit-Collection-Bridge `_FORCE_APPLY_OUTFIT_FROM_COLLECTION_TO_PED`). |
 | **Story-`PERSCHAR` & Hauptfiguren** | Niemals `_SET_PERSCHAR_OUTFIT` / `_SET_ACTIVE_PERSCHAR_OUTFIT_HASH` schreiben; **niemals** `DELETE_ENTITY` oder `SET_ENTITY_AS_NO_LONGER_NEEDED` auf Story-Leads (`original_`, `VI_GET_SECONDARY_PLAYER_PED`, `_GET_PERSCHAR_INDEX_FROM_PED_INDEX(p).valid()`) oder Peds mit `Body::owns(e) == true` rufen! | Nur am konkreten Ped-Handle arbeiten; Story-Figuren ausschließlich parken/verstecken; vor jeder Übernahme `Body::owns(e)` und Lead-Modell-Guards prüfen. |
 | **64-Bit-Modelle vs. `Hash`** | `STREAMING::IS_MODEL_VALID(static_cast<Hash>(model64))` schneidet die oberen 32 Bit ab (`types.h`: `Hash = uint32_t`) und schlägt bei 64-Bit-Modellen fehl! | Immer volle 64-Bit-Zelle über `lh::invoke<BOOL>(nativeHash, uint64_tModel)` übergeben ([research/entities.md](research/entities.md) §3). |
 | **RAGE-VI-Managed-Arrays** | `_GET_EQUIPPED_ITEM_KIT_DATA_FOR_PED`, `_GET_MOD_ITEMS_ON_VEHICLE`, `GET_PED_NEARBY_PEDS`, `GET_PED_NEARBY_VEHICLES` niemals mit flachem GTA-V-`int[]`-Puffer aufrufen! | Liefern Managed-Array-Pointer (`count @ +0x08`, `stride @ +0x10`, Elemente `@ +0x28`). Nur über die SEH-geschützten LuzHook-Helfer + SEH-Fallback im selben Tick vor `scriptWait()` lesen! |

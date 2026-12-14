@@ -17,9 +17,9 @@ namespace luzlink {
 // Link::send state key reserved for S3.3/S3.4 (docs/richtlinien.md §2.3).
 constexpr uint32_t kStateKeyPopulation = 10u;
 
-// Hard cap on ambient slots inside EntitySync::kPerSide (256) so Interacted/Mission/PlayerVehicle are never crowded.
-constexpr uint8_t kMaxAmbientBudget = 96;
-constexpr uint16_t kMinReservedHighPrioSlots = 48;
+// Hard cap on ambient slots inside EntitySync::kPerSide (512) so Interacted/Mission/PlayerVehicle are never crowded.
+constexpr uint8_t kMaxAmbientBudget = 160;
+constexpr uint16_t kMinReservedHighPrioSlots = 96;
 
 enum class PopulationMode : uint8_t {
     Off = 0,         // Disabled, disconnected, or budget == 0 (interaction-only sharing S3.3a)
@@ -45,8 +45,8 @@ struct PopulationState {
     uint8_t ambientBudget = 0;    // 0..kMaxAmbientBudget
     uint8_t ambientVehicles = 0;  // 0..kMaxAmbientBudget
     uint8_t ambientPeds = 0;      // 0..kMaxAmbientBudget
-    uint16_t enterDistM = 115;    // 20..300 m
-    uint16_t leaveDistM = 130;    // enterDistM..350 m
+    uint16_t enterDistM = 190;    // 20..350 m
+    uint16_t leaveDistM = 210;    // enterDistM..400 m
     uint8_t densityCapVeh = 255;  // 0..255 -> [0.0f, 1.0f]
     uint8_t densityCapPed = 255;  // 0..255 -> [0.0f, 1.0f]
     uint8_t seq = 0;              // bumped on every mode change
@@ -59,15 +59,15 @@ bool decode(Reader& r, PopulationState& out);
 
 struct PopulationConfig {
     bool enabled = true;              // [world] traffic
-    uint8_t maxAmbient = 64;          // [world] traffic_budget (0..96; 0 = interaction-only)
-    float enterDist = 150.f;          // [world] traffic_radius (60..160 m)
-    float leaveDist = 165.f;          // enterDist + 15 m hysteresis (<= 175 m)
+    uint8_t maxAmbient = 112;         // [world] traffic_budget (0..160; 0 = interaction-only)
+    float enterDist = 190.f;          // [world] traffic_radius (80..240 m)
+    float leaveDist = 210.f;          // enterDist + 20 m hysteresis (<= 265 m)
     uint32_t holdEnterMs = 1000;      // sustained proximity before entering NearShared
     uint32_t holdLeaveMs = 1500;      // sustained separation before returning to SplitLocal
     uint32_t staleTimeoutMs = 4000;   // guest falls back to local traffic if host goes silent
     bool suppressGuest = true;        // [world] traffic_suppress
-    float guestCleanupRadius = 145.f; // radius for unobtrusive local ambient cleanup on guest
-    uint8_t maxCleanupsPerScan = 6;   // max entities cleaned per scan
+    float guestCleanupRadius = 185.f; // radius for unobtrusive local ambient cleanup on guest
+    uint8_t maxCleanupsPerScan = 8;   // max entities cleaned per scan
     bool probe = false;               // [world] traffic_probe
 };
 

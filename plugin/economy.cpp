@@ -10,6 +10,12 @@
 
 namespace luzlink::game {
 namespace {
+// Popups follow the Windows UI language, like Ghost::say callers in ghost.cpp.
+bool uiGerman() {
+    static const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    return de;
+}
+const char* ui(const char* en, const char* de) { return uiGerman() ? de : en; }
 
 // Verified GTA VI 1.0.2.1 native IDs (docs/research/wirtschaft.md).
 constexpr uint64_t kInvIdFromPed = 0x5C09919CEC2DCB5Dull;
@@ -361,12 +367,12 @@ bool EconomyController::sendCashToPartner(uint32_t amount, uint32_t now, const N
 
     if (!sync_.sendCashTransfer(amount, now, &deny)) {
         if (notify) {
-            notify(std::string("Geld-Transfer fehlgeschlagen: ") + economyDenyName(deny, true), true, 2);
+            notify(std::string(ui("Cash transfer failed: ", "Geld-Transfer fehlgeschlagen: ")) + economyDenyName(deny, uiGerman()), true, 2);
         }
         return false;
     }
     if (notify) {
-        notify("$" + std::to_string(amount) + " an Partner gesendet", true, 1);
+        notify("$" + std::to_string(amount) + ui(" sent to partner", " an Partner gesendet"), true, 1);
     }
     return true;
 }
@@ -421,7 +427,7 @@ bool EconomyController::registerCurrentProperty(PropertyKind kind, const std::st
 
     const bool ok = sync_.registerProperty(pr, now);
     if (ok && notify) {
-        notify(std::string(propertyKindName(kind, true)) + " registriert & geteilt", true, 1);
+        notify(std::string(propertyKindName(kind, uiGerman())) + ui(" registered & shared", " registriert & geteilt"), true, 1);
     }
     return ok;
 }
@@ -435,10 +441,10 @@ bool EconomyController::sendPropertyInvite(uint32_t now, const NotifyFn& notify)
     EconomyDenyReason deny = EconomyDenyReason::None;
     const uint32_t targetId = sync_.properties().empty() ? 0u : sync_.properties().back().propertyId;
     if (!sync_.sendPropertyInvite(targetId, now, &deny)) {
-        if (notify) notify(std::string("Einladung fehlgeschlagen: ") + economyDenyName(deny, true), true, 2);
+        if (notify) notify(std::string(ui("Invite failed: ", "Einladung fehlgeschlagen: ")) + economyDenyName(deny, uiGerman()), true, 2);
         return false;
     }
-    if (notify) notify("Partner in Unterkunft/Garage eingeladen", true, 1);
+    if (notify) notify(ui("Partner invited to safehouse/garage", "Partner in Unterkunft/Garage eingeladen"), true, 1);
     return true;
 }
 
@@ -453,9 +459,9 @@ bool EconomyController::replyPropertyInvite(bool accept, uint32_t now, const Not
     if (!sync_.replyPropertyInvite(accept, now, &acceptedProp)) return false;
     if (accept) {
         applyAcceptedInviteTeleport(acceptedProp, activeLocalPed());
-        if (notify) notify("Einladung angenommen: " + acceptedProp.name, true, 1);
+        if (notify) notify(ui("Invite accepted: ", "Einladung angenommen: ") + acceptedProp.name, true, 1);
     } else if (notify) {
-        notify("Immobilien-Einladung abgelehnt", true, 0);
+        notify(ui("Property invite declined", "Immobilien-Einladung abgelehnt"), true, 0);
     }
     return true;
 }
@@ -466,7 +472,7 @@ bool EconomyController::saveCurrentVehicleToGarage(uint8_t slotIndex, uint32_t /
     if (!exists(me)) return false;
     const Entity veh = PED::GET_VEHICLE_PED_IS_IN(me, FALSE);
     if (!exists(veh)) {
-        if (notify) notify("Zum Speichern im Fahrzeug sitzen", true, 2);
+        if (notify) notify(ui("Sit in a vehicle to save it", "Zum Speichern im Fahrzeug sitzen"), true, 2);
         return false;
     }
 
@@ -478,7 +484,8 @@ bool EconomyController::saveCurrentVehicleToGarage(uint8_t slotIndex, uint32_t /
     slot.label = "Garage #" + std::to_string(slotIndex + 1);
     const bool ok = sync_.setGarageVehicle(slot);
     if (ok && notify) {
-        notify("Fahrzeug in Garagen-Slot " + std::to_string(slotIndex + 1) + " gespeichert", true, 1);
+        notify(ui("Vehicle saved to garage slot ", "Fahrzeug in Garagen-Slot ") + std::to_string(slotIndex + 1) +
+                   ui("", " gespeichert"), true, 1);
     }
     return ok;
 }
@@ -493,7 +500,8 @@ bool EconomyController::useLocalItem(ItemKind kind, uint32_t /*now*/, const Noti
     const auto* entry = itemCatalogEntry(kind);
     if (!entry) return false;
     if (!sync_.consumeLocalItem(kind, entry->itemHash, 1)) {
-        if (notify) notify(std::string("Kein ") + entry->nameDe + " im Inventar", true, 2);
+        if (notify) notify(uiGerman() ? std::string("Kein ") + entry->nameDe + " im Inventar"
+                                       : std::string("No ") + entry->nameEn + " in inventory", true, 2);
         return false;
     }
 
@@ -524,7 +532,7 @@ bool EconomyController::useLocalItem(ItemKind kind, uint32_t /*now*/, const Noti
         }
     }
 
-    if (notify) notify(std::string(entry->nameDe) + " verwendet", true, 1);
+    if (notify) notify(std::string(uiGerman() ? entry->nameDe : entry->nameEn) + ui(" used", " verwendet"), true, 1);
     return true;
 }
 
@@ -533,11 +541,11 @@ bool EconomyController::giveItemToPartner(ItemKind kind, uint16_t qty, uint32_t 
     const Vec3 pos = exists(me) ? posOf(me) : Vec3{};
     EconomyDenyReason deny = EconomyDenyReason::None;
     if (!sync_.sendItemTransfer(kind, defaultItemHash(kind), qty, ItemTransferMode::GiveDirect, pos, now, &deny)) {
-        if (notify) notify(std::string("Item-Uebergabe fehlgeschlagen: ") + economyDenyName(deny, true), true, 2);
+        if (notify) notify(std::string(ui("Item handover failed: ", "Item-Übergabe fehlgeschlagen: ")) + economyDenyName(deny, uiGerman()), true, 2);
         return false;
     }
     if (notify) {
-        notify(std::to_string(qty) + "x " + itemKindName(kind, true) + " an Partner gegeben", true, 1);
+        notify(std::to_string(qty) + "x " + itemKindName(kind, uiGerman()) + ui(" given to partner", " an Partner gegeben"), true, 1);
     }
     return true;
 }
@@ -549,13 +557,14 @@ bool EconomyController::onEvent(const EconomyEvent& ev, uint32_t now, const Noti
     const bool ok = sync_.onEvent(ev, now, &acceptedInvite);
     if (notify) {
         if (ev.op == EconomyOp::CashTransfer && ok) {
-            notify("Partner hat dir $" + std::to_string(ev.amount) + " gesendet", true, 1);
+            notify(ui("Partner sent you $", "Partner hat dir $") + std::to_string(ev.amount) + ui("", " gesendet"), true, 1);
         } else if (ev.op == EconomyOp::CashGrant && ok) {
-            notify("Koop-Beute erhalten: +$" + std::to_string(ev.amount), true, 1);
+            notify(ui("Co-op loot received: +$", "Koop-Beute erhalten: +$") + std::to_string(ev.amount), true, 1);
         } else if (ev.op == EconomyOp::PropertyInvite && ok) {
-            notify("Immobilien-Einladung: " + ev.propertyName + " (F4 annehmen)", true, 0);
+            notify(ui("Property invite: ", "Immobilien-Einladung: ") + ev.propertyName + ui(" (F4 to answer)", " (F4 annehmen)"), true, 0);
         } else if (ev.op == EconomyOp::ItemTransfer && ok) {
-            notify("Vom Partner erhalten: " + std::to_string(ev.quantity) + "x " + itemKindName(ev.itemKind, true),
+            notify(ui("Received from partner: ", "Vom Partner erhalten: ") + std::to_string(ev.quantity) + "x " +
+                       itemKindName(ev.itemKind, uiGerman()),
                    true, 1);
         }
     }

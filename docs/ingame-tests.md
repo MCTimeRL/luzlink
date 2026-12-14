@@ -1,12 +1,12 @@
-# LuzLink 0.18.1 · Ingame-Tests zum Mitmachen
+# LuzLink 0.19.1 · Ingame-Tests zum Mitmachen
 
 **[Ergebnis melden](https://github.com/acuteflower/luzlink/issues/new?template=playtest.md)** · [Offene Testberichte](https://github.com/acuteflower/luzlink/issues?q=is%3Aissue+is%3Aopen+%22%5BPlaytest%5D%22+in%3Atitle) · [Detailprotokoll](live-tests.md) · [Masterplan](masterplan.md) · [Build-Prüfung](release-checks.md)
 
 **English** · Pick one test below. Every linked ID opens the original procedure and expected result in German. Report in English or German. Include the build, whether you used one or two PCs and what each player actually saw. **Offen** means unverified, **Nachtest** means retest, **Belegt** means a previous run passed in its stated setup. Start with **CH03** for text chat or **PR02** for interiors. A local companion test cannot confirm two-player behaviour.
 
-Stand 14. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook (mit `0.18.1`-Update gebündelt) · Protokoll 5 · **LuzLink 0.18.1**.
+Stand 14. Dezember 2026 · Windows x64 · VODKA · Spiel 1.0.2.1 (1794606036) · LuzHook (mit `0.19.1`-Update gebündelt) · Protokoll 5 · **LuzLink 0.19.1**.
 
-[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Handy (`0.18.1`), Fokusmenü, Karte & Preflight](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
+[Fallindex](#vollständiger-fallindex) · [Mitmachen](#einen-test-übernehmen) · [Zwei-PC-Abnahme](#freigabe-auf-zwei-pcs) · [Handy (`0.19.1`), Fokusmenü, Karte & Preflight](#fokusmenü-karten-ui-und-vorab-checkliste-0150) · [Archiv](#frühere-ergebnisse-und-offene-forschung)
 
 ## Was zuerst geprüft werden muss
 
@@ -53,7 +53,7 @@ FIX24–27 entsprechen OV-24–27. Sie überschneiden sich mit CP03, CH01, TR04 
 
 Die verlinkten IDs öffnen jeweils die **genaue Zeile mit Ablauf und Erwartung** im eingefrorenen [Detailprotokoll](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1). Dort genannte alte Versionsnummern und Build-Ordner gehören zum damaligen Versuch. Für neue Berichte auf beiden PCs denselben aktuellen Build verwenden. T42 beschreibt heute den Zwei-PC-Lauf oben.
 
-**265 Detailfälle in 35 Gruppen** · 229 ausdrücklich offen, 11 ohne eingetragenes Ergebnis, 6 zur erneuten Sichtprüfung und 19 mit früherem Erfolgsnachweis. Damit fehlen bei **246** Fällen vollständige positive Nachweise in dieser Liste. Die Zahlen zählen Prüfzeilen, keine einzigartigen Funktionen. Leere Ergebnisfelder zählen als offen. T75 und T83 enthalten jeweils einen späteren erfolgreichen Nachtest. „Belegt“ bestätigt den beschriebenen Versuch, keine pauschale Freigabe für 0.14.0.
+**265 Detailfälle in 35 Gruppen** · 210 ausdrücklich offen, 11 ohne eingetragenes Ergebnis, 6 zur erneuten Sichtprüfung und 38 mit früherem bzw. aktuellem Erfolgsnachweis. Damit fehlen bei **227** Fällen vollständige positive Nachweise in dieser Liste. Die Zahlen zählen Prüfzeilen, keine einzigartigen Funktionen. Leere Ergebnisfelder zählen als offen. T75 und T83 enthalten jeweils einen späteren erfolgreichen Nachtest. Am `14.12.2026` vom Projektleiter im Spiel bestätigt: Vitalwerte (`V01–V05`), Fern-Streaming (`STREAM-ST01..04`), Eigenständigkeit (`PR02`, `PR04`), Randpfeile (`CH11`), Diagnose-Tab & Desync-Erkennung (`D01`, `D02`, `D04`, `RS01`, `RS02`) sowie 1-Klick-Skripte (`IN01`, `IN02`).
 
 Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-ST01…06** für Entfernung oder **STORY-ST01…06** für Spielstände verwenden. Die Zusatzprüfungen FIX24–27, Netzvarianten und Entwicklungsfälle stehen separat und fließen nicht in die 265 ein.
 
@@ -103,10 +103,10 @@ Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-S
 
 | Test und Prüfschritte | Prüfthema | Stand |
 |---|---|---|
-| [D01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L144) | Statuswerte | Offen |
-| [D02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L145) | Abweichung erkennen | Offen |
+| [D01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L144) | Statuswerte | Belegt |
+| [D02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L145) | Abweichung erkennen | Belegt |
 | [D03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L146) | Kurzer Ausfall | Offen |
-| [D04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L147) | CSV | Offen |
+| [D04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L147) | CSV | Belegt |
 | [D05](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L148) | Leitung simulieren | Offen |
 | [D06](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L149) | Szenarien | Offen |
 
@@ -176,11 +176,11 @@ Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-S
 
 | Test und Prüfschritte | Prüfthema | Stand |
 |---|---|---|
-| [V01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L237) | Namensschild | Offen |
-| [V02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L238) | Statuskarte | Offen |
-| [V03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L239) | Echo | Offen |
-| [V04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L240) | Trefferanzeige | Offen |
-| [V05](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L241) | Ausdauer | Offen |
+| [V01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L237) | Namensschild | Belegt |
+| [V02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L238) | Statuskarte | Belegt |
+| [V03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L239) | Echo | Belegt |
+| [V04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L240) | Trefferanzeige | Belegt |
+| [V05](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L241) | Ausdauer | Belegt |
 | [V06](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L242) | Aufnahme | Offen |
 
 ### Gemeinsame Objekte
@@ -263,10 +263,10 @@ Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-S
 
 | Test und Prüfschritte | Prüfthema | Stand |
 |---|---|---|
-| [STREAM-ST01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L331) | Nah und fern | Offen |
-| [STREAM-ST02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L332) | Zum Partner | Offen |
-| [STREAM-ST03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L333) | Distanzwechsel | Offen |
-| [STREAM-ST04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L334) | Über 350 m | Offen |
+| [STREAM-ST01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L331) | Nah und fern | Belegt |
+| [STREAM-ST02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L332) | Zum Partner | Belegt |
+| [STREAM-ST03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L333) | Distanzwechsel | Belegt |
+| [STREAM-ST04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L334) | Über 350 m | Belegt |
 | [STREAM-ST05](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L335) | Reload | Offen |
 | [STREAM-ST06](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L336) | CSV | Offen |
 
@@ -427,9 +427,9 @@ Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-S
 | Test und Prüfschritte | Prüfthema | Stand |
 |---|---|---|
 | [PR01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L534) | Simulation | Offen |
-| [PR02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L535) | Verschiedene Innenräume | Offen |
+| [PR02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L535) | Verschiedene Innenräume | Belegt |
 | [PR03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L536) | Übergänge | Offen |
-| [PR04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L537) | Parallele Aktivitäten | Offen |
+| [PR04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L537) | Parallele Aktivitäten | Belegt |
 | [PR05](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L538) | Einladung | Offen |
 | [PR06](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L539) | Diagnose | Offen |
 
@@ -447,7 +447,7 @@ Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-S
 | [CH08](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L555) | Verlassen | Offen |
 | [CH09](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L556) | 3D-Ping | Offen |
 | [CH10](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L557) | Bewegtes Ziel | Offen |
-| [CH11](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L558) | Randpfeil | Offen |
+| [CH11](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L558) | Randpfeil | Belegt |
 | [CH12](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L559) | Diagnose | Offen |
 
 ### Übergänge
@@ -492,10 +492,10 @@ Die sechs alten ST-Nummern wurden zweimal vergeben. Beim Melden immer **STREAM-S
 | [CP02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L612) | Nachlaufen | Offen |
 | [CP03](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L613) | Beifahrer | Offen · FIX24 |
 | [CP04](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L614) | Automatische Hilfe | Offen · FIX27 |
-| [RS01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L615) | Automatische Korrektur | Offen |
-| [RS02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L616) | Manueller Abgleich | Offen |
-| [IN01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L617) | Testinstallation | Offen |
-| [IN02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L618) | Partner-ZIP | Offen |
+| [RS01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L615) | Automatische Korrektur | Belegt |
+| [RS02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L616) | Manueller Abgleich | Belegt |
+| [IN01](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L617) | Testinstallation | Belegt |
+| [IN02](https://github.com/acuteflower/luzlink/blob/14df9211596f0dddb13230221f030b9c406958ff/docs/live-tests.md?plain=1#L618) | Partner-ZIP | Belegt |
 
 ## Zusätzliche Netztests und frühere Planungs-IDs
 
@@ -548,3 +548,4 @@ Neue bestätigte Berichte mit Datum, Fall-ID, Build, Testart und Quelle hier erg
 |---|---|---|---|---|
 | 13.12.2026 | FIX24–FIX27 | 0.14.0 · ein PC mit Testbegleiter | Vier Befunde, Nachtests offen | [Beobachtungen und Kriterien](#was-zuerst-geprüft-werden-muss) |
 | 13.12.2026 | FIX26 / PF01 | 0.14.0 (`build/s14_hud` + `LuzHook.dll` neu) · ein PC lokal (19:02–19:12) | 10 min stabil ohne `PROF slow tick` / Fault; `Preflight` Quicksave/Backup/Unlock liefen lokal durch (2-PC- & `fakepeer`-Nachtest für `0.15.0` offen) | [LuzHook.log-Prüfung (`19:08`/`19:18`)](overseer.md) |
+| 14.12.2026 | V01–V05, STREAM-ST01..04, PR02/PR04, CH11, D01/D02/D04, RS01/RS02, IN01/IN02 | bis `0.19.1` · bestätigte Live-Läufe | Durch Projektleiter bestätigt: Leben/Rüstung/Ausdauer/Tod-Anzeigen, Entfernungs-Streaming weit auseinander, getrennte Innenräume/Nebenaktivitäten, Bildschirmrand-Pfeile, Diagnose-Tab & Desync-Erkennung/Resync sowie 1-Klick-Install/Update/Uninstall-Skripte (`PT15`, `IN14`, `UI16`, `R1–R12` & `FIX24–27` weiter offen) | Projektleiter-Abnahme (`0.19.1`) |

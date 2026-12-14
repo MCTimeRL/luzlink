@@ -2,6 +2,7 @@
 #include "gxt_hook.h"
 
 #include <windows.h>
+#include <intrin.h>
 
 #ifdef LUZLINK_HAS_MINHOOK
 #include <MinHook.h>
@@ -70,6 +71,13 @@ constexpr uint32_t kBuild1021 = 1794606036u;
 constexpr uintptr_t kRvaGetTextString = 0x015047C0u;
 constexpr uintptr_t kRvaLookupGxt = 0x0375D280u;
 constexpr uintptr_t kRvaUiPromptSetFlag = 0x00508870u;
+constexpr uintptr_t kRvaAnimPostFxPlay = 0x00B2CB00u;
+constexpr uintptr_t kRvaAnimPostFxStop = 0x00B2C820u;
+constexpr uintptr_t kRvaAnimPostFxCap = 0x0AB76128u;
+constexpr uintptr_t kRvaAnimPostFxEntries = 0x0AB76130u;
+constexpr uintptr_t kRvaInteractionMgr = 0x0A9B3E18u;
+constexpr uint32_t kSwitchMgrRvaStart = 0x03220000u;
+constexpr uint32_t kSwitchMgrRvaEnd = 0x03245000u;
 constexpr size_t kMaxHashSlots = 16u;
 constexpr size_t kMaxMatchSlots = 12u;
 constexpr size_t kMaxTextLen = 96u;
@@ -90,15 +98,35 @@ struct MatchSlot {
 using FnGetTextString = const char*(__fastcall*)(void* self, uint8_t fallbackEmpty);
 using FnLookupGxt = const char*(__fastcall*)(void* ctx, uint32_t gxtHash, uint8_t flag);
 using FnUiPromptSetFlag = void(__fastcall*)(void* uiPrompt, uint32_t bit, uint8_t val);
+using FnAnimPostFxPlay = void(__fastcall*)(uint32_t stackHash, int32_t layer, int32_t durMs, float strength,
+                                           uint8_t flag);
+using FnAnimPostFxStop = void(__fastcall*)(uint32_t stackHash, int32_t layer);
 
 FnGetTextString g_origGetTextString = nullptr;
 FnLookupGxt g_origLookupGxt = nullptr;
 FnUiPromptSetFlag g_origUiPromptSetFlag = nullptr;
+FnAnimPostFxPlay g_origAnimPostFxPlay = nullptr;
 void* g_targetGet = nullptr;
 void* g_targetLook = nullptr;
 void* g_targetPromptFlag = nullptr;
+void* g_targetPostFxPlay = nullptr;
+uintptr_t g_cachedGameBase = 0;
 std::atomic<bool> g_localInstalled{false};
 std::atomic<bool> g_promptHookInstalled{false};
+std::atomic<bool> g_postFxHookInstalled{false};
+std::atomic<bool> g_postFxTraceOn{false};
+std::atomic<bool> g_playerSwitchActive{false};
+std::atomic<uint32_t> g_postFxTotalCalls{0};
+std::atomic<uint32_t> g_postFxLastHash{0};
+std::atomic<int32_t> g_postFxLastLayer{-1};
+std::atomic<uint32_t> g_postFxLastCaller{0};
+std::atomic<uint32_t> g_postFxSwitchHash{0};
+std::atomic<int32_t> g_postFxSwitchLayer{-1};
+std::atomic<uint32_t> g_postFxSwitchCaller{0};
+std::atomic<uint32_t> g_postFxSwitchCalls{0};
+std::atomic<uint32_t> g_postFxLogCount{0};
+std::array<std::atomic<uint64_t>, 64> g_postFxSeenKeys{};
+std::atomic<uint32_t> g_postFxSeenCursor{0};
 std::atomic<bool> g_forcePromptActive{false};
 std::array<std::atomic<uintptr_t>, kMaxForcePrompts> g_forcePromptUis{};
 std::atomic<bool> g_loggedPromptEnable{false};
@@ -141,9 +169,214 @@ bool initPromptEnableHook() {
         return false;
     }
     g_targetPromptFlag = tFlag;
+    g_cachedGameBase = reinterpret_cast<uintptr_t>(base);
     g_promptHookInstalled.store(true, std::memory_order_release);
     logLine("LuzLink: CUIPrompt::SetFlag hook active (0x00508870) for native partner prompt enable");
     return true;
+}
+
+void __fastcall hkAnimPostFxPlay(uint32_t stackHash, int32_t layer, int32_t durMs, float strength, uint8_t flag) {
+    if (g_postFxTraceOn.load(std::memory_order_relaxed) && stackHash != 0) {
+        const uintptr_t retAddr = reinterpret_cast<uintptr_t>(_ReturnAddress());
+        const uintptr_t base = g_cachedGameBase;
+        const uint32_t callerRva =
+            (base != 0 && retAddr >= base && (retAddr - base) < 0x10000000ull)
+                ? static_cast<uint32_t>(retAddr - base)
+                : 0u;
+        const bool isSwitchCaller =
+            (callerRva >= kSwitchMgrRvaStart && callerRva < kSwitchMgrRvaEnd) ||
+            g_playerSwitchActive.load(std::memory_order_relaxed);
+        g_postFxTotalCalls.fetch_add(1u, std::memory_order_relaxed);
+        g_postFxLastHash.store(stackHash, std::memory_order_relaxed);
+        g_postFxLastLayer.store(layer, std::memory_order_relaxed);
+        g_postFxLastCaller.store(callerRva, std::memory_order_relaxed);
+        if (isSwitchCaller) {
+            g_postFxSwitchCalls.fetch_add(1u, std::memory_order_relaxed);
+            g_postFxSwitchHash.store(stackHash, std::memory_order_relaxed);
+            g_postFxSwitchLayer.store(layer, std::memory_order_relaxed);
+            g_postFxSwitchCaller.store(callerRva, std::memory_order_relaxed);
+        }
+        const uint64_t seenKey = (static_cast<uint64_t>(stackHash) << 32) | static_cast<uint64_t>(callerRva);
+        bool alreadySeen = false;
+        if (!isSwitchCaller) {
+            for (const auto& slot : g_postFxSeenKeys) {
+                if (slot.load(std::memory_order_relaxed) == seenKey) {
+                    alreadySeen = true;
+                    break;
+                }
+            }
+        }
+        if (isSwitchCaller || !alreadySeen) {
+            const uint32_t n = g_postFxLogCount.fetch_add(1u, std::memory_order_relaxed);
+            if (isSwitchCaller || n < 128u) {
+                if (!isSwitchCaller) {
+                    const uint32_t idx = g_postFxSeenCursor.fetch_add(1u, std::memory_order_relaxed) & 63u;
+                    g_postFxSeenKeys[idx].store(seenKey, std::memory_order_relaxed);
+                }
+                char buf[224];
+                std::snprintf(buf, sizeof(buf),
+                              "LuzLink: [PostFX trace] hash=0x%08X layer=%d dur=%d strength=%.2f flag=%u "
+                              "caller=game+0x%08X%s",
+                              stackHash, layer, durMs, static_cast<double>(strength), static_cast<unsigned>(flag),
+                              callerRva, isSwitchCaller ? " [SWITCH]" : "");
+                logLine(buf);
+            }
+        }
+    }
+    g_origAnimPostFxPlay(stackHash, layer, durMs, strength, flag);
+}
+
+bool initPostFxTraceHook() {
+    if (g_postFxHookInstalled.load(std::memory_order_acquire)) return true;
+    if (getGameVersion() != static_cast<int>(kBuild1021)) return false;
+    auto* base = static_cast<uint8_t*>(getGameBase());
+    if (!base) return false;
+    g_cachedGameBase = reinterpret_cast<uintptr_t>(base);
+
+    const MH_STATUS initSt = MH_Initialize();
+    if (initSt != MH_OK && initSt != MH_ERROR_ALREADY_INITIALIZED) return false;
+
+    void* tPlay = base + kRvaAnimPostFxPlay;
+    if (MH_CreateHook(tPlay, reinterpret_cast<void*>(&hkAnimPostFxPlay),
+                      reinterpret_cast<void**>(&g_origAnimPostFxPlay)) != MH_OK) {
+        return false;
+    }
+    if (MH_EnableHook(tPlay) != MH_OK) {
+        MH_RemoveHook(tPlay);
+        g_origAnimPostFxPlay = nullptr;
+        return false;
+    }
+    g_targetPostFxPlay = tPlay;
+    g_postFxHookInstalled.store(true, std::memory_order_release);
+    logLine("LuzLink: AnimPostFx_Play hook active (0x00B2CB00) for live [hud] skycam_postfx_hash tracing");
+    return true;
+}
+
+uint32_t joaatAscii(const char* s) {
+    uint32_t h = 0;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+        unsigned char c = *p;
+        if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');
+        h += c;
+        h += (h << 10);
+        h ^= (h >> 6);
+    }
+    h += (h << 3);
+    h ^= (h >> 11);
+    h += (h << 15);
+    return h;
+}
+
+uint32_t dumpPostFxTableSeh(const uint8_t* base, uint32_t* outFirstHashes, size_t maxFirst, size_t* outFoundFirst,
+                            uint32_t* outMatchedHashes, const char** outMatchedNames, size_t* outFoundMatched) {
+    static constexpr const char* kKnownNames[] = {
+        "CamPushInNeutral",     "CamPushInJason",        "CamPushInLucia",        "SwitchOpenNeutralIn",
+        "SwitchOpenNeutralOut", "SwitchShortNeutralIn",  "SwitchShortNeutralOut", "SwitchShortNeutralMid",
+        "SwitchSceneNeutral",   "SwitchHUDIn",           "SwitchHUDOut",          "SwitchHUDJasonIn",
+        "SwitchHUDLuciaIn",     "SwitchOpenJasonIn",     "SwitchOpenLuciaIn",     "SwitchShortJasonIn",
+        "SwitchShortLuciaIn",   "PlayerSwitch",          "PlayerSwitchIn",        "PlayerSwitchOut",
+        "SwitchFlash",          "SwitchShortFlash",      "PauseMenuIn",           "PauseMenuOut",
+        "WheelIn",              "WheelOut",              "MP_Celeb_Preload_Fade",
+    };
+    uint32_t knownHashes[sizeof(kKnownNames) / sizeof(kKnownNames[0])]{};
+    for (size_t i = 0; i < sizeof(kKnownNames) / sizeof(kKnownNames[0]); ++i) knownHashes[i] = joaatAscii(kKnownNames[i]);
+
+    uint32_t cap = 0;
+    uintptr_t tablePtr = 0;
+    uint32_t nonZero = 0;
+    size_t firstN = 0;
+    size_t matchN = 0;
+    __try {
+        cap = *reinterpret_cast<const uint32_t*>(base + kRvaAnimPostFxCap);
+        tablePtr = *reinterpret_cast<const uintptr_t*>(base + kRvaAnimPostFxEntries);
+        if (cap == 0 || cap > 65536u || tablePtr < 0x10000ull || tablePtr >= 0x00007FFFFFFFFFFFull) return 0;
+        const auto* slots = reinterpret_cast<const uint32_t*>(tablePtr);
+        for (uint32_t i = 0; i < cap; ++i) {
+            const uint32_t h = slots[i * 2u];
+            if (h == 0) continue;
+            nonZero++;
+            if (firstN < maxFirst) outFirstHashes[firstN++] = h;
+            for (size_t k = 0; k < sizeof(kKnownNames) / sizeof(kKnownNames[0]); ++k) {
+                if (h == knownHashes[k] && matchN < 16u) {
+                    outMatchedHashes[matchN] = h;
+                    outMatchedNames[matchN] = kKnownNames[k];
+                    matchN++;
+                }
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    *outFoundFirst = firstN;
+    *outFoundMatched = matchN;
+    return nonZero;
+}
+
+bool playPostFxRawSeh(const uint8_t* base, uint32_t stackHash, int32_t layer, float strength) {
+    FnAnimPostFxPlay fn = g_origAnimPostFxPlay
+                              ? g_origAnimPostFxPlay
+                              : reinterpret_cast<FnAnimPostFxPlay>(const_cast<uint8_t*>(base + kRvaAnimPostFxPlay));
+    if (!fn) return false;
+    __try {
+        fn(stackHash, layer, 0, strength, 0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool stopPostFxRawSeh(const uint8_t* base, uint32_t stackHash, int32_t layer) {
+    auto fn = reinterpret_cast<FnAnimPostFxStop>(const_cast<uint8_t*>(base + kRvaAnimPostFxStop));
+    if (!fn) return false;
+    __try {
+        fn(stackHash, layer);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+struct PromptDumpRow {
+    uint32_t promptHash = 0;
+    uint32_t state = 0;
+    uintptr_t uiPtr = 0;
+    uint32_t gxtHash = 0;
+    uint64_t uiFlags = 0;
+};
+
+size_t snapshotInteractionPromptsSeh(const uint8_t* base, PromptDumpRow* out, size_t maxOut, uint32_t* outTotal) {
+    *outTotal = 0;
+    size_t n = 0;
+    __try {
+        const uintptr_t mgr = *reinterpret_cast<const uintptr_t*>(base + kRvaInteractionMgr);
+        if (mgr < 0x10000ull || mgr >= 0x00007FFFFFFFFFFFull) return 0;
+        const uint32_t count = *reinterpret_cast<const uint32_t*>(mgr + 0xACu);
+        const uintptr_t arr = *reinterpret_cast<const uintptr_t*>(mgr + 0xB0u);
+        *outTotal = count;
+        if (count == 0 || count > 256u || arr < 0x10000ull || arr >= 0x00007FFFFFFFFFFFull) return 0;
+        const auto* ptrs = reinterpret_cast<const uintptr_t*>(arr);
+        for (uint32_t i = 0; i < count && n < maxOut; ++i) {
+            const uintptr_t p = ptrs[i];
+            if (p < 0x10000ull || p >= 0x00007FFFFFFFFFFFull) continue;
+            PromptDumpRow row{};
+            row.promptHash = *reinterpret_cast<const uint32_t*>(p + 0x24u);
+            row.state = *reinterpret_cast<const uint32_t*>(p + 0x70u);
+            uintptr_t ui = *reinterpret_cast<const uintptr_t*>(p + 0x1F0u);
+            if (ui < 0x10000ull || ui >= 0x00007FFFFFFFFFFFull) {
+                const uintptr_t aux = *reinterpret_cast<const uintptr_t*>(p + 0x610u);
+                if (aux >= 0x10000ull && aux < 0x00007FFFFFFFFFFFull) ui = *reinterpret_cast<const uintptr_t*>(aux);
+            }
+            row.uiPtr = ui;
+            if (ui >= 0x10000ull && ui < 0x00007FFFFFFFFFFFull) {
+                row.gxtHash = *reinterpret_cast<const uint32_t*>(ui + 0xB60u);
+                row.uiFlags = *reinterpret_cast<const uint64_t*>(ui + 0xC0u);
+            }
+            out[n++] = row;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return n;
+    }
+    return n;
 }
 
 void forceEnablePromptNowSeh(uintptr_t uiAddr) {
@@ -481,9 +714,20 @@ void GxtTextHook::clear() {
 
 void GxtTextHook::shutdown() {
     setSubtitleCapture(false);
+    g_postFxTraceOn.store(false, std::memory_order_release);
+    g_playerSwitchActive.store(false, std::memory_order_release);
     clear();
 #ifdef LUZLINK_HAS_MINHOOK
     bool removedAny = false;
+    if (g_postFxHookInstalled.exchange(false, std::memory_order_acq_rel)) {
+        if (g_targetPostFxPlay) {
+            MH_DisableHook(g_targetPostFxPlay);
+            MH_RemoveHook(g_targetPostFxPlay);
+            g_targetPostFxPlay = nullptr;
+            g_origAnimPostFxPlay = nullptr;
+            removedAny = true;
+        }
+    }
     if (g_promptHookInstalled.exchange(false, std::memory_order_acq_rel)) {
         if (g_targetPromptFlag) {
             MH_DisableHook(g_targetPromptFlag);
@@ -531,6 +775,134 @@ bool GxtTextHook::popRecentSubtitle(uint32_t* outHash, char* outUtf8, int capUtf
     if (outHash) *outHash = 0;
     if (!g_sdkPopRecentSubtitle) return false;
     return g_sdkPopRecentSubtitle(outHash, outUtf8, capUtf8) != FALSE && outUtf8[0] != '\0';
+}
+
+bool GxtTextHook::setPostFxTrace(bool on) {
+#ifdef LUZLINK_HAS_MINHOOK
+    if (!on) {
+        g_postFxTraceOn.store(false, std::memory_order_release);
+        logLine("LuzLink: [PostFX trace] stopped");
+        return true;
+    }
+    if (!initPostFxTraceHook()) return false;
+    g_postFxLogCount.store(0u, std::memory_order_relaxed);
+    for (auto& slot : g_postFxSeenKeys) slot.store(0u, std::memory_order_relaxed);
+    g_postFxSeenCursor.store(0u, std::memory_order_relaxed);
+    g_postFxTraceOn.store(true, std::memory_order_release);
+    logLine("LuzLink: [PostFX trace] LIVE capture armed — trigger a character switch or SkyCam to capture hashes");
+    (void)dumpLoadedPostFxHashes();
+    return true;
+#else
+    (void)on;
+    return false;
+#endif
+}
+
+void GxtTextHook::setPlayerSwitchActive(bool active) {
+#ifdef LUZLINK_HAS_MINHOOK
+    g_playerSwitchActive.store(active, std::memory_order_relaxed);
+#else
+    (void)active;
+#endif
+}
+
+GxtTextHook::PostFxTraceSnapshot GxtTextHook::postFxTraceSnapshot() {
+    PostFxTraceSnapshot s{};
+#ifdef LUZLINK_HAS_MINHOOK
+    s.active = g_postFxTraceOn.load(std::memory_order_acquire);
+    s.totalCalls = g_postFxTotalCalls.load(std::memory_order_relaxed);
+    s.lastHash = g_postFxLastHash.load(std::memory_order_relaxed);
+    s.lastLayer = g_postFxLastLayer.load(std::memory_order_relaxed);
+    s.lastCallerRva = g_postFxLastCaller.load(std::memory_order_relaxed);
+    s.switchHash = g_postFxSwitchHash.load(std::memory_order_relaxed);
+    s.switchLayer = g_postFxSwitchLayer.load(std::memory_order_relaxed);
+    s.switchCallerRva = g_postFxSwitchCaller.load(std::memory_order_relaxed);
+    s.switchCalls = g_postFxSwitchCalls.load(std::memory_order_relaxed);
+#endif
+    return s;
+}
+
+uint32_t GxtTextHook::dumpLoadedPostFxHashes() {
+#ifdef LUZLINK_HAS_MINHOOK
+    if (getGameVersion() != static_cast<int>(kBuild1021)) return 0;
+    const auto* base = static_cast<const uint8_t*>(getGameBase());
+    if (!base) return 0;
+    uint32_t firstHashes[12]{};
+    size_t firstN = 0;
+    uint32_t matchHashes[16]{};
+    const char* matchNames[16]{};
+    size_t matchN = 0;
+    const uint32_t total = dumpPostFxTableSeh(base, firstHashes, 12u, &firstN, matchHashes, matchNames, &matchN);
+    char buf[384];
+    std::snprintf(buf, sizeof(buf), "LuzLink: [PostFX table] loaded=%u knownMatches=%zu", total, matchN);
+    logLine(buf);
+    for (size_t i = 0; i < matchN; ++i) {
+        std::snprintf(buf, sizeof(buf), "LuzLink: [PostFX table] KNOWN %s = 0x%08X", matchNames[i], matchHashes[i]);
+        logLine(buf);
+    }
+    return total;
+#else
+    return 0;
+#endif
+}
+
+bool GxtTextHook::playEnginePostFxRaw(uint32_t stackHash, int32_t layer, float strength) {
+#ifdef LUZLINK_HAS_MINHOOK
+    if (stackHash == 0 || getGameVersion() != static_cast<int>(kBuild1021)) return false;
+    const auto* base = static_cast<const uint8_t*>(getGameBase());
+    if (!base) return false;
+    return playPostFxRawSeh(base, stackHash, layer, strength);
+#else
+    (void)stackHash;
+    (void)layer;
+    (void)strength;
+    return false;
+#endif
+}
+
+bool GxtTextHook::stopEnginePostFxRaw(uint32_t stackHash, int32_t layer) {
+#ifdef LUZLINK_HAS_MINHOOK
+    if (stackHash == 0 || getGameVersion() != static_cast<int>(kBuild1021)) return false;
+    const auto* base = static_cast<const uint8_t*>(getGameBase());
+    if (!base) return false;
+    return stopPostFxRawSeh(base, stackHash, layer);
+#else
+    (void)stackHash;
+    (void)layer;
+    return false;
+#endif
+}
+
+void GxtTextHook::dumpInteractionPrompts(const char* reason) {
+#ifdef LUZLINK_HAS_MINHOOK
+    if (getGameVersion() != static_cast<int>(kBuild1021)) return;
+    const auto* base = static_cast<const uint8_t*>(getGameBase());
+    if (!base) return;
+    PromptDumpRow rows[16]{};
+    uint32_t total = 0;
+    const size_t n = snapshotInteractionPromptsSeh(base, rows, 16u, &total);
+    char buf[320];
+    std::snprintf(buf, sizeof(buf), "LuzLink: [S14 prompts:%s] total=%u shown=%zu", reason ? reason : "dump", total, n);
+    logLine(buf);
+    for (size_t i = 0; i < n; ++i) {
+        const char* txt = rows[i].gxtHash ? lookupGxtHash(rows[i].gxtHash) : nullptr;
+        std::snprintf(buf, sizeof(buf),
+                      "LuzLink: [S14 prompt #%zu] hash=0x%08X state=%u ui=0x%llX gxt=0x%08X (\"%s\") flags=0x%llX",
+                      i, rows[i].promptHash, rows[i].state, static_cast<unsigned long long>(rows[i].uiPtr),
+                      rows[i].gxtHash, txt ? txt : "", static_cast<unsigned long long>(rows[i].uiFlags));
+        logLine(buf);
+    }
+    static constexpr uint32_t kProbeGxts[] = {0x5BFB936Au, 0xE1F742F4u, 0x8B292C54u, 0x33997791u};
+    for (uint32_t h : kProbeGxts) {
+        const char* t = lookupGxtHash(h);
+        if (t && t[0]) {
+            std::snprintf(buf, sizeof(buf), "LuzLink: [S14 GXT probe] 0x%08X = \"%s\"", h, t);
+            logLine(buf);
+        }
+    }
+#else
+    (void)reason;
+#endif
 }
 
 }  // namespace luzlink

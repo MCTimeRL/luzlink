@@ -553,7 +553,7 @@ DiscordPresence deriveDiscordPresence(const DiscordSnapshot& snap, const Discord
     p.statusDisplayType = std::min<uint8_t>(cfg.statusDisplay, 2u);
     p.startTimestamp = snap.startUnixSec > 0 ? snap.startUnixSec : 0;
     p.largeImage = "gtavi_coop";
-    p.largeText = de ? "LuzLink Koop v0.18 \xC2\xB7 Story-Modus" : "LuzLink Co-op v0.18 \xC2\xB7 Story Mode";
+    p.largeText = de ? "LuzLink Koop v0.19 \xC2\xB7 Story-Modus" : "LuzLink Co-op v0.19 \xC2\xB7 Story Mode";
 
     if (cfg.showCharacter) {
         if (snap.myRole == 2) {

@@ -1,6 +1,6 @@
 # Säule 14 (`S14`): Native Ziel-Fokus-Interaktionen im `LT`-Menü
 
-Stand: 2026-12-13 · Status: **gebaut (`◐`, `build/s14` verifiziert, bereit zur Spielabnahme `IN14-01 .. IN14-06`)** · Protokoll: **`Ev::Interaction = 32`** (belegt in [richtlinien.md](richtlinien.md)) · Port: **`27338`** · INI: **`[interaction]`**.  
+Stand: 2026-12-14 · Status: **gebaut inkl. `S14 V2` in `LuzLink 0.19.1` (Küssen, Hände halten, Herrufen, `4–30 m` Fokus & GXT-Prompt-Labels; `build` verifiziert, bereit zur Spielabnahme `IN14-01 .. IN14-06`)** · Protokoll: **`Ev::Interaction = 32`** (belegt in [richtlinien.md](richtlinien.md)) · Port: **`27338`** · INI: **`[interaction]`**.
 Engine-Grundlagen & Disassembly: [research/interaktionen.md](research/interaktionen.md).
 
 ---

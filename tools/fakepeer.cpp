@@ -241,6 +241,9 @@ int main(int argc, char** argv) {
         else if (a == "--relay" && more) meetOpt.relay = argv[++i];
         else if (a == "--return-file" && more) meetOpt.returnFile = argv[++i];
         else if (a == "--beacon-to" && more) meetOpt.beaconTo = argv[++i];
+        else if (a == "--room" && more) meetOpt.room = argv[++i];  // S1.11
+        else if (a == "--dht" && more) meetOpt.dht = argv[++i];
+        else if (a == "--friend-secret" && more) meetOpt.friendSecret = argv[++i];  // S1.11b
         else if (a == "--find" && more) meetOpt.find = static_cast<uint16_t>(std::atoi(argv[++i]));
         else if (a == "--natpmp" && more) meetOpt.natpmp = argv[++i];
         else if (a == "--ssdp" && more) meetOpt.ssdp = argv[++i];
@@ -419,7 +422,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const bool meeting = scenario == "invite";
-    const bool byCode = meeting && !listen && !meetOpt.code.empty();
+    const bool byCode = meeting && !listen && (!meetOpt.code.empty() || !meetOpt.room.empty() || !meetOpt.friendSecret.empty());
     Addr game = listen || byCode ? 0 : resolve(host, port);
     if (meeting && !listen && meetOpt.find) game = fakepeer::Meet::find(meetOpt.find, 10000);
     if (!listen && !byCode && !game) {
@@ -454,6 +457,8 @@ int main(int argc, char** argv) {
     traffic.reset(tInit);
     sync.reset(tInit);
     fakepeer::Meet meet;
+    PlayerId fakeFriendId{};  // S1.11
+    crypto::random(fakeFriendId.data(), fakeFriendId.size());
     if (meeting && listen) {
         if (!meet.startHost(meetOpt, link, me, udp.port(), tInit)) {
             std::printf("could not set up the invitation\n");
@@ -1248,6 +1253,24 @@ int main(int argc, char** argv) {
                         continue;
                     }
                 }
+                if (eventKind(d.data) == static_cast<uint8_t>(Ev::Friend)) {  // S1.11: as rooms.cpp does
+                    FriendEvent fe;
+                    if (decodeEvent(d.data, fe)) {
+                        if (fe.op == FriendEvent::Hello && listen) {
+                            FriendEvent s;
+                            s.op = FriendEvent::Secret;
+                            s.id = fakeFriendId;
+                            crypto::random(s.secret.data(), s.secret.size());
+                            link.post(encodeEvent(s));
+                            std::printf("friend: hello from %s, secret sent\n", fe.name.c_str());
+                        } else if (fe.op == FriendEvent::Hello) {
+                            std::printf("friend: hello from %s\n", fe.name.c_str());
+                        } else if (fe.op == FriendEvent::Secret && !listen) {
+                            std::printf("friend: secret received\n");
+                        }
+                    }
+                    continue;
+                }
                 if (eventKind(d.data) == static_cast<uint8_t>(Ev::VehicleAction)) {
                     RadioEvent tune;
                     if (decodeEvent(d.data, tune) && passRadio.receive(tune, now))
@@ -1548,6 +1571,18 @@ int main(int argc, char** argv) {
                                 companion.setHold(rr.companionHoldValue);
                                 std::printf("interaction <- companion hold=%d\n", rr.companionHoldValue ? 1 : 0);
                             }
+                            if (rr.playKiss) {
+                                companion.triggerKiss(now);
+                                if (verbose || interactionScenario) std::printf("interaction <- Kiss seq=%u\n", ie.seq);
+                            }
+                            if (rr.holdHandsChanged) {
+                                companion.setHoldHands(rr.holdHandsValue);
+                                std::printf("interaction <- holdHands=%d\n", rr.holdHandsValue ? 1 : 0);
+                            }
+                            if (rr.callOverRequested) {
+                                companion.callOver();
+                                if (verbose || interactionScenario) std::printf("interaction <- CallOver seq=%u\n", ie.seq);
+                            }
                             if (rr.sendAck) link.post(encodeEvent(rr.ackEvent));
                         }
                     } else {
@@ -1819,6 +1854,13 @@ int main(int argc, char** argv) {
             std::printf("connected with %s (\"%s\"), encrypted, safety code %s\n", addrText(link.peer()).c_str(),
                         link.peerInfo().name.c_str(), link.safetyCode().c_str());
             link.post(encodeEvent(ProfileEvent{"fakepeer", lead, asVersion, modsGiven, mods}));
+            {  // S1.11: the friend hello, as the plugin sends it on connecting
+                FriendEvent fh;
+                fh.op = FriendEvent::Hello;
+                fh.id = fakeFriendId;
+                fh.name = "fakepeer";
+                link.post(encodeEvent(fh));
+            }
             sentMove = Move::Still;
             demo = {};
             peerPose = Pose::Off;
@@ -2757,8 +2799,8 @@ int main(int argc, char** argv) {
             lastStand = now;
             const uint32_t elapsed = now - playStart;
             const Vec3 base = stand ? standAt : Vec3{5.f, 5.f, 5.f};
-            // 0..3.5s near (20 m), 3.5..7.5s split (175 m), 7.5s+ back near (20 m).
-            const float dx = (elapsed >= 3500 && elapsed < 7500) ? 175.f : 20.f;
+            // 0..3.5s near (20 m), 3.5..7.5s split (235 m, > 210 m leaveDist), 7.5s+ back near (20 m).
+            const float dx = (elapsed >= 3500 && elapsed < 7500) ? 235.f : 20.f;
             anchor = base + Vec3{dx, 0.f, 0.f};
             PedState ps;
             ps.timeMs = now;

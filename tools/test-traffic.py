@@ -18,7 +18,7 @@ def run(build):
 
     with tempfile.TemporaryDirectory(dir=build) as tmp:
         # Host shares S3.3 traffic (12 ambient + 1 interacted = 13 entities) over a lossy simulated line;
-        # Guest starts near (20 m -> NearShared, cap 0/0), splits to 175 m (SplitLocal, cap 100/100, ambient released),
+        # Guest starts near (20 m -> NearShared, cap 0/0), splits to 235 m (SplitLocal, cap 100/100, ambient released),
         # then returns near (20 m -> NearShared again, ambient re-populated).
         host_log_path = Path(tmp) / "host.log"
         guest_log_path = Path(tmp) / "guest.log"

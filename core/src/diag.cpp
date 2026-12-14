@@ -84,6 +84,7 @@ EvKind evKindOf(uint8_t evKind) {
     case Ev::Interaction: return EvKind::Interaction;
     case Ev::MapUi: return EvKind::MapUi;
     case Ev::PhoneTrade: return EvKind::PhoneTrade;
+    case Ev::Friend: return EvKind::Friend;
     default: return EvKind::Other;
     }
 }
@@ -105,7 +106,7 @@ const char* evKindName(EvKind k) {
     static const char* const names[] = {"Profile",   "World",     "Probe",  "ProbeEcho", "Notice", "Role",   "Pause",
                                         "Motion",    "SyncCheck", "Animation", "Entity", "Vitals", "Appearance",
                                         "Explosion", "Wanted",    "WorldProp", "WorldState", "VehicleAction", "Comms",
-                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Interaction", "MapUi", "PhoneTrade", "Other"};
+                                        "Damage",    "Melee",     "Downed",    "Robbery",   "Economy", "SaveTransfer", "MissionState", "Cutscene", "Dialogue", "Presence", "Resync", "Interaction", "MapUi", "PhoneTrade", "Friend", "Other"};
     const size_t i = static_cast<size_t>(k);
     return i < static_cast<size_t>(EvKind::Count) ? names[i] : "?";
 }
@@ -392,7 +393,7 @@ std::string TrafficLog::csvHeader() {
            "vitals_in,vitals_out,ev_vitals_in,ev_vitals_out,"
            "appear_in,appear_out,ev_appear_in,ev_appear_out,"
            "pop_in,pop_out,ev_wanted_in,ev_wanted_out,ev_worldprop_in,ev_worldprop_out,"
-           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out,ev_int_in,ev_int_out,ev_mapui_in,ev_mapui_out,ev_phonetrade_in,ev_phonetrade_out";
+           "ev_expl_in,ev_expl_out,ev_wstate_in,ev_wstate_out,far_in,far_out,ev_veh_in,ev_veh_out,veh_detail_in,veh_detail_out,ev_comms_in,ev_comms_out,melee_in,melee_out,ev_dmg_in,ev_dmg_out,ev_melee_in,ev_melee_out,meet_in,meet_out,path,ev_down_in,ev_down_out,ev_rob_in,ev_rob_out,radio_in,radio_out,ev_econ_in,ev_econ_out,ev_save_in,ev_save_out,ev_cutscene_in,ev_cutscene_out,ev_mission_in,ev_mission_out,story_in,story_out,ev_dlg_in,ev_dlg_out,ev_pres_in,ev_pres_out,ev_resync_in,ev_resync_out,ev_int_in,ev_int_out,ev_mapui_in,ev_mapui_out,ev_phonetrade_in,ev_phonetrade_out,ev_friend_in,ev_friend_out";
 }
 
 std::string TrafficLog::csvRow(const TrafficSec& s) {
@@ -448,7 +449,8 @@ std::string TrafficLog::csvRow(const TrafficSec& s) {
            "," + std::to_string(eO(EvKind::Resync)) + "," + std::to_string(eI(EvKind::Interaction)) +
            "," + std::to_string(eO(EvKind::Interaction)) + "," + std::to_string(eI(EvKind::MapUi)) +
            "," + std::to_string(eO(EvKind::MapUi)) + "," + std::to_string(eI(EvKind::PhoneTrade)) +
-           "," + std::to_string(eO(EvKind::PhoneTrade));
+           "," + std::to_string(eO(EvKind::PhoneTrade)) + "," + std::to_string(eI(EvKind::Friend)) +
+           "," + std::to_string(eO(EvKind::Friend));
 }
 
 std::string TrafficLog::report(const std::string& header, const SyncReport& sync) const {
@@ -563,6 +565,26 @@ bool PosHistory::at(uint32_t timeMs, Vec3& out) const {
     return false;
 }
 
+float PosHistory::speedAt(uint32_t timeMs) const {
+    if (items_.size() < 2) return 0.f;
+    const uint32_t front = items_.front().timeMs;
+    const uint32_t back = items_.back().timeMs;
+    if (timeDiff(back, front) < 20) return 0.f;
+    auto clampT = [&](uint32_t t) {
+        if (timeDiff(t, front) < 0) return front;
+        if (timeDiff(t, back) > 0) return back;
+        return t;
+    };
+    const uint32_t t0 = clampT(timeMs - 150u);
+    const uint32_t t1 = clampT(timeMs + 150u);
+    const int32_t dt = timeDiff(t1, t0);
+    if (dt < 20) return 0.f;
+    Vec3 p0{}, p1{};
+    if (!at(t0, p0) || !at(t1, p1)) return 0.f;
+    const float v = length(p1 - p0) * (1000.f / static_cast<float>(dt));
+    return (std::isfinite(v) && v >= 0.f && v <= 200.f) ? v : 0.f;
+}
+
 // ---- SyncMonitor ------------------------------------------------------------------------------------------------
 
 void SyncMonitor::reset(uint32_t now) {
@@ -674,8 +696,9 @@ void SyncMonitor::onRemoteCheck(uint32_t now, const SyncCheckEvent& remote, cons
     Vec3 myAtT{};
     if (remote.peerSampleTimeMs && self_.at(remote.peerSampleTimeMs, myAtT)) {
         remotePosErr_ = length(remote.peerSeenPos - myAtT);
-        if (remotePosErr_ >= kDesyncRemoteM) remotePosLevel_ = SyncLevel::Desync;
-        else if (remotePosErr_ >= kDriftRemoteM) remotePosLevel_ = SyncLevel::Drift;
+        const float speed = self_.speedAt(remote.peerSampleTimeMs);
+        if (remotePosErr_ >= remoteThreshold(speed)) remotePosLevel_ = SyncLevel::Desync;
+        else if (remotePosErr_ >= remoteDriftThreshold(speed)) remotePosLevel_ = SyncLevel::Drift;
         else remotePosLevel_ = SyncLevel::Ok;
     } else {
         remotePosErr_ = -1.f;

@@ -475,6 +475,8 @@ WantedCommands WantedSync::tick(const WantedSample& in, const WantedConfig& cfg)
                     closeSince_ = 0;
                     if (cmd.notice == WantedNotice::None) cmd.notice = WantedNotice::CoupledJoin;
                     queueState(now, effStars, in.localSpotted, false, crimePos, hasCrimePos, cfg);
+                } else {
+                    authStars_ = effStars;
                 }
             } else {
                 closeSince_ = 0;
@@ -522,7 +524,9 @@ WantedCommands WantedSync::tick(const WantedSample& in, const WantedConfig& cfg)
 
         cmd.suppressLocalDispatch = false;
         cmd.targetPuppet = coupled_ && authStars_ > 0 && cfg.targetPeer;
-        cmd.shareHostCops = coupled_ && authStars_ > 0 && cfg.shareCops;
+        const float shareDist = std::max(cfg.radiusM + 80.f, 240.f);
+        cmd.shareHostCops =
+            cfg.shareCops && authStars_ > 0 && (coupled_ || (effStars > 0 && in.hasPeer && dist <= shareDist));
     } else {
         // Guest side.
         const bool starsRose =

@@ -13,6 +13,12 @@
 namespace luzlink::game {
 
 namespace {
+// Popups follow the Windows UI language, like Ghost::say callers in ghost.cpp.
+bool uiGerman() {
+    static const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    return de;
+}
+const char* ui(const char* en, const char* de) { return uiGerman() ? de : en; }
 
 bool readIniBool(const std::wstring& path, const wchar_t* key, bool def) {
     return GetPrivateProfileIntW(L"vehicles", key, def ? 1 : 0, path.c_str()) != 0;
@@ -365,7 +371,7 @@ void VehOwnerController::tick(Link& link, SharedWorld& shared, uint32_t now, Ent
         savedRecord_.valid() && !myCar.valid()) {
         bringAttempted_ = true;
         if (summonPersonalVehicle(shared, &link, now) && notify) {
-            notify("Eigenes Fahrzeug neben dir bereitgestellt", true, 1);
+            notify(ui("Your own vehicle is parked next to you", "Eigenes Fahrzeug neben dir bereitgestellt"), true, 1);
         }
     }
 
@@ -392,7 +398,7 @@ void VehOwnerController::tick(Link& link, SharedWorld& shared, uint32_t now, Ent
                 sync_.recordAccessBlocked();
                 if (!lastAccessToastAt_ || timeDiff(now, lastAccessToastAt_) >= 2000) {
                     lastAccessToastAt_ = now;
-                    if (notify) notify("Privatfahrzeug des Partners ist gesperrt", true, 2);
+                    if (notify) notify(ui("Partner's personal vehicle is locked", "Privatfahrzeug des Partners ist gesperrt"), true, 2);
                 }
             } else if (sync_.peerPersonalBlocksDriving(pvId) && !sync_.peerPersonalLocked(pvId)) {
                 // PassengerOnly: redirect attempts to enter driver seat (-1) onto a free passenger seat.
@@ -416,7 +422,7 @@ void VehOwnerController::tick(Link& link, SharedWorld& shared, uint32_t now, Ent
                     sync_.recordAccessBlocked();
                     if (!lastAccessToastAt_ || timeDiff(now, lastAccessToastAt_) >= 2000) {
                         lastAccessToastAt_ = now;
-                        if (notify) notify("Privatfahrzeug des Partners — nur Beifahrer erlaubt", true, 2);
+                        if (notify) notify(ui("Partner's personal vehicle — passenger seats only", "Privatfahrzeug des Partners — nur Beifahrer erlaubt"), true, 2);
                     }
                 }
             }
@@ -485,9 +491,9 @@ void VehOwnerController::tick(Link& link, SharedWorld& shared, uint32_t now, Ent
     }
     if (drain.carjackDenied && notify) {
         const char* msg = drain.denyReason == CarjackDenyReason::PersonalLocked
-                              ? "Privatfahrzeug des Partners ist geschützt"
+                              ? ui("Partner's personal vehicle is protected", "Privatfahrzeug des Partners ist geschützt")
                               : drain.denyReason == CarjackDenyReason::MissionPinned
-                                    ? "Missionsfahrzeug gehört dem Host"
+                                    ? ui("Mission vehicle belongs to the host", "Missionsfahrzeug gehört dem Host")
                                     : nullptr;
         if (msg) notify(msg, true, 2);
     }

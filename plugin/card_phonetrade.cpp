@@ -71,9 +71,9 @@ std::wstring clipTextW(const std::wstring& s, size_t maxChars) {
 
 D2D1_COLOR_F buckMePurple() { return D2D1::ColorF(0x8E54FF); }
 D2D1_COLOR_F cashGreen() { return D2D1::ColorF(0x36D17C); }
-D2D1_COLOR_F fruitGlassBg() { return D2D1::ColorF(0x161922, 0.94f); }
-D2D1_COLOR_F fruitCardBg() { return D2D1::ColorF(0x232734, 0.88f); }
-D2D1_COLOR_F fruitHairline() { return D2D1::ColorF(1.f, 1.f, 1.f, 0.12f); }
+D2D1_COLOR_F fruitGlassBg() { return D2D1::ColorF(0x131620, 0.992f); }
+D2D1_COLOR_F fruitCardBg() { return D2D1::ColorF(0x232734, 0.92f); }
+D2D1_COLOR_F fruitHairline() { return D2D1::ColorF(1.f, 1.f, 1.f, 0.14f); }
 
 std::wstring fmtGameClockW(uint8_t hour24, uint8_t minute, bool de) {
     const int h = static_cast<int>(hour24 % 24u);
@@ -90,24 +90,47 @@ std::wstring fmtGameClockW(uint8_t hour24, uint8_t minute, bool de) {
     return buf;
 }
 
-struct PhoneGlassBounds {
-    float x0 = 0.f;
-    float y0 = 0.f;
-    float x1 = 0.f;
-    float y1 = 0.f;
+struct PhoneGlassBasis {
+    float phoneW = 0.f;
+    float phoneH = 0.f;
+    D2D1_MATRIX_3X2_F toScreen = D2D1::Matrix3x2F::Identity();
     bool live3D = false;
     bool fromProp = false;
 };
 
-PhoneGlassBounds resolvePhoneGlassBounds(const PhoneTradeView& pt, float w, float h, float s) {
-    PhoneGlassBounds out{};
-    float rx0 = pt.phoneX0 * w;
-    float ry0 = pt.phoneY0 * h;
-    float rx1 = pt.phoneX1 * w;
-    float ry1 = pt.phoneY1 * h;
+struct TransformGuard {
+    ID2D1DeviceContext* dc = nullptr;
+    D2D1_MATRIX_3X2_F prev = D2D1::Matrix3x2F::Identity();
+    explicit TransformGuard(ID2D1DeviceContext* d, const D2D1_MATRIX_3X2_F& next) : dc(d) {
+        dc->GetTransform(&prev);
+        D2D1::Matrix3x2F combined;
+        combined.SetProduct(*D2D1::Matrix3x2F::ReinterpretBaseType(&next),
+                            *D2D1::Matrix3x2F::ReinterpretBaseType(&prev));
+        dc->SetTransform(combined);
+    }
+    ~TransformGuard() {
+        if (dc) dc->SetTransform(prev);
+    }
+};
+
+bool invertAffine2D(const D2D1_MATRIX_3X2_F& m, D2D1_MATRIX_3X2_F& out) {
+    const float det = m._11 * m._22 - m._12 * m._21;
+    if (std::fabs(det) < 1e-6f) return false;
+    const float invDet = 1.0f / det;
+    out._11 = m._22 * invDet;
+    out._12 = -m._12 * invDet;
+    out._21 = -m._21 * invDet;
+    out._22 = m._11 * invDet;
+    out._31 = -(m._31 * out._11 + m._32 * out._21);
+    out._32 = -(m._31 * out._12 + m._32 * out._22);
+    return true;
+}
+
+PhoneGlassBasis resolvePhoneGlassBasis(const PhoneTradeView& pt, float w, float h, float s) {
+    PhoneGlassBasis out{};
 
     if (pt.hasWorldQuad && pt.phoneQuadFromProp) {
-        float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+        float px[4]{}, py[4]{};
         bool ok = true;
         for (int i = 0; i < 4; ++i) {
             float ux = 0.f, uy = 0.f;
@@ -115,58 +138,70 @@ PhoneGlassBounds resolvePhoneGlassBounds(const PhoneTradeView& pt, float w, floa
                 ok = false;
                 break;
             }
-            const float px = ux * w;
-            const float py = uy * h;
-            minX = std::min(minX, px);
-            minY = std::min(minY, py);
-            maxX = std::max(maxX, px);
-            maxY = std::max(maxY, py);
+            px[i] = ux * w;
+            py[i] = uy * h;
         }
         if (ok) {
-            const float qw = maxX - minX;
-            const float qh = maxY - minY;
-            if (qw >= 120.f * s && qw <= w * 0.60f && qh >= 220.f * s && qh <= h * 0.96f) {
-                // Trim MV_Phone's slightly deeper top speaker bezel (~2%) and bottom mic chin (~6%)
-                // so (x0..x1, y0..y1) lands squarely inside the lit glass viewport.
-                rx0 = minX + qw * 0.015f;
-                rx1 = maxX - qw * 0.015f;
-                ry0 = minY + qh * 0.020f;
-                ry1 = maxY - qh * 0.060f;
-                out.live3D = true;
-                out.fromProp = true;
+            // Corners order from phonetrade.cpp: 0=TL, 1=TR, 2=BR, 3=BL.
+            const float cx = 0.25f * (px[0] + px[1] + px[2] + px[3]);
+            const float cy = 0.25f * (py[0] + py[1] + py[2] + py[3]);
+            const float ux = 0.5f * ((px[1] - px[0]) + (px[2] - px[3]));
+            const float uy = 0.5f * ((py[1] - py[0]) + (py[2] - py[3]));
+            const float vx = 0.5f * ((px[3] - px[0]) + (px[2] - px[1]));
+            const float vy = 0.5f * ((py[3] - py[0]) + (py[2] - py[1]));
+            const float uLen = std::hypot(ux, uy);
+            const float vLen = std::hypot(vx, vy);
+            if (ux > 60.f * s && vy > 120.f * s && uLen >= 110.f * s && uLen <= w * 0.60f &&
+                vLen >= 220.f * s && vLen <= h * 0.96f) {
+                // Trim MV_Phone's asymmetric speaker bezel (+3.8% top) and chin (+1.2% bottom) & side bumper (+1.4%)
+                // so local (0,0)-(phoneW,phoneH) sits squarely on the lit tilted glass viewport.
+                constexpr float kTrimU = 0.014f;
+                constexpr float kTrimTop = 0.038f;
+                constexpr float kTrimBot = 0.012f;
+                const float ox = cx - (0.5f - kTrimU) * ux - (0.5f - kTrimTop) * vx;
+                const float oy = cy - (0.5f - kTrimU) * uy - (0.5f - kTrimTop) * vy;
+                const float gux = ux * (1.0f - 2.0f * kTrimU);
+                const float guy = uy * (1.0f - 2.0f * kTrimU);
+                const float gvx = vx * (1.0f - kTrimTop - kTrimBot);
+                const float gvy = vy * (1.0f - kTrimTop - kTrimBot);
+                const float rawW = std::hypot(gux, guy);
+                const float rawH = std::hypot(gvx, gvy);
+                if (rawW > 80.f * s && rawH > 160.f * s) {
+                    out.phoneW = rawW;
+                    out.phoneH = rawH;
+                    out.toScreen._11 = gux / rawW;
+                    out.toScreen._12 = guy / rawW;
+                    out.toScreen._21 = gvx / rawH;
+                    out.toScreen._22 = gvy / rawH;
+                    out.toScreen._31 = ox;
+                    out.toScreen._32 = oy;
+                    out.live3D = true;
+                    out.fromProp = true;
+                    return out;
+                }
             }
         }
     }
 
-    // Clamp cleanly inside viewport and preserve crisp ~9:16 smartphone portrait glass proportions.
+    float rx0 = pt.phoneX0 * w;
+    float ry0 = pt.phoneY0 * h;
+    float rx1 = pt.phoneX1 * w;
+    float ry1 = pt.phoneY1 * h;
     rx0 = std::clamp(rx0, 16.f * s, std::max(16.f * s, w - 160.f * s));
     ry0 = std::clamp(ry0, 16.f * s, std::max(16.f * s, h - 260.f * s));
     rx1 = std::clamp(rx1, rx0 + 140.f * s, w - 16.f * s);
     ry1 = std::clamp(ry1, ry0 + 240.f * s, h - 16.f * s);
 
-    float gw = rx1 - rx0;
-    float gh = ry1 - ry0;
-    if (!out.live3D) {
-        const float minH = std::min(480.f * s, h - 48.f * s);
-        const float maxH = std::min(h * 0.78f, h - 48.f * s);
-        gh = std::clamp(gh, minH, std::max(minH, maxH));
-        gw = std::clamp(gh * 0.5625f, 260.f * s, std::min(430.f * s, w * 0.36f));
-        gh = std::clamp(gw / 0.5625f, minH, std::max(minH, maxH));
-        const float cx = std::clamp((rx0 + rx1) * 0.5f, gw * 0.5f + 20.f * s, w - gw * 0.5f - 20.f * s);
-        const float cy = std::clamp((ry0 + ry1) * 0.5f, gh * 0.5f + 20.f * s, h - gh * 0.5f - 20.f * s);
-        out.x0 = cx - gw * 0.5f;
-        out.x1 = cx + gw * 0.5f;
-        out.y0 = cy - gh * 0.5f;
-        out.y1 = cy + gh * 0.5f;
-    } else {
-        // Fit 9:16 screen glass symmetrically inside the projected prop face without overflowing bezel.
-        const float fitW = std::min(gw, gh * 0.585f);
-        const float cx = (rx0 + rx1) * 0.5f;
-        out.x0 = cx - fitW * 0.5f;
-        out.x1 = cx + fitW * 0.5f;
-        out.y0 = ry0;
-        out.y1 = ry1;
-    }
+    const float minH = std::min(480.f * s, h - 48.f * s);
+    const float maxH = std::min(h * 0.78f, h - 48.f * s);
+    float gh = std::clamp(ry1 - ry0, minH, std::max(minH, maxH));
+    const float gw = std::clamp(gh * 0.5625f, 260.f * s, std::min(430.f * s, w * 0.36f));
+    gh = std::clamp(gw / 0.5625f, minH, std::max(minH, maxH));
+    const float cx = std::clamp((rx0 + rx1) * 0.5f, gw * 0.5f + 20.f * s, w - gw * 0.5f - 20.f * s);
+    const float cy = std::clamp((ry0 + ry1) * 0.5f, gh * 0.5f + 20.f * s, h - gh * 0.5f - 20.f * s);
+    out.phoneW = gw;
+    out.phoneH = gh;
+    out.toScreen = D2D1::Matrix3x2F::Translation(cx - gw * 0.5f, cy - gh * 0.5f);
     return out;
 }
 
@@ -215,9 +250,9 @@ void Card::tickPhoneTrade(double t) {
     const bool suppress = isOpen_ || chatWant_.load(std::memory_order_acquire) || pauseMapHideHud_ ||
                           feed().card == 1 || feed().card == 2;
     const bool showApp = pt.enabled && pt.appOpen && !suppress;
-    const bool showBuckMe = pt.enabled && !showApp && pt.buckMeActive && pt.buckMePrompt && !suppress;
+    const bool showBuckMe = pt.enabled && !showApp && pt.buckMeActive && pt.buckMePrompt && pt.hasScreenRect && !suppress;
     const bool showDock =
-        pt.enabled && !showApp && !showBuckMe && pt.homeScreenActive && pt.tilesInjected && !suppress;
+        pt.enabled && !showApp && !showBuckMe && pt.homeScreenActive && pt.tilesInjected && pt.hasScreenRect && !suppress;
     const bool anyUi = showApp || showBuckMe || showDock;
 
     const bool prevActive = phoneUiActive_.exchange(anyUi, std::memory_order_acq_rel);
@@ -235,6 +270,7 @@ void Card::tickPhoneTrade(double t) {
     if (!anyUi) {
         phoneHoverSlot_ = -1;
         phoneLmbWasDown_ = false;
+        phoneHasTransform_ = false;
         return;
     }
 
@@ -243,8 +279,24 @@ void Card::tickPhoneTrade(double t) {
     if (HWND fg = GetForegroundWindow()) {
         if (GetCursorPos(&cur) && ScreenToClient(fg, &cur)) haveCur = true;
     }
-    const float mx = haveCur ? static_cast<float>(cur.x) : -1e6f;
-    const float my = haveCur ? static_cast<float>(cur.y) : -1e6f;
+    float mx = -1e6f;
+    float my = -1e6f;
+    if (haveCur) {
+        const float sx = static_cast<float>(cur.x);
+        const float sy = static_cast<float>(cur.y);
+        if (phoneHasTransform_) {
+            D2D1_MATRIX_3X2_F inv{};
+            if (invertAffine2D(phoneToScreen_, inv)) {
+                mx = sx * inv._11 + sy * inv._21 + inv._31;
+                my = sx * inv._12 + sy * inv._22 + inv._32;
+            } else {
+                haveCur = false;
+            }
+        } else {
+            mx = sx;
+            my = sy;
+        }
+    }
 
     if (showDock && haveCur) {
         if (ptInRect(mx, my, phoneRectTileLuzLink_)) phoneHoverSlot_ = 14;
@@ -505,20 +557,39 @@ void Card::paintPhoneTrade(Gfx& g, float w, float h, double t) {
     const auto& pt = view_->phoneTrade;
     const bool suppress = isOpen_ || chatWant_.load(std::memory_order_acquire) || pauseMapHideHud_ ||
                           feed().card == 1 || feed().card == 2;
-    if (!pt.enabled || suppress || w <= 0.f || h <= 0.f) return;
+    if (!pt.enabled || suppress || w <= 0.f || h <= 0.f) {
+        phoneHasTransform_ = false;
+        return;
+    }
+
+    const bool showApp = pt.appOpen;
+    const bool showBuckMe = !showApp && pt.buckMeActive && pt.buckMePrompt && pt.hasScreenRect;
+    const bool showDock = !showApp && !showBuckMe && pt.homeScreenActive && pt.tilesInjected && pt.hasScreenRect;
+    if (!showApp && !showBuckMe && !showDock) {
+        phoneHasTransform_ = false;
+        return;
+    }
 
     const float s = kit_.scale();
-    const PhoneGlassBounds glass = resolvePhoneGlassBounds(pt, w, h, s);
-    const float px0 = glass.x0;
-    const float py0 = glass.y0;
-    const float px1 = glass.x1;
-    const float py1 = glass.y1;
-    const float phoneW = px1 - px0;
-    const float phoneH = py1 - py0;
+    const PhoneGlassBasis basis = resolvePhoneGlassBasis(pt, w, h, s);
+    const float px0 = 0.f;
+    const float py0 = 0.f;
+    const float px1 = basis.phoneW;
+    const float py1 = basis.phoneH;
+    const float phoneW = basis.phoneW;
+    const float phoneH = basis.phoneH;
+    if (phoneW <= 40.f || phoneH <= 80.f) {
+        phoneHasTransform_ = false;
+        return;
+    }
     const float ps = std::clamp(phoneW / 340.f, 0.72f, 1.32f);
 
+    phoneHasTransform_ = true;
+    phoneToScreen_ = basis.toScreen;
+    TransformGuard xform(g.dc, basis.toScreen);
+
     // ---- Mode B: Native BuckMe Partner Quick Sheet (UiPaymentApp 0xAFA5C049 active!) ----
-    if (!pt.appOpen && pt.buckMeActive && pt.buckMePrompt) {
+    if (showBuckMe) {
         const float marginX = phoneW * 0.055f;
         const float bh = 68.f * ps;
         const float bx0 = px0 + marginX, bx1 = px1 - marginX;
@@ -557,7 +628,7 @@ void Card::paintPhoneTrade(Gfx& g, float w, float h, double t) {
     }
 
     // ---- Mode A: Native Row-4 Circular fruitOS Grid Slots (Col 3 & Col 4 beside Reminders/Settings) ----
-    if (!pt.appOpen && pt.homeScreenActive && pt.tilesInjected) {
+    if (showDock) {
         if (!pt.nativeTiles) {
             const float bh = 30.f * ps;
             const float bw = std::min(phoneW * 0.62f, 190.f * ps);
@@ -576,12 +647,12 @@ void Card::paintPhoneTrade(Gfx& g, float w, float h, double t) {
             return;
         }
 
-        // Exact 4x4 fruitOS circular grid coordinates matched to GTA VI's Row 4 (Reminders=Col1, Settings=Col2):
-        // Col 3 center u = 0.602, Col 4 center u = 0.805, Row 4 center v = 0.700, circle radius = 0.079 * phoneW.
-        const float r = std::clamp(phoneW * 0.079f, 18.f * s, 44.f * s);
-        const float cy = py0 + phoneH * 0.700f;
-        const float c3x = px0 + phoneW * 0.602f;
-        const float c4x = px0 + phoneW * 0.805f;
+        // Exact 4x4 fruitOS circular grid coordinates inside tilted MV_Phone lit glass (Col1=0.215, Col2=0.405):
+        // Col 3 center u = 0.595, Col 4 center u = 0.785, Row 4 center v = 0.661, circle radius = 0.075 * phoneW.
+        const float r = std::clamp(phoneW * 0.075f, 16.f * s, 42.f * s);
+        const float cy = py0 + phoneH * 0.661f;
+        const float c3x = px0 + phoneW * 0.595f;
+        const float c4x = px0 + phoneW * 0.785f;
 
         const int activeVirt = bridge_->phoneVirtualSlot.load(std::memory_order_acquire);
         const bool focusLl = (activeVirt == 14 || phoneHoverSlot_ == 14);
@@ -593,8 +664,8 @@ void Card::paintPhoneTrade(Gfx& g, float w, float h, double t) {
         phoneRectTileLuzLink_ = D2D1::RectF(c3x - r, cy - r, c3x + r, cy + r);
         drawLuzLinkGlyph(g.dc, kit_, c3x, cy, r, ps);
         if (focusLl) {
-            g.dc->DrawEllipse(D2D1::Ellipse({c3x, cy}, r + 2.6f * ps, r + 2.6f * ps),
-                              kit_.solid(D2D1::ColorF(1.f, 1.f, 1.f, 0.96f)), 2.0f * ps);
+            g.dc->DrawEllipse(D2D1::Ellipse({c3x, cy}, r + 2.8f * ps, r + 2.8f * ps),
+                              kit_.solid(D2D1::ColorF(1.f, 1.f, 1.f, 0.98f)), 2.2f * ps);
         }
 
         // Native fruitOS upper-left coral notification dot when incoming offers / transfers await.
@@ -618,29 +689,29 @@ void Card::paintPhoneTrade(Gfx& g, float w, float h, double t) {
             phoneRectTileLuzMenu_ = D2D1::RectF(c4x - r, cy - r, c4x + r, cy + r);
             drawLuzMenuGlyph(g.dc, kit_, c4x, cy, r, ps);
             if (focusLm) {
-                g.dc->DrawEllipse(D2D1::Ellipse({c4x, cy}, r + 2.6f * ps, r + 2.6f * ps),
-                                  kit_.solid(D2D1::ColorF(1.f, 1.f, 1.f, 0.96f)), 2.0f * ps);
+                g.dc->DrawEllipse(D2D1::Ellipse({c4x, cy}, r + 2.8f * ps, r + 2.8f * ps),
+                                  kit_.solid(D2D1::ColorF(1.f, 1.f, 1.f, 0.98f)), 2.2f * ps);
             }
         }
 
         // Authentic GTA VI centered bottom pill ("WhatUp"-style capsule) only when Slot 14 or 15 has focus/hover.
         if (focusLl || (focusLm && showLm)) {
             const std::wstring focusLbl = focusLm ? L"LuzMenu · M" : L"LuzLink · L";
-            const float pillW = std::clamp(phoneW * 0.36f, 88.f * ps, 148.f * ps);
+            const float pillW = std::clamp(phoneW * 0.36f, 92.f * ps, 152.f * ps);
             const float pillH = std::clamp(phoneH * 0.050f, 24.f * ps, 34.f * ps);
             const float pillX = (px0 + px1 - pillW) * 0.5f;
-            const float pillY = py0 + phoneH * 0.855f - pillH * 0.5f;
+            const float pillY = py0 + phoneH * 0.835f - pillH * 0.5f;
             const auto pill = D2D1::RoundedRect(D2D1::RectF(pillX, pillY, pillX + pillW, pillY + pillH), pillH * 0.5f,
                                                 pillH * 0.5f);
-            g.dc->FillRoundedRectangle(pill, kit_.solid(D2D1::ColorF(0x1C1E24, 0.84f)));
-            g.dc->DrawRoundedRectangle(pill, kit_.solid(D2D1::ColorF(1.f, 1.f, 1.f, 0.24f)), 1.0f * ps);
+            g.dc->FillRoundedRectangle(pill, kit_.solid(D2D1::ColorF(0x1E2128, 0.95f)));
+            g.dc->DrawRoundedRectangle(pill, kit_.solid(D2D1::ColorF(1.f, 1.f, 1.f, 0.26f)), 1.0f * ps);
             kit_.textMid(g, focusLbl, font(kUiDisplay, 13.f * ps, DWRITE_FONT_WEIGHT_SEMI_BOLD),
                          (px0 + px1) * 0.5f, pillY + pillH * 0.5f, white(0.98f), 1);
         }
         return;
     }
 
-    if (!pt.appOpen) return;
+    if (!showApp) return;
 
     // ---- Mode C: Native fruitOS & BuckMe Mobile App strictly inside the 3D Smartphone Display ----
     const D2D1_RECT_F glassRect = D2D1::RectF(px0, py0, px1, py1);

@@ -44,6 +44,7 @@ constexpr uint16_t kDefaultPort = 27315;
 enum class Packet : uint8_t {
     OldHello = 3, Hello = 0x10, Welcome = 0x11, Refuse = 0x12,
     Punch = 0x13, Beacon = 0x14, RelayHello = 0x15,  // S1.10 (invite.h): not the link's, the connector's
+    Room = 0x16,  // S1.11 (room.h): room probe, answer and knock; KRPC (DHT) packets start with 'd' (0x64)
     Data = 0x20,
 };
 

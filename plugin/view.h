@@ -76,6 +76,19 @@ struct View {
     PathKind path = PathKind::Unknown;
     bool verified = false;
     bool netLan = true, netUpnp = true, netIpv6 = true;
+    // S1.11: the room you are in (its six digits, or the friend whose room it is), and the friend list.
+    std::string roomCode, roomFriend;
+    bool roomSeeking = false, friendsOn = true;
+    struct FriendRow {
+        std::string id, name, lead;
+        int64_t lastPlayed = 0;
+        bool youHost = false;
+        int status = 0;  // S1.11b: FriendStatus (0 offline, 1 online, 2 hosting, 3 playing, 4 joining)
+        bool requestIn = false, requestOut = false, requestInHosting = false;
+    };
+    bool friendsOnline = true;  // [friends] online
+    std::vector<FriendRow> friends;
+    int64_t nowUnix = 0;
     // S1.3: both sides and how they compare (docs/handshake.md).
     PeerInfo me, peer;
     std::vector<Check> checks;
@@ -325,6 +338,13 @@ struct View {
     PresentationConfig presCfg;
     PresentationStats presStats;
     PresentationOverlay presOverlay;
+    bool presTraceActive = false;
+    uint32_t presTraceCalls = 0;
+    uint32_t presTraceLastHash = 0;
+    int32_t presTraceLastLayer = -1;
+    uint32_t presTraceSwitchHash = 0;
+    int32_t presTraceSwitchLayer = -1;
+    uint32_t presTraceSwitchCalls = 0;
     // S2.5 Look & Head + S2.8 Ambient Speech + S8.1* Save Activation + S8.5* Switch Guard.
     bool lookEnabled = true;
     LookStats lookStats{};
@@ -393,13 +413,13 @@ enum class Cmd : uint8_t {
     PresenceInteriors, PresencePortalRefresh, PresenceSideActivities,
     PresenceCycleAct, PresenceToggleAct, PresenceSendInvite, PresenceAcceptInvite, PresenceDeclineInvite,
     PresenceRefreshPortal,
-    SkyCamFx, SkyCamSound, Transitions, PreviewSkyCam, PreviewTransition,
+    SkyCamFx, SkyCamSound, Transitions, PreviewSkyCam, PreviewTransition, SkyCamPostFxTrace, SkyCamPostFxApply,
     LookEnabled, SpeechEnabled, SpeechTestLine, StoryActivateSave,
     ResyncNow,
     DiscordEnabled, DiscordAllowJoin, DiscordAutoAccept, DiscordShowCharacter, DiscordShowActivity,
     DiscordShowPartner, DiscordStatusDisplay, DiscordAcceptReq, DiscordDeclineReq, DiscordPrepareInvite,
     DiscordRegisterUri,
-    IntEnabled, IntStyle, IntHideTaunt, IntKeepPill, IntMaxRange, IntVehicleCtx, IntCompanionOrders,
+    IntEnabled, IntStyle, IntHideTaunt, IntKeepPill, IntMaxRange, IntVehicleCtx, IntCompanionOrders, IntCoupleActions,
     IntGreetTest, IntCompanionToggle,
     MapUiEnabled, MapUiIndepWp, MapUiPassengerAdopt, MapUiClickableDots, MapUiFollowWp, MapUiHideHud,
     MapUiMinimapPill, MapUiHoverCard, MapUiPauseMapRe, MapUiDiagProbe,
@@ -411,7 +431,9 @@ enum class Cmd : uint8_t {
     PhoneTradeAcceptOffer, PhoneTradeDeclineOffer, PhoneTradeCancelOutgoing,
     PreflightConfirm, PreflightCancel, PreflightBackup, PreflightQuickSave, PreflightWarn,
     PreflightExpUnlock, PreflightExpRamSwitch,
-    NetLan, NetUpnp, NetIpv6
+    NetLan, NetUpnp, NetIpv6,
+    FriendForget, FriendsOn,  // S1.11
+    FriendAction, FriendsOnline  // S1.11b
 };
 
 struct Command {

@@ -51,7 +51,7 @@ enum class EvKind : uint8_t {
     Downed,
     Robbery,
     Economy,
-    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync, Interaction, MapUi, PhoneTrade,
+    SaveTransfer, MissionState, Cutscene, Dialogue, Presence, Resync, Interaction, MapUi, PhoneTrade, Friend,
     Other,
     Count
 };
@@ -223,6 +223,8 @@ public:
     void push(uint32_t timeMs, Vec3 pos);
     // Interpolates the recorded position at sender time T; false if outside the kept range.
     bool at(uint32_t timeMs, Vec3& out) const;
+    // Estimates local speed (m/s) around sender time T (0 if insufficient samples).
+    float speedAt(uint32_t timeMs) const;
     void clear() { items_.clear(); }
     size_t size() const { return items_.size(); }
 
@@ -232,6 +234,61 @@ private:
         Vec3 pos;
     };
     std::deque<Entry> items_;
+};
+
+// S1.7/1.2: suppresses transient <400 ms pause/resume flaps on the receiver without adding resume latency.
+class PauseDebouncer {
+public:
+    enum class Edge : uint8_t { None, Paused, Resumed };
+    static constexpr uint32_t kConfirmMs = 400;
+
+    void reset() {
+        effective_ = false;
+        pendingPause_ = false;
+        pendingSince_ = 0;
+        suppressedFlaps_ = 0;
+    }
+
+    Edge onEvent(bool paused, uint32_t now) {
+        if (!paused) {
+            if (pendingPause_) {
+                pendingPause_ = false;
+                pendingSince_ = 0;
+                suppressedFlaps_++;
+                return Edge::None;
+            }
+            if (effective_) {
+                effective_ = false;
+                return Edge::Resumed;
+            }
+            return Edge::None;
+        }
+        if (effective_ || pendingPause_) return Edge::None;
+        pendingPause_ = true;
+        pendingSince_ = now ? now : 1u;
+        return Edge::None;
+    }
+
+    Edge tick(uint32_t now) {
+        if (!pendingPause_ || effective_) return Edge::None;
+        if (timeDiff(now, pendingSince_) >= static_cast<int32_t>(kConfirmMs)) {
+            pendingPause_ = false;
+            pendingSince_ = 0;
+            effective_ = true;
+            return Edge::Paused;
+        }
+        return Edge::None;
+    }
+
+    bool paused() const { return effective_; }
+    bool pending() const { return pendingPause_; }
+    uint32_t suppressedFlaps() const { return suppressedFlaps_; }
+
+private:
+    bool effective_ = false;
+    bool pendingPause_ = false;
+    uint32_t pendingSince_ = 0;
+    uint32_t suppressedFlaps_ = 0;
 };
 
 // Local state snapshot passed into SyncMonitor when building or comparing a SyncCheck.
@@ -258,6 +315,16 @@ public:
     static constexpr float kDesyncLocalZM = 3.0f;
     static constexpr float kDriftRemoteM = 2.0f;
     static constexpr float kDesyncRemoteM = 6.0f;
+    // Above 20 m/s (72 km/h), allow gentle extra headroom for fast driving & post-hitch convergence
+    // while keeping <= 20 m/s thresholds exact (6.0 m Desync / 2.0 m Drift).
+    static float remoteThreshold(float speed) {
+        const float excess = (std::isfinite(speed) && speed > 20.f) ? (speed - 20.f) : 0.f;
+        return kDesyncRemoteM + 0.25f * excess;
+    }
+    static float remoteDriftThreshold(float speed) {
+        const float excess = (std::isfinite(speed) && speed > 20.f) ? (speed - 20.f) : 0.f;
+        return kDriftRemoteM + 0.15f * excess;
+    }
     static constexpr uint32_t kDriftHeldMs = 250;
     static constexpr uint32_t kDesyncHeldMs = 1000;
     static constexpr uint32_t kLocalPersistMs = 1000;

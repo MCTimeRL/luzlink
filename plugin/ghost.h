@@ -47,6 +47,7 @@
 #include "luzlink/resync.h"
 #include "luzlink/discord.h"
 #include "luzlink/events.h"
+#include "luzlink/friendnet.h"
 #include "luzlink/interp.h"
 #include "luzlink/link.h"
 #include "luzlink/recording.h"
@@ -74,6 +75,31 @@ public:
     // code while hosting is punched.
     bool host(bool keepKey = false);
     bool join(const std::string& target);
+    // S1.11 rooms & friends (docs/raeume.md, rooms.cpp). WHAT: "" plain hosting (invite code), "room" a room with a
+    // new code, "room:482913" that room, "friend:<id>" the room you share with a friend (or, when the friend opens
+    // it, looking for it). join() takes "room:…", "friend:…" and six bare digits too.
+    bool hostRoom(const std::string& what, bool keepKey = false);
+    struct FriendInfo {
+        std::string id, name;
+        uint64_t model = 0;
+        int64_t lastPlayed = 0;
+        bool youHost = false;  // when both press play, you open the room
+        FriendStatus status = FriendStatus::Offline;  // S1.11b: friends online
+        bool requestIn = false, requestOut = false, requestInHosting = false;
+    };
+    std::vector<FriendInfo> friendList() const;
+    void forgetFriend(const std::string& id);
+    void setFriendsOn(bool on);
+    bool friendsOn() const { return friendsOn_; }
+    // S1.11b: "join:<id>", "ask:<id>", "cancel:<id>", "accept:<id>", "decline:<id>", "wait:<id>" (the card's friend rows).
+    void friendAction(const std::string& what);
+    void setFriendsOnline(bool on);  // [friends] online: show me to my friends and see them
+    bool friendsOnline() const { return friendsOnline_; }
+    // The net I/O thread, every turn: the friends' socket (also while the game is paused).
+    void tickFriendsIo();
+    const std::string& roomCode() const { return roomCode_; }        // the six digits of the room you are in
+    const std::string& roomFriend() const { return roomFriendName_; }  // the friend whose room it is
+    bool roomSeeking() const { return roomSeeking_; }
     // S1.10 (docs/verbinden.md): the invite and return codes, the LAN list, the router.
     MeetInfo meetInfo();
     NetOptions netOptions() const { return meet_.options(); }
@@ -106,7 +132,7 @@ public:
     // Wakes immediately on WSAEventSelect(FD_READ) to drain incoming packets, reply kPong/ACKs in < 1 ms,
     // emit 4-Hz RTT probes, and keep the link alive while the game runs no scripts (pause/loading).
     void setNetWakeEvent(void* ev) { netWakeEvent_ = ev; }
-    void netIoStep(void* stopEvent, void* wakeEvent, bool gamePaused);
+    void netIoStep(void* stopEvent, void* wakeEvent, const std::atomic<uint64_t>* tickAtMs);
     void pauseBeat();
     // S1.7: after a restart, back into the session the game was in (host again, or join again with the flight),
     // when it is younger than 15 min and [net] resume is on. Once, with the player in the world.
@@ -260,10 +286,12 @@ public:
     void setSkyCamFx(bool on);
     void setSkyCamSound(bool on);
     void setTransitions(bool on);
+    void setSkyCamPostFxTrace(bool on);
+    void applyTracedPostFxHash();
     void previewSkyCam();
     void previewTransition();
     // Pre-connect save reminder, Jason/Lucia story-switch readiness check & two-tier experimental unlock.
-    void requestHost();
+    void requestHost(const std::string& what = {});
     void requestJoin(const std::string& target);
     bool requestDiscordPrepareInvite();
     bool confirmPreflightAndProceed(bool& outDiscordPrepareInvite);
@@ -291,7 +319,11 @@ public:
     void setInteractionMaxRange(float m);
     void setInteractionVehicleContext(bool on);
     void setInteractionCompanionOrders(bool on);
+    void setInteractionCoupleActions(bool on);
     void sendInteractionGreet();
+    void sendInteractionKiss();
+    void toggleInteractionHoldHands();
+    void sendInteractionCallOver();
     void toggleCompanionHold();
     // S16: Interactive Map UI, independent dual waypoints, passenger minimap adoption & FollowPartner (Ev::MapUi = 33).
     void setMapUiProbeTelemetry(const PauseMapProbeSnapshot& snap, MapHoverTarget hover) {
@@ -504,6 +536,7 @@ private:
     bool peerPosition(Vec3& out, bool* inVehicle) const;  // newest ped state, or the far presence
     void tickComms(uint32_t now);
     void sendWorld(uint32_t now);
+    void applyPeerPauseState(bool paused, uint32_t now);
     void handlePeerVitalEdge(VitalEdge edge, uint32_t now);
     void draw(uint32_t now);
     LocalSyncState buildSyncState(uint32_t now);
@@ -562,6 +595,47 @@ private:
     bool keepMapping_ = false;           // another host() follows: the router keeps the port open
     uint32_t wrongKeySeen_ = 0;
     bool punchCode(const std::string& code);
+    // S1.11 (rooms.cpp).
+    bool roomTarget(const std::string& target, bool hosting, bool keepKey);
+    bool seekRoom(const RoomKey& key, const std::string& tag);
+    void stepRoom(uint32_t now);  // pollNet, under netLock_: the host answered
+    void onFriendEvent(const FriendEvent& e);
+    void sayFriendHello();        // on connecting
+    void loadFriends();
+    void saveFriends() const;
+    std::string roomCode_, roomFriendName_;
+    bool roomSeeking_ = false;
+    PlayerId playerId_{};
+    std::vector<Friend> friends_;
+    bool friendsOn_ = true;  // [friends] remember
+    PlayerId peerFriendId_{};
+    bool peerFriendKnown_ = false;
+    // S1.11b friends online (rooms.cpp). friendNet_, friendUdp_ and friendEvents_ under friendLock_ (I/O thread +
+    // fiber); never take netLock_ while holding it.
+    mutable std::mutex friendLock_;
+    FriendNet friendNet_;
+    Udp friendUdp_;
+    std::vector<FriendNet::Event> friendEvents_;
+    bool friendsOnline_ = true;           // [friends] online
+    std::atomic<bool> friendNetWanted_{false};
+    bool friendDhtSet_ = false;
+    uint32_t friendIoAt_ = 0, friendSelfAt_ = 0, friendDhtAskedAt_ = 0, friendOpenTriedAt_ = 0;
+    struct Knock {
+        Addr to = 0;
+        RoomKey key{};
+        uint32_t until = 0, lastAt = 0;
+    };
+    std::vector<Knock> knocks_;           // under netLock_: the game socket opens the way to a joining friend
+    PlayerId joinAskFor_{};
+    bool joinAsking_ = false;
+    uint32_t joinAskAt_ = 0;
+    uint16_t friendPortLogged_ = 0;
+    void tickFriends(uint32_t now);       // fiber: status, events
+    void friendsChanged();                // the list changed: FriendNet hears of it
+    void onFriendNetEvent(const FriendNet::Event& e);
+    bool joinFriend(const PlayerId& id);
+    bool joinByInvite(const std::string& code, Addr from, uint32_t now);  // under netLock_
+    std::string friendName(const PlayerId& id) const;
     uint32_t linkGen_ = 0;
     uint32_t nextWorld_ = 0;  // host: when the world goes out next
     bool worldSaid_ = false;
@@ -584,6 +658,8 @@ private:
     uint32_t checksRefreshedAt_ = 0;
     uint32_t lastSlowTickLogAt_ = 0;
     bool pausedSent_ = false;     // we told the partner "paused"
+    uint64_t lastResumeTick64_ = 0;  // updated inside netLock_ on every fiber pollNet() to prevent Pause TOCTOU flaps
+    PauseDebouncer peerPause_;       // 1.2: suppresses transient <400 ms remote pause flaps
     uint32_t droppedAt_ = 0;         // the connection went (S1.7: the body waits for a reconnect)
     bool resumeOn_ = true;        // [net] resume
     Pacer pacer_;                 // S1.8: rates and congestion control
@@ -637,6 +713,7 @@ private:
     std::string netLogName_;
     uint32_t netLogFlushAt_ = 0;
     float renderedSpeed_ = 0;
+    uint32_t lastDrawNowMs_ = 0;
     uint32_t lastPeerSampleMs_ = 0;
     Vec3 lastPuppetRenderedPos_{};
     uint32_t worldCacheAt_ = 0;

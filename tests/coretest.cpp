@@ -16,6 +16,8 @@
 #include "luzlink/crypto.h"
 #include "luzlink/compat.h"
 #include "luzlink/connect.h"
+#include "luzlink/room.h"
+#include "luzlink/friendnet.h"
 #include "luzlink/diag.h"
 #include "luzlink/animation.h"
 #include "luzlink/events.h"
@@ -2460,6 +2462,8 @@ static void testAppearance() {
 #include "damage.inc"
 #include "downed.inc"
 #include "verbinden.inc"
+#include "room.inc"
+#include "friendnet.inc"
 #include "robbery.inc"
 #include "economy.inc"
 #include "shops.inc"
@@ -2787,21 +2791,21 @@ static void testLowPingAndJitter() {
 #include "preflight.inc"
 
 static void testHighDensitySharedPerf() {
-    // 1. Capacity constants & defaults: 64 default / 96 max ambient, 256 entities/side, 150 m radius.
+    // 1. Capacity constants & defaults: 112 default / 160 max ambient, 512 entities/side, 190 m radius.
     {
-        CHECK(EntitySync::kPerSide == 256u);
-        CHECK(kMaxAmbientBudget == 96u);
+        CHECK(EntitySync::kPerSide == 512u);
+        CHECK(kMaxAmbientBudget == 160u);
         PopulationConfig def{};
-        CHECK(def.maxAmbient == 64u && def.enterDist == 150.f && def.leaveDist == 165.f);
+        CHECK(def.maxAmbient == 112u && def.enterDist == 190.f && def.leaveDist == 210.f);
         PopulationController pop;
         pop.configure(def);
-        CHECK(pop.effectiveBudget(1.f, false, 0) == 64u);
+        CHECK(pop.effectiveBudget(1.f, false, 0) == 112u);
         PopulationConfig hi = def;
-        hi.maxAmbient = 96;
+        hi.maxAmbient = 160;
         pop.configure(hi);
-        CHECK(pop.effectiveBudget(1.f, false, 0) == 96u);
-        // Reserve >= 48 high-priority slots even at max 96 ambient.
-        CHECK(pop.effectiveBudget(1.f, false, 200) == 8u);
+        CHECK(pop.effectiveBudget(1.f, false, 0) == 160u);
+        // Reserve >= 96 high-priority slots even at max 160 ambient.
+        CHECK(pop.effectiveBudget(1.f, false, 408) == 8u);
     }
 
     // 2. Stationary/parked ambient publish throttling + immediate wake-up on motion.
@@ -2826,8 +2830,8 @@ static void testHighDensitySharedPerf() {
         EntitySync es(true);
         Pacer pacer;
         EntityConfig cfg;
-        cfg.enterDist = 165.f;
-        cfg.leaveDist = 180.f;
+        cfg.enterDist = 205.f;
+        cfg.leaveDist = 225.f;
         Description veh{Thing::Vehicle, 0xB160382E3F59FF92ull};
         EntityFrame f{};
         f.timeMs = now;
@@ -2889,7 +2893,7 @@ static void testHighDensitySharedPerf() {
     // 3. FrameBudgetGovernor lock-free slice caps & strict 400 ms heavy-description cooldown.
     {
         FrameBudgetGovernor g;
-        CHECK(g.maxLockFreeOwnedSamplesPerTick() == 24u);
+        CHECK(g.maxLockFreeOwnedSamplesPerTick() == 48u);
         CHECK(!g.allowHeavyDescTimed(true, 1000, 0, 400u));
         CHECK(g.allowHeavyDescTimed(false, 1000, 0, 400u));
         CHECK(!g.allowHeavyDescTimed(false, 1250, 1000, 400u));
@@ -3314,6 +3318,8 @@ int main() {
     testDamage();
     testDowned();
     testConnecting();
+    testRooms();
+    testFriendsOnline();
     testRobbery();
     testEconomy();
     testShops();

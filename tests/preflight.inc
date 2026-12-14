@@ -90,7 +90,7 @@ static void testPreflight() {
 
     // 3. Backward-compatible Ev::Profile coopFlags wire codec + Check::Kind::Readiness comparison.
     {
-        ProfileEvent tx{"Jason", 0xFBF1DAE41545B75Dull, kLinkVersion, true, {{"LuzLink", "0.18.1"}},
+        ProfileEvent tx{"Jason", 0xFBF1DAE41545B75Dull, kLinkVersion, true, {{"LuzLink", "0.19.1"}},
                         static_cast<uint8_t>(kCoopFlagPresent | kCoopFlagExperimentalUnlock)};
         const auto wire = encodeEvent(tx);
         ProfileEvent rx{};
@@ -100,7 +100,7 @@ static void testPreflight() {
         CHECK(rx.coopFlags == (kCoopFlagPresent | kCoopFlagExperimentalUnlock));
 
         // Legacy packet without trailing coopFlags byte still decodes cleanly with coopFlags == 0.
-        ProfileEvent legacy{"Lucia", 0x6B13B6B43F959856ull, kLinkVersion, true, {{"LuzLink", "0.18.1"}}, 0};
+        ProfileEvent legacy{"Lucia", 0x6B13B6B43F959856ull, kLinkVersion, true, {{"LuzLink", "0.19.1"}}, 0};
         const auto legacyWire = encodeEvent(legacy);
         ProfileEvent legacyRx{};
         CHECK(decodeEvent(legacyWire, legacyRx));

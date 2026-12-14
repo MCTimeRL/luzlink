@@ -14,7 +14,7 @@
 ![Game build](https://img.shields.io/badge/GTA%20VI-1.0.2.1-78eddc?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-MIT-ffc98a?style=for-the-badge)](LICENSE)
 
-[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.18.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)
+[![Download LuzLink for Windows](https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20FOR%20WINDOWS-0.19.1-ff5aa3?style=for-the-badge&labelColor=171427)](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Controls](#controls) · [Versions](#versions) · [Contribute](#contribute) · [FAQ](#faq)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!IMPORTANT]
-> **LuzLink 0.18.1 is a release candidate.** You both need the same minor version (`0.18.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA (update bundled `LuzHook.dll` on both PCs). Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
+> **LuzLink 0.19.1 is a release candidate.** You both need the same minor version (`0.19.x`) and GTA VI `1.0.2.1` (build `1794606036`) under VODKA (update bundled `LuzHook.dll` on both PCs). Back up your saves first. A complete two-PC campaign has not been verified yet, and [your test reports](#help-us-test) are how it gets there.
 
 ---
 
@@ -115,7 +115,7 @@ Direct connection, AES-256-GCM encryption and a six-digit code you compare by vo
 
 ## ✨ Features
 
-Everything below ships in **0.17.0**. The mark tells you how far each feature has been proven:
+Everything below ships in **0.19.1**. The mark tells you how far each feature has been proven:
 
 | Mark | Meaning |
 |:---:|---|
@@ -129,16 +129,17 @@ Everything below ships in **0.17.0**. The mark tells you how far each feature ha
 | | Feature |
 |:---:|---|
 | ✅ | Own encrypted, reliable UDP channel (AES-256-GCM) that copes with packet loss |
-| ✅ | **F4 co-op card** with Session, Connection (including in-menu **Release notes**), Diagnostics and Settings tabs |
+| ✅ | **F4 co-op card** redesigned with five tabs: **Play, Co-op, Connection** (including in-menu **Release notes**), **Settings** and **Diagnostics**, plus invite decline actions |
 | ✅ | **Pre-flight safety checklist** on first connect: save notice, in-game quicksave, 1-click save backup & 2-stage co-op unlock |
 | ✅ | Version and mod check during the handshake, so mismatches are named instead of crashing |
 | ✅ | Pause handling: your partner sees you paused, and a dropped session can resume |
 | ✅ | Send rate that adapts to your upload |
+| 🧪 | **6-digit rooms & Friends Online (`S1.11`)**: share a short room code over BitTorrent DHT + LAN (zero dedicated server), or connect from DPAPI-encrypted friend cards with live presence & 1-click requests/invites |
 | 🧪 | **Invite codes** (`LZ-…`) and return codes (`LR-…`): no IP typing |
 | 🧪 | Automatic **LAN discovery** |
 | 🧪 | Router port opening (UPnP / NAT-PMP), hole punching, IPv6 and an optional self-hosted relay |
 
-Details: [Connecting](docs/verbinden.md) · [Channel](docs/kanal.md) · [Handshake](docs/handshake.md) · [Bandwidth](docs/bandbreite.md)
+Details: [Rooms & friends](docs/raeume.md) · [Connecting](docs/verbinden.md) · [Channel](docs/kanal.md) · [Handshake](docs/handshake.md) · [Bandwidth](docs/bandbreite.md)
 
 </details>
 
@@ -152,13 +153,13 @@ Details: [Connecting](docs/verbinden.md) · [Channel](docs/kanal.md) · [Handsha
 | ✅ | **Swap roles** by holding **T** next to each other |
 | ✅ | Your partner walks, runs and sprints in your world |
 | ✅ | **Zero-lag floating name tag** above your partner (GPU camera projection, 0.00 ms script cost) |
-| 🧪 | **Target-focus action menu (`S14`)**: aim at your partner (`RMB` / `LT`) for swap, greet, `$500` cash, medkit, revive, driver swap & 1-line car pill (vanilla `TALK`/`TAUNT` suppressed, native GXT text hook) |
+| 🧪 | **Target-focus action menu (`S14` + `S14 V2`)**: aim at your partner (`RMB` / `LT`) from `4–30 m` for swap, **Kiss**, **Hold Hands** (side-by-side walk), **Call Over**, greet, `$500` cash, medkit, revive, driver swap & 1-line car pill (vanilla `TALK`/`TAUNT` suppressed, native GXT prompts) |
 | 🧪 | Jumping, climbing, swimming, diving, cover, ladders and ragdoll |
 | 🧪 | Gestures, phone pose and scenario animations |
 | 🧪 | Head tracking and eye contact |
 | 🧪 | Spoken voice lines from your partner's character |
 | 🧪 | Outfits, dirt, wetness, sweat and blood |
-| 🧪 | Health, armour and stamina bars, hit flash and death notices |
+| ✅ | Health, armour and stamina bars, hit flash and death notices |
 
 Details: [Roles](docs/rollen.md) · [Your character](docs/figur.md) · [Movement](docs/bewegung.md) · [Animations](docs/animationen.md) · [Gaze](docs/blick.md) · [Voice](docs/stimme.md) · [Appearance](docs/aussehen.md) · [Vitals](docs/vitalwerte.md)
 
@@ -172,7 +173,7 @@ Details: [Roles](docs/rollen.md) · [Your character](docs/figur.md) · [Movement
 |:---:|---|
 | ✅ | The host's time of day |
 | 🧪 | Weather |
-| 🧪 | Shared vehicles and characters (**up to 256 entities/side, 96 ambient @ 150 m** via lock-free 16-slice scanner) with exact ownership handover |
+| 🧪 | Shared vehicles and characters (**up to 512 entities/side, 160 ambient** via lock-free 16-slice scanner `384` hits/kind) with two-pass priority scheduling & police/hostile combat sync |
 | 🧪 | The same traffic and pedestrians when you're near each other |
 | 🧪 | Shared wanted level and police, without double patrols |
 | 🧪 | Doors and gates |
@@ -180,7 +181,7 @@ Details: [Roles](docs/rollen.md) · [Your character](docs/figur.md) · [Movement
 | 🧪 | Explosions and fire, without endless chain reactions |
 | 🧪 | Wildlife, including birds and predators |
 | 🧪 | Map and interior changes made by the host's game |
-| 🧪 | Travel far apart: distance streaming keeps your partner safe and on the map |
+| ✅ | Travel far apart: distance streaming keeps your partner safe and on the map |
 
 Details: [Entities](docs/entities.md) · [Traffic](docs/verkehr.md) · [Wanted level](docs/fahndung.md) · [Doors and pickups](docs/welt-props.md) · [Explosions](docs/explosionen.md) · [Wildlife](docs/tiere.md) · [World state](docs/weltzustand.md) · [Streaming](docs/streaming.md)
 
@@ -277,13 +278,13 @@ Details: [Save transfer](docs/story.md) · [Story co-op](docs/story-coop.md) · 
 
 | | Feature |
 |:---:|---|
-| 🧪 | Go your own way: interiors and side activities while your partner does something else |
+| ✅ | Go your own way: interiors and side activities while your partner does something else |
 | 🧪 | Fly to your partner with the game's sky camera |
 | 🧪 | **Independent dual waypoints** for host and guest, visible simultaneously on map & minimap |
 | 🧪 | **Passenger minimap navigation**: riding with a driver adopts their GPS route with a HUD pill and restores yours on exit |
 | 🧪 | **Clickable pause map**: click the partner dot to follow live or click their waypoint dot to adopt it; co-op HUD hides cleanly while the pause map is open |
 | 🧪 | **3D pings** with **B**; a tagged car keeps its marker while it moves. Double-tap for danger |
-| 🧪 | Screen-edge arrows when your partner is out of view |
+| ✅ | Screen-edge arrows when your partner is out of view |
 | 🧪 | In-game text chat with **Y** |
 
 Details: [Map, pings and chat](docs/comms.md) · [Map UI & dual waypoints](docs/karte-ui.md) · [Focus menu](docs/interaktionen.md) · [Interiors and activities](docs/presence.md)
@@ -315,10 +316,10 @@ Voice chat is left to Discord on purpose. Details: [Discord](docs/discord.md) ·
 |:---:|---|
 | ✅ | Ghost mode (**F9**): replay your own movement, no second PC needed |
 | ✅ | Hot reload during development |
-| 🧪 | Diagnostics tab with ping, traffic, frame time and CSV network log |
-| 🧪 | Desync detection with automatic resync |
+| ✅ | Diagnostics tab with ping, traffic, frame time and CSV network log |
+| ✅ | Desync detection with automatic resync |
 | 🧪 | Recording, playback and simulated bad connections |
-| 🧪 | One-click install, update and uninstall scripts |
+| ✅ | One-click install, update and uninstall scripts |
 
 Details: [Diagnostics](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulated partner](docs/begleiter.md) · [Packaging](docs/verteilung.md)
 
@@ -326,8 +327,9 @@ Details: [Diagnostics](docs/diagnose.md) · [Resync](docs/resync.md) · [Simulat
 
 ### 🔭 Live test focus
 
-Implemented in **`0.17.0`** and ready for community verification on real two-PC setups ([details in live-tests](docs/live-tests.md)):
+Implemented in **`0.19.1`** and ready for community verification on real two-PC setups ([details in live-tests](docs/live-tests.md)):
 
+- [ ] **Rooms, Friends Online & 5-Tab F4 Card (`R1–R12`, `S1.11`)**: verify 6-digit BitTorrent DHT + LAN rooms, DPAPI friends list live status, invite declines, and EntitySync 512 / police combat parity ([rooms architecture](docs/raeume.md))
 - [ ] **In-game Smartphone & Cross-Save Trade (`PT15-01`–`PT15-06`, port `27340`)**: verify `BuckMe Co-op` bank transfers, `$0` fallback, close-range pocket cash, weapon + attachment + ammo escrow, rollback, and `LuzLink`/`LuzMenu` phone tiles ([architecture](docs/handy-bruecke.md) · [engine research](docs/research/handy.md))
 - [ ] **Live Two-PC & Companion Retests (`FIX24`–`FIX27`, `IN14-01..06`, `UI16-01..07`, `PF01`)**: confirming every scenario in the [test tracker](docs/ingame-tests.md)
 
@@ -375,7 +377,8 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 
 | Version | Date | Highlights |
 |---|---|---|
-| **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** · latest | 14 Dec 2026 | Multi-tick `AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) eliminating 50–700 ms traffic/swap spawn hitches, orphan spawn cleanup (`pollSpawn(0, nullptr)` + task-type scan fix), `fakepeer --scenario stress` (`24` cars/peds churn) & `LT1` runbook (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives across `83` files) |
+| **[0.19.1](https://github.com/acuteflower/luzlink/releases/tag/v0.19.1)** · latest | 14 Dec 2026 | **`S1.11` 6-digit rooms & persistent Friends Online**, redesigned **5-tab F4 card** (+ invite declines, `Card::K uint16_t`, ~50 bilingual EN/DE notices), **`EntitySync` 512 & police/hostile combat sync** (two-pass priority scheduling, `160` ambient), **`S14 V2`** Kiss/Hold Hands/Call Over & GXT prompts, **3rd-person `PhoneTrade` fix & `LuzHook` Swiss-table cash / `outfit.cpp` crash guard** (`LuzHook.dll` `2,242,048` B), **`S11.2` PostFX live tracer** & vehicle catch-up smoothness (**`12,279` checks, `35/35` UDP suites, `500/500` YSC natives across `84` files**) |
+| **[0.18.1](https://github.com/acuteflower/luzlink/releases/tag/v0.18.1)** | 14 Dec 2026 | Multi-tick `AsyncSpawn` / `AsyncGive` (`beginGiveWeapon`) eliminating 50–700 ms traffic/swap spawn hitches, orphan spawn cleanup (`pollSpawn(0, nullptr)` + task-type scan fix), `fakepeer --scenario stress` (`24` cars/peds churn) & `LT1` runbook (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives across `83` files) |
 | **[0.18.0](https://github.com/acuteflower/luzlink/releases/tag/v0.18.0)** | 14 Dec 2026 | Outfit/hair/colour/nails kit fix (`_FETCH_OUTFIT_COLLECTION_KITS_ASYNC` + `{kit,0}`/`extra`), separated vehicle `presetHash` (`+0x2E4`), async non-blocking spawns (`beginSpawn*`/`pollSpawn`), police/mission parity & silencer sync, 32 world blips & 240 IPLs, character `voiceHash` + live GXT subtitles, held props & fluid locomotion (`8,394` checks, `34/34` UDP suites, `499/499` YSC natives) |
 | **[0.17.0](https://github.com/acuteflower/luzlink/releases/tag/v0.17.0)** | 13 Dec 2026 | Reliable F4 `Ctrl+V` / `Shift+Ins` / Enter auto-paste + wrapped `codeIn`, Host Public/LAN IP view, `Private,Public` firewall rule, rad/deg vehicle rotation & ±180° wrap, `477/477` YSC-confirmed natives (`IS_PED_DUCKING` blacklisted), VODKA `getGameBase()` for `S14` GXT/Viewport & quiet greet (`8,346` checks, `34/34` UDP suites) |
 | **[0.16.2](https://github.com/acuteflower/luzlink/releases/tag/v0.16.2)** | 13 Dec 2026 | Hardened S8 story co-op: deterministic ASLR-free `flowDigest`, real `getSavesPath`/`getSaveBackups` guest save restore, Preflight `mods\Luz\saves` lookup, `> 120 m & > 160 m/s` checkpoint guard, solo protagonist check & blip script-table guard (`8,344` checks, `34/34` UDP suites) |
@@ -385,15 +388,15 @@ Developer keys and all settings are in the [technical guide](DEVELOPMENT.md).
 | **[0.14.0](https://github.com/acuteflower/luzlink/releases/tag/v0.14.0)** | 13 Dec 2026 | Much wider story co-op, invite codes, Discord, auto resync, one-click installer |
 | [0.12.0-rc.1](https://github.com/acuteflower/luzlink/releases/tag/v0.12.0-rc.1) | 13 Dec 2026 | First public release candidate: encrypted channel, roles, shared world, gestures, vitals |
 
-[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.18.1](https://github.com/acuteflower/luzlink/releases/download/v0.18.1/SHA256SUMS.txt)
+[Full version history](docs/releases.md) · [Detailed changelog](CHANGELOG.md) · [Checksums for 0.19.1](https://github.com/acuteflower/luzlink/releases/download/v0.19.1/SHA256SUMS.txt)
 
 <a name="known-issues"></a>
 
-### ⚠️ Known issues & open retests (`0.18.1`)
+### ⚠️ Known issues & open retests (`0.19.1`)
 
-Found earlier in `0.14.0`–`0.17.0` tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`), the `0.18.0` parity fixes, and the `0.18.1` `AsyncSpawn` / `beginGiveWeapon` zero-hitch spawn & orphan-cleanup fixes all ship in `0.18.1`**; two-PC in-game re-verification on `0.18.1`, `LT1`, and `PT15` tests remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
+Found earlier in `0.14.0`–`0.17.0` tests. **Fixes `FIX24`–`FIX27` (`OV-24`–`OV-27`), the `0.18.0`/`0.18.1` parity & `AsyncSpawn` fixes, plus `0.19.1` Rooms/Friends, `EntitySync 512`/Police Combat, `S14 V2`, `PhoneTrade` 3rd-person gating & `LuzHook` cash/outfit hardening all ship in `0.19.1`**; two-PC in-game re-verification on `0.19.1`, `R1–R12`, `LT1`, and `PT15` tests remain open, see the [test tracker](docs/ingame-tests.md#was-zuerst-geprüft-werden-muss).
 
-| ID | Status in `0.18.1` | Summary |
+| ID | Status in `0.19.1` | Summary |
 |---|---|---|
 | FIX24 | Fix built (retest open) | `6000 ms` boarding window + seat verify when passenger opens the car door |
 | FIX25 | Fix built (retest open) | Blip style switched to `0x1857A152` for minimap & world map |

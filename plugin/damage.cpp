@@ -113,24 +113,33 @@ DamageController::Info DamageController::info() const {
     return out;
 }
 
-void DamageController::onPuppetHit(const PuppetHit& hit, Entity puppet, uint32_t now) {
-    if (!hit.byLocalPlayer || !sync_.config().damageEnabled) return;
+void DamageController::onPuppetHit(const PuppetHit& hit, Entity puppet, uint32_t now, Entity damager,
+                                   bool allowNpcHostile) {
+    const bool npcHostile = !hit.byLocalPlayer && allowNpcHostile;
+    if ((!hit.byLocalPlayer && !npcHostile) || !sync_.config().damageEnabled) return;
     const Entity me = activeLocalPed();
     if (!exists(me) || !exists(puppet)) return;
+    if (npcHostile && (!exists(damager) || PED::IS_PED_A_PLAYER(damager) != FALSE)) return;
 
-    const float dmg = (std::isfinite(hit.damage) && hit.damage > 0.f) ? hit.damage : 15.f;
+    const float rawDmg = (std::isfinite(hit.damage) && hit.damage > 0.f) ? hit.damage : (npcHostile ? 12.f : 15.f);
+    const float dmg = npcHostile ? std::clamp(rawDmg, 1.f, 45.f) : rawDmg;
+    const Entity attacker = npcHostile ? damager : me;
     const bool melee = isMeleeWeapon(hit.weapon) ||
-                       (nativeExists(kIsPedInMeleeCombat) && PED::IS_PED_IN_MELEE_COMBAT(me) != FALSE);
-    const bool takedown = nativeExists(kIsPedBeingStealthKilled) && PED::IS_PED_BEING_STEALTH_KILLED(puppet) != FALSE;
+                       (nativeExists(kIsPedInMeleeCombat) && ecs::canUsePedIntelligence(attacker) &&
+                        PED::IS_PED_IN_MELEE_COMBAT(attacker) != FALSE);
+    const bool takedown = !npcHostile && nativeExists(kIsPedBeingStealthKilled) &&
+                          PED::IS_PED_BEING_STEALTH_KILLED(puppet) != FALSE;
     const Vec3 hitPos = coordsOf(puppet);
-    const Vec3 impulse = directionImpulse(coordsOf(me), hitPos, melee ? 4.5f : 2.5f, melee ? 1.2f : 0.4f);
+    const Vec3 impulse = directionImpulse(coordsOf(attacker), hitPos, melee ? 4.5f : 2.5f, melee ? 1.2f : 0.4f);
 
-    sync_.queueLocalHit(DamageTarget::Partner, 0, hit.weapon, hit.bone, dmg, hitPos, impulse, melee, takedown, now);
+    sync_.queueLocalHit(DamageTarget::Partner, 0, hit.weapon, hit.bone, dmg, hitPos, impulse, melee, takedown, now,
+                        npcHostile);
     if (sync_.config().probe) {
-        char line[192];
+        char line[224];
         std::snprintf(line, sizeof(line),
-                      "LuzLink: combat (S5.6): local hit on partner puppet dmg=%.1f wep=0x%08X bone=%d melee=%d ff=%d",
-                      dmg, hit.weapon, hit.bone, melee ? 1 : 0, sync_.effectiveFriendlyFire() ? 1 : 0);
+                      "LuzLink: combat (S5.6): %s hit on partner puppet dmg=%.1f wep=0x%08X bone=%d melee=%d ff=%d",
+                      npcHostile ? "hostile NPC" : "local", dmg, hit.weapon, hit.bone, melee ? 1 : 0,
+                      sync_.effectiveFriendlyFire() ? 1 : 0);
         logLine(line);
     }
 }

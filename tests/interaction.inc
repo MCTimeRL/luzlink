@@ -7,9 +7,9 @@
 static void testInteraction() {
     using namespace luzlink;
 
-    // 1. Wire codec roundtrip for all 4 ops, bounds checks & deterministic junk fuzzing.
+    // 1. Wire codec roundtrip for all 7 ops (Greet..CallOver), bounds checks & deterministic junk fuzzing.
     {
-        for (uint8_t op = 1; op <= 4; ++op) {
+        for (uint8_t op = 1; op <= 7; ++op) {
             InteractionEvent e;
             e.op = static_cast<InteractionOp>(op);
             e.flags = static_cast<uint8_t>(kIntFlagAccepted | kIntFlagHold);
@@ -79,7 +79,8 @@ static void testInteraction() {
         cfg.enabled = true;
         cfg.holdSwapMs = 700;
         cfg.holdReviveMs = 2000;
-        cfg.maxRangeM = 4.0f;
+        cfg.maxRangeM = 18.0f;
+        cfg.coupleActions = true;
         cfg.keepPillFallback = false;
         res.configure(cfg);
 
@@ -88,36 +89,87 @@ static void testInteraction() {
         in.connected = true;
         in.peerAlive = true;
         in.peerRole = 2;  // Jason
-        in.distanceM = 2.4f;
+        in.distanceM = 2.0f;
         in.lookAngleDeg = 12.f;
         in.nativeFocus = true;
         in.localMedkits = 2;
+        in.localArmourPacks = 1;
         in.peerIsCompanion = true;
 
         uint32_t t = 0xFFFFF000u;  // Near uint32_t rollover!
         CHECK(res.tick(in, t) == InteractionAction::None);
         CHECK(res.frame().visible && res.frame().context == InteractionContext::PedFoot);
+        CHECK(res.frame().distanceBand == InteractionDistanceBand::Close);
         CHECK(res.frame().nativeFocus && res.frame().suppressHeadPill);
         CHECK(res.frame().targetTitle == "JASON");
         CHECK(res.frame().slots.size() == 4u && res.frame().slots.size() <= kInteractionMaxSlotsPerPage);
-        CHECK(res.frame().slots[0].action == InteractionAction::SwapLeads);
-        CHECK(res.frame().slots[1].action == InteractionAction::Greet);
-        CHECK(res.frame().slots[2].action == InteractionAction::GiveCash500);
+        // Close unarmed calm range: Kiss, Hold Hands, Swap Leads, More!
+        CHECK(res.frame().slots[0].action == InteractionAction::Kiss);
+        CHECK(res.frame().slots[1].action == InteractionAction::HoldHands);
+        CHECK(res.frame().slots[2].action == InteractionAction::SwapLeads);
         CHECK(res.frame().slots[3].action == InteractionAction::NextPage);
+        CHECK(res.frame().pageCount >= 2u);
 
         // InputKind switching Keyboard <-> Controller updates frame cleanly.
         in.inputKind = InputKind::Controller;
         res.tick(in, t += 30u);
-        CHECK(res.frame().inputKind == InputKind::Controller && res.frame().slots[0].keyPad == "Y");
+        CHECK(res.frame().inputKind == InputKind::Controller && res.frame().slots[0].keyPad == "A" &&
+              res.frame().slots[1].keyPad == "X" && res.frame().slots[2].keyPad == "Y");
         in.inputKind = InputKind::Keyboard;
+
+        // Tap Slot 1 (G) -> HoldHands ON; top slot immediately becomes highlighted "Let go"!
+        in.keyGivePressed = true;
+        CHECK(res.tick(in, t += 400u) == InteractionAction::HoldHands);
+        in.keyGivePressed = false;
+        CHECK(res.holdingHands() && res.frame().holdingHands);
+        CHECK(res.frame().slots[0].action == InteractionAction::HoldHands && res.frame().slots[0].highlight);
+
+        // Auto-break guard: pulling out a weapon or moving > 3.8 m releases Hold Hands automatically!
+        in.localSprinting = true;
+        res.tick(in, t += 50u);
+        CHECK(!res.holdingHands() && res.takeHoldHandsAutoBroken());
+        in.localSprinting = false;
+        res.tick(in, t += 50u);
+
+        // Tap Slot 0 (Q) -> Kiss triggers cleanly & enters brief cooldown window!
+        in.keyGreetPressed = true;
+        CHECK(res.tick(in, t += 450u) == InteractionAction::Kiss);
+        in.keyGreetPressed = false;
+        CHECK(res.kissing(t) && res.frame().kissing);
+
+        // Dynamic priority: partner low HP -> GiveMedkit jumps right to Slot 0 (highlighted)!
+        in.peerHealthLow = true;
+        res.tick(in, t += 50u);
+        CHECK(res.frame().slots[0].action == InteractionAction::GiveMedkit && res.frame().slots[0].highlight);
+        in.peerHealthLow = false;
+
+        // Dynamic priority: active robbery -> RobberySignal jumps to Page 1 & hides calm romantic actions!
+        in.inRobbery = true;
+        res.tick(in, t += 50u);
+        CHECK(res.frame().slots[0].action == InteractionAction::RobberySignal);
+        in.inRobbery = false;
+
+        // Mid-range (6 m) & Far-range (16 m) lock-on stay active (zero vanilla Talk/Taunt bleed!).
+        in.distanceM = 6.0f;
+        res.tick(in, t += 50u);
+        CHECK(res.frame().visible && res.frame().distanceBand == InteractionDistanceBand::Mid);
+        CHECK(res.frame().slots[0].action == InteractionAction::CallOver);
+        in.distanceM = 16.0f;
+        in.canFlyToPartner = true;
+        res.tick(in, t += 50u);
+        CHECK(res.frame().visible && res.frame().distanceBand == InteractionDistanceBand::Far);
+        CHECK(res.frame().slots[0].action == InteractionAction::CallOver);
+        CHECK(res.frame().slots[1].action == InteractionAction::SwapLeads);
+        in.distanceM = 2.0f;
+        in.canFlyToPartner = false;
+        res.tick(in, t += 50u);
 
         // Page switch -> Companion context on page 2 (max 4 slots).
         in.keyPagePressed = true;
-        res.tick(in, t += 30u);
+        res.tick(in, t += 400u);
         in.keyPagePressed = false;
         CHECK(res.frame().context == InteractionContext::Companion && res.frame().page == 1u);
         CHECK(res.frame().slots.size() <= kInteractionMaxSlotsPerPage);
-        CHECK(res.frame().slots[0].action == InteractionAction::CompanionHold);
         CHECK(res.stats().pageSwitches == 1u);
 
         // Toggle CompanionHold (H) -> holding=true.
@@ -126,10 +178,12 @@ static void testInteraction() {
         in.keyCompanionPressed = false;
         CHECK(res.companionHolding());
 
-        // Back to Page 1 -> test Hold-Timer for SwapLeads (700 ms) + abort guards (Pause/Chat/F4/Distance).
-        in.keyPagePressed = true;
-        res.tick(in, t += 400u);
-        in.keyPagePressed = false;
+        // Cycle back to Page 1 -> test Hold-Timer for SwapLeads (700 ms) + abort guards (Pause/Chat/F4/Distance).
+        for (int guard = 0; guard < 6 && res.frame().page != 0u; ++guard) {
+            in.keyPagePressed = true;
+            res.tick(in, t += 400u);
+            in.keyPagePressed = false;
+        }
         CHECK(res.frame().page == 0u && res.frame().context == InteractionContext::PedFoot);
 
         in.keySwapHeld = true;
@@ -239,6 +293,17 @@ static void testInteraction() {
         InteractionRemoteResult rrAck;
         CHECK(a.onRemoteEvent(rr.ackEvent, t + 600u, rrAck) && a.companionHolding());
 
+        // S14 V2: Kiss, HoldHands & CallOver remote roundtrip + Ack!
+        InteractionEvent evKiss, evHands, evCall;
+        CHECK(a.makeOutgoing(InteractionOp::Kiss, 0, 5, 0x11223344u, 1, t + 1100u, evKiss));
+        CHECK(b.onRemoteEvent(evKiss, t + 1120u, rr) && rr.playKiss && rr.sendAck && b.kissing(t + 1120u));
+        CHECK(a.makeOutgoing(InteractionOp::HoldHands, kIntFlagHold, 6, 0, 1, t + 1600u, evHands));
+        CHECK(b.onRemoteEvent(evHands, t + 1620u, rr) && rr.holdHandsChanged && rr.holdHandsValue && rr.sendAck &&
+              b.holdingHands());
+        CHECK(a.onRemoteEvent(rr.ackEvent, t + 1650u, rrAck) && a.holdingHands());
+        CHECK(a.makeOutgoing(InteractionOp::CallOver, 0, 7, 0, 0, t + 2100u, evCall));
+        CHECK(b.onRemoteEvent(evCall, t + 2120u, rr) && rr.callOverRequested && rr.playGreetGesture && rr.sendAck);
+
         // TrafficLog CSV includes ev_int_in,ev_int_out and counts Ev::Interaction (32).
         TrafficLog log;
         log.reset(1000);
@@ -278,6 +343,32 @@ static void testInteraction() {
         brain.setHold(false);
         brain.tick(2533, out);
         CHECK(!brain.isHolding() && brain.state() == CompanionState::Following);
+
+        // S14 V2: CompanionBrain HoldHands walks side-by-side & CallOver brings companion within 2.3 m!
+        brain.reset();
+        peer.pos = {10.f, 10.f, 10.f};
+        peer.heading = 0.f;
+        brain.onPeerPed(peer, 3000);
+        brain.tick(3033, out);
+        brain.setHoldHands(true);
+        CHECK(brain.isHoldingHands());
+        for (uint32_t ms = 3066; ms <= 5500; ms += 33) {
+            peer.pos.y += 0.04f;
+            peer.vel = {0.f, 1.2f, 0.f};
+            brain.onPeerPed(peer, ms);
+            brain.tick(ms, out);
+        }
+        CHECK(brain.isHoldingHands() && length(brain.position() - peer.pos) < 1.3f);
+        brain.setHoldHands(false);
+        brain.triggerKiss(5600);
+        for (uint32_t ms = 5633; ms <= 6800; ms += 33) brain.tick(ms, out);
+        CHECK(length(brain.position() - peer.pos) < 1.1f);
+        peer.pos = {22.f, 10.f, 10.f};
+        peer.vel = {};
+        brain.onPeerPed(peer, 8200);
+        brain.callOver();
+        for (uint32_t ms = 8233; ms <= 14000; ms += 33) brain.tick(ms, out);
+        CHECK(length(brain.position() - peer.pos) < 2.6f);
     }
 
     // 5. Ev::Interaction (32) delivery over Link with 30% packet loss (Wire/SimNet).

@@ -111,6 +111,7 @@ void Ghost::load(const std::wstring& home) {
     GetPrivateProfileStringW(L"net", L"host", L"", b, 512, ini_.c_str());  // the last host joined (or invite code)
     netHost_ = narrow(b);
     meet_.load(dir_, ini_);
+    loadFriends();  // S1.11
     netPort_ = static_cast<uint16_t>(std::clamp(iniInt(ini_, L"net", L"port", kDefaultPort), 1024, 65535));
     const int rawDelay = iniInt(ini_, L"net", L"delay", -1);
     delayCustom_ = rawDelay >= 30;
@@ -214,6 +215,13 @@ void Ghost::stop() {
         meet_.end();
         if (!keepMapping_) meet_.release();  // S1.10: the router closes the port again
     }
+    roomSeeking_ = false;  // S1.11
+    joinAsking_ = false;
+    joinAskFor_ = PlayerId{};
+    knocks_.clear();
+    roomCode_.clear();
+    roomFriendName_.clear();
+    peerFriendKnown_ = false;
     game::releasePrewarmedModels();
     checksDirty_ = true;
     checksRefreshedAt_ = 0;
@@ -413,6 +421,13 @@ bool Ghost::punchCode(const std::string& code) {
 
 bool Ghost::join(const std::string& target) {
     if (looksLikeReturn(target)) return punchCode(target);
+    // S1.11: a room (six digits, or "room:…") or a friend.
+    if (target.rfind("friendjoin:", 0) == 0) {  // S1.11b: a friend's session, by their invite code on request
+        PlayerId id{};
+        return playerIdOf(target.substr(11), id) && joinFriend(id);
+    }
+    if (target.rfind("room:", 0) == 0 || target.rfind("friend:", 0) == 0) return roomTarget(target, false, false);
+    if (const std::string digits = roomCodeIn(target); !digits.empty()) return roomTarget("room:" + digits, false, false);
     // S1.10: an invite code names several addresses and the host's key.
     const bool code = looksLikeInvite(target);
     Invite invite;
@@ -661,6 +676,11 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
             peds_.push(e.ped);
         break;
     }
+    case Ev::Friend: {  // S1.11
+        FriendEvent fe;
+        if (decodeEvent(msg, fe)) onFriendEvent(fe);
+        break;
+    }
     case Ev::Profile: {
         ProfileEvent p;
         if (!decodeEvent(msg, p)) return;
@@ -776,19 +796,9 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
     case Ev::Pause: {
         PauseEvent p;
         if (!decodeEvent(msg, p)) return;
-        if (status_.peerPaused == p.paused) break;
-        status_.peerPaused = p.paused;
-        animTrack_.clear();
-        combat_.clear();
-        if (!p.paused) {
-            // No extrapolation across the pause and no delayed replays of the last running frame.
-            peds_.clear();
-            vehicles_.clear();
-            playout_.reset();
-        }
-        traffic_.note(now, p.paused ? "partner paused" : "partner resumed");
-        const std::string who = status_.peerName.empty() ? std::string(german() ? "Dein Mitspieler" : "Your partner") : status_.peerName;
-        say(who + (p.paused ? (german() ? " hat pausiert" : " paused") : (german() ? " spielt weiter" : " plays on")), true, 0);
+        const auto edge = peerPause_.onEvent(p.paused, now);
+        if (edge == PauseDebouncer::Edge::Paused) applyPeerPauseState(true, now);
+        else if (edge == PauseDebouncer::Edge::Resumed) applyPeerPauseState(false, now);
         break;
     }
     case Ev::SyncCheck: {
@@ -1002,7 +1012,7 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
         }
         break;
     }
-    case Ev::Interaction: {  // S14: target-focus Greet, Ack, CompanionHold, ActionHint
+    case Ev::Interaction: {  // S14 V2: target-focus Greet, Ack, CompanionHold, ActionHint, Kiss, HoldHands, CallOver
         InteractionEvent ie;
         if (decodeEvent(msg, ie)) {
             InteractionRemoteResult rr;
@@ -1011,6 +1021,17 @@ void Ghost::takeEvent(const std::vector<uint8_t>& msg, uint32_t now) {
                 if (rr.playGreetGesture && puppet_.alive()) {
                     if (rr.greetVoiceContext != 0 && speechOn_) (void)game::speak(puppet_.ped(), rr.greetVoiceContext);
                     animTrack_.push(Animation{now, ie.seq, Pose::Hands});
+                }
+                if (rr.playKiss && puppet_.alive()) {
+                    const auto& lf = game::localFrame();
+                    if (lf.meValid && !lf.inVehicle) {
+                        const Vec3 d = puppet_.position() - lf.myPos;
+                        if (d.x * d.x + d.y * d.y > 1e-4f) {
+                            const float faceRad = std::atan2(-d.x, d.y);
+                            PED::SET_PED_DESIRED_HEADING(lf.me, faceRad * 57.2957795f);
+                        }
+                    }
+                    if (rr.greetVoiceContext != 0 && speechOn_) (void)game::speak(puppet_.ped(), rr.greetVoiceContext);
                 }
                 if (rr.sendAck) {
                     std::lock_guard<std::recursive_mutex> lock(netLock_);
@@ -1103,16 +1124,46 @@ void Ghost::leave() {
     say("left the session", true, 0);
 }
 
-void Ghost::netIoStep(void* stopEvent, void* wakeEvent, bool gamePaused) {
+void Ghost::applyPeerPauseState(bool paused, uint32_t now) {
+    if (status_.peerPaused == paused) return;
+    status_.peerPaused = paused;
+    animTrack_.clear();
+    combat_.clear();
+    if (!paused) {
+        // No extrapolation across the pause and no delayed replays of the last running frame.
+        peds_.clear();
+        vehicles_.clear();
+        playout_.reset();
+    }
+    traffic_.note(now, paused ? "partner paused" : "partner resumed");
+    const std::string who =
+        status_.peerName.empty() ? std::string(german() ? "Dein Mitspieler" : "Your partner") : status_.peerName;
+    say(who + (paused ? (german() ? " hat pausiert" : " paused") : (german() ? " spielt weiter" : " plays on")), true,
+        0);
+}
+
+void Ghost::netIoStep(void* stopEvent, void* wakeEvent, const std::atomic<uint64_t>* tickAtMs) {
+    if (stopEvent) tickFriendsIo();  // S1.11b: friends online, also while the game is paused (not from pauseBeat)
     if (!netActive_.load(std::memory_order_acquire)) {
         Udp::waitEvents(stopEvent, wakeEvent, 100);
         return;
     }
-    const uint32_t waitMs = gamePaused ? 50u : (netConnected_.load(std::memory_order_acquire) ? 10u : 50u);
+    const uint64_t preAt = tickAtMs ? tickAtMs->load(std::memory_order_acquire) : 0;
+    const uint64_t preNow = GetTickCount64();
+    const bool hintPaused = !tickAtMs || (preAt != 0 && preNow >= preAt && (preNow - preAt) > 1500);
+    const uint32_t waitMs = hintPaused ? 50u : (netConnected_.load(std::memory_order_acquire) ? 10u : 50u);
     if (udp_.waitReadable(stopEvent, wakeEvent, waitMs) == Udp::WaitResult::Stopped) return;
 
     std::lock_guard<std::recursive_mutex> lock(netLock_);
     if (source_ != Source::Net || !udp_.isOpen()) return;
+    // 1.2: evaluate gamePaused strictly inside netLock_ against both live g_tickAt and lastResumeTick64_
+    // so an in-flight waitReadable cannot emit a stale PauseEvent{true} milliseconds after pollNet() resumes.
+    const uint64_t nowTick64 = GetTickCount64();
+    const uint64_t at = tickAtMs ? tickAtMs->load(std::memory_order_acquire) : 0;
+    const bool tickStale = !tickAtMs || (at != 0 && nowTick64 >= at && (nowTick64 - at) > 1500);
+    const bool resumeSettled =
+        !tickAtMs || lastResumeTick64_ == 0 || (nowTick64 >= lastResumeTick64_ && (nowTick64 - lastResumeTick64_) > 1500);
+    const bool gamePaused = tickStale && resumeSettled;
     const uint64_t nowUs = game::nowUs();
     const uint32_t now = static_cast<uint32_t>(nowUs / 1000);
     if (gamePaused && !pausedSent_ && link_.state() == Link::State::Connected) {
@@ -1149,7 +1200,7 @@ void Ghost::netIoStep(void* stopEvent, void* wakeEvent, bool gamePaused) {
     netConnected_.store(link_.state() == Link::State::Connected, std::memory_order_release);
 }
 
-void Ghost::pauseBeat() { netIoStep(nullptr, nullptr, true); }
+void Ghost::pauseBeat() { netIoStep(nullptr, nullptr, nullptr); }
 
 void Ghost::rememberSession(bool hosting, const std::string& addr) {
     const std::wstring w(addr.begin(), addr.end());
@@ -1168,7 +1219,12 @@ bool Ghost::resume() {
     if (!mode[0] || age < 0 || age > 15 * 60) return false;
     const std::wstring wa(addr);
     say(german() ? "Die letzte Sitzung geht weiter" : "back into the last session", true, 0);
-    if (std::wstring(mode) == L"host") return host(true);  // the same key: the code sent earlier still works
+    if (std::wstring(mode) == L"host") {
+        // S1.11: a room comes back under the same code (the addresses in it may have changed: no matter).
+        const std::string a(wa.begin(), wa.end());
+        if (a.rfind("room:", 0) == 0 || a.rfind("friend:", 0) == 0) return hostRoom(a, true);
+        return host(true);  // the same key: the code sent earlier still works
+    }
     return join(std::string(wa.begin(), wa.end()));
 }
 
@@ -1856,6 +1912,30 @@ void Ghost::setTransitions(bool on) {
     say(german() ? (on ? "Sanfte Übergänge (S11.3): an" : "Sanfte Übergänge (S11.3): aus")
                  : (on ? "smooth transitions (S11.3): on" : "smooth transitions (S11.3): off"),
         true, 0);
+}
+
+void Ghost::setSkyCamPostFxTrace(bool on) {
+    presentation_.setSkyCamPostFxTrace(on, ini_);
+    const uint32_t now = game::nowMs();
+    traffic_.note(now, std::string("presentation skycam_postfx_trace: ") + (on ? "on" : "off"));
+    say(german() ? (on ? "PostFX-Tracer aktiv — löse jetzt einen Charakterwechsel aus (Log: LuzHook.log)"
+                       : "PostFX-Tracer gestoppt")
+                 : (on ? "PostFX tracer armed — trigger a character switch now (log: LuzHook.log)"
+                       : "PostFX tracer stopped"),
+        true, on ? 1 : 0);
+}
+
+void Ghost::applyTracedPostFxHash() {
+    uint32_t h = 0;
+    int32_t layer = -1;
+    presentation_.applyTracedPostFxHash(ini_, &h, &layer);
+    char buf[160];
+    std::snprintf(buf, sizeof(buf),
+                  german() ? "SkyCam-PostFX gespeichert: 0x%08X (Layer %d)"
+                           : "SkyCam PostFX saved: 0x%08X (layer %d)",
+                  h, layer);
+    traffic_.note(game::nowMs(), buf);
+    say(buf, true, 1);
 }
 
 void Ghost::previewSkyCam() {
@@ -2930,9 +3010,11 @@ void Ghost::reset() {
     probing_ = false;
     nextWorld_ = 0;
     lastPeerSampleMs_ = 0;
+    lastDrawNowMs_ = 0;
     lastPeerStateTimeMs_ = 0;
     peerIntervalMs_ = 55.f;
     lastPuppetRenderedPos_ = {};
+    peerPause_.reset();
     wanted_.reset(!guest_, game::nowMs(), puppet_.ped());
     worldProps_.reset(!guest_, true);  // Keep 64-door override ring table across reconnects for DoorSnapshot
     explosions_.reset(!guest_);
@@ -2969,6 +3051,7 @@ void Ghost::reset() {
 void Ghost::pollNet(uint32_t now, bool& justConnected) {
     justConnected = false;
     std::lock_guard<std::recursive_mutex> lock(netLock_);
+    lastResumeTick64_ = GetTickCount64();
     if (pausedSent_) {  // scripts run again
         pausedSent_ = false;
         status_.paused = false;
@@ -2978,6 +3061,7 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
     }
     if (source_ != Source::Net) return;
     pumpUdp(now, game::nowUs());
+    stepRoom(now);  // S1.11: a room's host answered
     link_.tick(now);
     netConnected_.store(link_.state() == Link::State::Connected, std::memory_order_release);
     if (link_.generation() != linkGen_) {  // someone (new) is there
@@ -3008,6 +3092,7 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
         const game::LocalFrameCache& lf = game::localFrame();
         const uint64_t meModel = lf.meValid ? lf.myModel : 0;
         link_.post(encodeEvent(ProfileEvent{name_, meModel, kLinkVersion, true, mods_, preflight_.localCoopFlags()}));
+        sayFriendHello();  // S1.11
         // S1.5: the host keeps its lead and tells the guest the other; the guest waits for that.
         connectedAt_ = now ? now : 1;
         roles_.start(!guest_, leadOfModel(meModel), now);
@@ -3038,6 +3123,7 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
         connectedAt_ = 0;
         body_.setTarget(Lead::None, false, false);
         status_.peerPaused = false;
+        peerPause_.reset();
         droppedAt_ = now ? now : 1;  // the body stays a minute: a reconnect goes on from here (S1.7)
         sync_.reset(now);
         traffic_.note(now, "lost: " + link_.why());
@@ -3059,6 +3145,9 @@ void Ghost::pollNet(uint32_t now, bool& justConnected) {
         else take(d.data, recvAt);
     }
     link_.inbox().clear();
+    if (link_.state() == Link::State::Connected && peerPause_.tick(now) == PauseDebouncer::Edge::Paused) {
+        applyPeerPauseState(true, now);
+    }
     linkWas_ = link_.state();
     netConnected_.store(linkWas_ == Link::State::Connected, std::memory_order_release);
 }
@@ -3555,10 +3644,17 @@ void Ghost::draw(uint32_t now) {
         appearance_.tickPuppet(puppet_.ped(), t, source_ != Source::Net, now);
     }
     PuppetHit hit;
-    if (puppet_.pollHit(localPed, now, hit) && source_ == Source::Net) {
+    Entity hitDamager{};
+    if (puppet_.pollHit(localPed, now, hit, &hitDamager) && source_ == Source::Net) {
         if (hit.byLocalPlayer) {
             damage_.onPuppetHit(hit, puppet_.ped(), now);
             traffic_.note(now, "local hit on puppet (S5.6)");
+        } else if (hitDamager.valid() && ENTITY::DOES_ENTITY_EXIST(hitDamager) &&
+                   !PED::IS_PED_A_PLAYER(hitDamager) &&
+                   (wanted_.shouldShareCops() || game::ecs::isPedACopSafe(hitDamager) ||
+                    PED::IS_PED_IN_COMBAT(hitDamager, puppet_.ped()) != FALSE)) {
+            damage_.onPuppetHit(hit, puppet_.ped(), now, hitDamager, true);
+            traffic_.note(now, "hostile NPC/cop hit on puppet");
         } else {
             traffic_.note(now, "ambient hit on puppet (ignored)");
         }
@@ -3575,7 +3671,12 @@ void Ghost::draw(uint32_t now) {
         status_.puppetEntityPtr = 0;
         status_.puppetHeadDz = 1.12f;
     }
-    if (puppet_.alive() && status_.sample == Sample::Interpolated) {
+    const uint32_t drawDtMs =
+        lastDrawNowMs_ ? static_cast<uint32_t>(std::max<int32_t>(0, timeDiff(now, lastDrawNowMs_))) : 0u;
+    lastDrawNowMs_ = now ? now : 1u;
+    const bool farParked = puppet_.farParked();
+    if (puppet_.alive() && status_.sample == Sample::Interpolated && !paused && !sky_.active() && !farParked &&
+        drawDtMs <= 200u) {
         lastPeerSampleMs_ = t;
         lastPuppetRenderedPos_ = puppet_.position();
     }
@@ -3597,6 +3698,7 @@ void Ghost::tick() {
         std::lock_guard<std::recursive_mutex> lock(netLock_);
         shared_.stepSummon(now);
     }
+    tickFriends(now);  // S1.11b
     mark("gametickPrewarmCleanup");
     bool justConnected = false;
     {
@@ -3612,6 +3714,12 @@ void Ghost::tick() {
         return link_.state() == Link::State::Connected;
     }();
     mark("lockConnected");
+    if (presentation_.config().skycamPostFxTrace) {
+        constexpr uint64_t kGetSwitchStateTrace = 0xF138ABC713B17A4Cull;
+        const bool swNow = STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() != 0 ||
+                           (nativeExists(kGetSwitchStateTrace) && lh::invoke<int>(kGetSwitchStateTrace) != 0);
+        GxtTextHook::setPlayerSwitchActive(swNow);
+    }
     {
         std::lock_guard<std::recursive_mutex> ctrlLock(netLock_);
         const uint64_t ctrlStartUs = game::nowUs();
@@ -3718,8 +3826,8 @@ void Ghost::tick() {
             {
                 const uint64_t ts0 = game::nowUs();
                 shared_.tick(link_, pacer_, now, playout_.renderTime(now), peds_.newest(), puppet_.ped(), suspended,
-                             [this](Entity e) { return body_.owns(e); }, wanted_.shouldShareCops(), allowTakeover,
-                             &perf_);
+                             [this](Entity e) { return body_.owns(e); }, wanted_.shouldShareCops(),
+                             wanted_.shouldTargetPuppet(), allowTakeover, &perf_);
                 phases.shared = static_cast<uint32_t>(game::nowUs() - ts0);
             }
             vehCtrl_.tick(link_, shared_, now, peds_.newest(), puppet_.ped(), suspended,
@@ -3878,12 +3986,30 @@ void Ghost::tick() {
             const Vec3 ppos = puppet_.position();
             ii.distanceM = length(ppos - lf.myPos);
             ii.peerAlive = true;
-            if (ii.distanceM <= interaction_.config().maxRangeM + 1.0f && !lf.inVehicle) {
+            const float armedCheckMaxM = std::max(interaction_.config().maxRangeM, 25.0f) + 1.0f;
+            if (ii.distanceM <= armedCheckMaxM && !lf.inVehicle) {
                 const uint32_t curWep = WEAPON::GET_SELECTED_PED_WEAPON(lf.me);
                 const uint32_t unarmed = WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(lf.me);
                 ii.localArmed = (curWep != 0 && curWep != unarmed);
             }
+            if (!lf.inVehicle) {
+                ii.localSprinting = TASK::IS_PED_SPRINTING(lf.me) != FALSE;
+            }
         }
+        ii.localInVehicle = lf.inVehicle;
+        ii.peerInVehicle = (peds_.newest() != nullptr && peds_.newest()->move == Move::Vehicle);
+        ii.holdingHands = interaction_.holdingHands();
+        ii.kissing = interaction_.kissing(now);
+        if (peerVitals_.valid()) {
+            const auto& pv = peerVitals_.current();
+            ii.peerHealthLow = (!pv.dead() && pv.healthRatio() < 0.65f);
+            ii.peerArmourLow = (pv.armourMax > 0 && pv.armourRatio() < 0.35f);
+        }
+        ii.inRobbery = (robbery_.info().stats.phase != RobberyPhase::Idle);
+        ii.inMission = (mission_.info().stats.phase != MissionPhase::Idle);
+        ii.wantedActive = (wanted_.info().stats.authStars > 0);
+        ii.phoneTradeReady = phoneTrade_.view().enabled;
+        ii.canFlyToPartner = (!sky_.active() && ii.distanceM > 9.0f);
         const auto di = downed_.info();
         ii.peerDowned = (di.peerPhase == DownedPhase::Downed || di.peerPhase == DownedPhase::BeingRevived);
         ii.peerBeingRevived = (di.peerPhase == DownedPhase::BeingRevived);
@@ -3930,6 +4056,47 @@ void Ghost::tick() {
             }
             break;
         }
+        case InteractionAction::GiveArmour: {
+            const ItemKind kind =
+                economy_.sync().itemCount(ItemKind::BodyArmorHeavy) > 0 ? ItemKind::BodyArmorHeavy
+                                                                        : ItemKind::BodyArmorLight;
+            giveInventoryItem(kind, 1);
+            InteractionEvent hint;
+            if (interaction_.makeOutgoing(InteractionOp::ActionHint, 0, 3, 0, 1, now, hint)) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                link_.post(encodeEvent(hint));
+            }
+            break;
+        }
+        case InteractionAction::Kiss: sendInteractionKiss(); break;
+        case InteractionAction::HoldHands: toggleInteractionHoldHands(); break;
+        case InteractionAction::CallOver: sendInteractionCallOver(); break;
+        case InteractionAction::FlyToPartner: (void)flyToPartner(); break;
+        case InteractionAction::PingPartner: placePing(); break;
+        case InteractionAction::OpenBuckMe: openPhoneTradeApp(0); break;
+        case InteractionAction::BoardTogether: {
+            if (!lf.inVehicle && source_ != Source::File && !sky_.active()) {
+                (void)gestures_.handsUp(now, /*allowWhileLockon=*/true);
+            }
+            InteractionEvent hint;
+            if (interaction_.makeOutgoing(InteractionOp::ActionHint, 0, 4, 0, 0, now, hint)) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                link_.post(encodeEvent(hint));
+            }
+            say(ii.localInVehicle ? (german() ? "Partner ins Auto gerufen" : "Called partner to car")
+                                  : (german() ? "Partner gewinkt: Steige ein!" : "Signaled partner to hop in"),
+                true, 0);
+            break;
+        }
+        case InteractionAction::RobberySignal: {
+            claimRobberyLoot();
+            InteractionEvent hint;
+            if (interaction_.makeOutgoing(InteractionOp::ActionHint, 0, 5, 0, 0, now, hint)) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                link_.post(encodeEvent(hint));
+            }
+            break;
+        }
         case InteractionAction::InviteActivity:
             if (mission_.info().stats.phase != MissionPhase::Idle) sendMissionInvite();
             else sendPresenceInvite();
@@ -3945,6 +4112,14 @@ void Ghost::tick() {
         case InteractionAction::VehHazardPing: placePing(); break;
         case InteractionAction::CompanionHold: toggleCompanionHold(); break;
         default: break;
+        }
+        if (interaction_.takeHoldHandsAutoBroken() && source_ == Source::Net && link_.state() == Link::State::Connected) {
+            InteractionEvent rel;
+            if (interaction_.makeOutgoing(InteractionOp::HoldHands, 0, 6, 0, 0, now, rel)) {
+                std::lock_guard<std::recursive_mutex> lock(netLock_);
+                link_.post(encodeEvent(rel));
+            }
+            say(german() ? "Hände losgelassen" : "Let go of hands", true, 0);
         }
         status_.interactionCfg = interaction_.config();
         status_.interactionFrame = interaction_.frame();
@@ -4162,7 +4337,10 @@ void Ghost::tick() {
         status_.peerModel = link_.peerModel();
         if (linkState != Link::State::Connected) status_.peerName.clear();
         status_.flying = sky_.active();
-        if (linkState != Link::State::Connected) status_.peerPaused = false;
+        if (linkState != Link::State::Connected) {
+            status_.peerPaused = false;
+            peerPause_.reset();
+        }
         status_.port = udp_.port();
     }
     status_.story = story_.view();
@@ -4215,10 +4393,10 @@ void Ghost::tick() {
     status_.peerCoopFlags = peerCoopFlags_;
 }
 
-void Ghost::requestHost() {
+void Ghost::requestHost(const std::string& what) {
     PendingConnect imm;
-    if (preflight_.requestConnect(PendingConnectKind::Host, {}, imm)) {
-        host();
+    if (preflight_.requestConnect(PendingConnectKind::Host, what, imm)) {
+        hostRoom(imm.target);
     } else {
         status_.preflight = preflight_.snapshot();
         say(german() ? "Bitte vor dem ersten Verbinden Speicher- & Koop-Hinweis in F4 bestätigen"
@@ -4263,7 +4441,7 @@ bool Ghost::confirmPreflightAndProceed(bool& outDiscordPrepareInvite) {
     }
     status_.preflight = preflight_.snapshot();
     switch (act.kind) {
-    case PendingConnectKind::Host: host(); break;
+    case PendingConnectKind::Host: hostRoom(act.target); break;
     case PendingConnectKind::Join: join(act.target); break;
     case PendingConnectKind::DiscordPrepareInvite: outDiscordPrepareInvite = true; break;
     default: break;
@@ -4320,6 +4498,66 @@ void Ghost::setInteractionKeepPill(bool on) { interaction_.setKeepPillFallback(o
 void Ghost::setInteractionMaxRange(float m) { interaction_.setMaxRangeM(m); }
 void Ghost::setInteractionVehicleContext(bool on) { interaction_.setVehicleContext(on); }
 void Ghost::setInteractionCompanionOrders(bool on) { interaction_.setCompanionOrders(on); }
+void Ghost::setInteractionCoupleActions(bool on) { interaction_.setCoupleActions(on); }
+
+void Ghost::sendInteractionKiss() {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    const uint32_t now = game::nowMs();
+    const auto& lf = game::localFrame();
+    const uint32_t voiceCtx = lf.meValid ? game::lastSpeech(lf.me) : 0u;
+    InteractionEvent ev;
+    if (!interaction_.makeOutgoing(InteractionOp::Kiss, 0, 5, voiceCtx, 1, now, ev)) return;
+    interaction_.startKissWindow(now);
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        link_.post(encodeEvent(ev));
+    }
+    if (lf.meValid && puppet_.alive() && !lf.inVehicle) {
+        const Vec3 d = puppet_.position() - lf.myPos;
+        if (d.x * d.x + d.y * d.y > 1e-4f) {
+            const float faceRad = std::atan2(-d.x, d.y);
+            PED::SET_PED_DESIRED_HEADING(lf.me, faceRad * 57.2957795f);
+        }
+    }
+    traffic_.note(now, "interaction (S14 V2): tx Kiss");
+    const std::string who = status_.peerName.empty() ? std::string(german() ? "Partner" : "partner") : status_.peerName;
+    say(german() ? ("Du küsst " + who) : ("You kissed " + who), true, 1);
+}
+
+void Ghost::toggleInteractionHoldHands() {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    const uint32_t now = game::nowMs();
+    const bool active = interaction_.holdingHands();
+    InteractionEvent ev;
+    if (!interaction_.makeOutgoing(InteractionOp::HoldHands, active ? kIntFlagHold : 0u, 6, 0, active ? 1u : 0u, now,
+                                   ev)) {
+        return;
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        link_.post(encodeEvent(ev));
+    }
+    traffic_.note(now, std::string("interaction (S14 V2): tx HoldHands=") + (active ? "1" : "0"));
+    say(active ? (german() ? "Ihr haltet jetzt Händchen" : "Holding hands with your partner")
+               : (german() ? "Hände losgelassen" : "Let go of hands"),
+        true, active ? 1 : 0);
+}
+
+void Ghost::sendInteractionCallOver() {
+    if (source_ != Source::Net || link_.state() != Link::State::Connected) return;
+    const uint32_t now = game::nowMs();
+    InteractionEvent ev;
+    if (!interaction_.makeOutgoing(InteractionOp::CallOver, 0, 7, 0, 0, now, ev)) return;
+    {
+        std::lock_guard<std::recursive_mutex> lock(netLock_);
+        link_.post(encodeEvent(ev));
+    }
+    if (source_ != Source::File && !sky_.active()) {
+        (void)gestures_.handsUp(now, /*allowWhileLockon=*/true);
+    }
+    traffic_.note(now, "interaction (S14 V2): tx CallOver");
+    say(german() ? "Partner hergewinkt" : "Waved partner over", true, 0);
+}
 
 void Ghost::sendInteractionGreet() {
     if (source_ != Source::Net || link_.state() != Link::State::Connected) return;

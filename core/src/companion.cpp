@@ -72,6 +72,9 @@ void CompanionBrain::reset() {
     ridingSeat_ = kSeatNone;
     driverSwapHeld_ = false;
     holdPosition_ = false;
+    holdHands_ = false;
+    kissUntilMs_ = 0;
+    callOverActive_ = false;
     lastClaimSentMs_ = 0;
     claimBlockedUntilMs_ = 0;
     peerExitedVehAtMs_ = 0;
@@ -121,12 +124,37 @@ float CompanionBrain::turnTowards(float cur, float target, float maxStepRad) {
 
 void CompanionBrain::setHold(bool hold) {
     holdPosition_ = hold;
+    if (holdPosition_) {
+        holdHands_ = false;
+        callOverActive_ = false;
+    }
     if (holdPosition_ && (state_ == CompanionState::Following || state_ == CompanionState::ApproachingVehicle)) {
         state_ = CompanionState::Idle;
         vel_ = {};
         move_ = Move::Still;
         crumbs_.clear();
     }
+}
+
+void CompanionBrain::setHoldHands(bool on) {
+    holdHands_ = on;
+    if (holdHands_) {
+        holdPosition_ = false;
+        callOverActive_ = false;
+    }
+}
+
+void CompanionBrain::triggerKiss(uint32_t now) {
+    holdPosition_ = false;
+    callOverActive_ = false;
+    const uint32_t end = now + 2400u;
+    kissUntilMs_ = end ? end : 1u;
+}
+
+void CompanionBrain::callOver() {
+    holdPosition_ = false;
+    holdHands_ = false;
+    callOverActive_ = true;
 }
 
 void CompanionBrain::recordBreadcrumb(Vec3 p) {
@@ -415,38 +443,87 @@ void CompanionBrain::tick(uint32_t now, CompanionOutput& out) {
             }
         }
     }
-    // 5. Normal on-foot behaviour with clean 20 m -> 3.2 m hysteresis & breadcrumb navigation.
+    // 5. Normal on-foot behaviour with clean 20 m -> 3.2 m hysteresis & breadcrumb navigation,
+    // plus S14 V2 synchronized Kiss, Hold Hands (side-by-side walking) and Call Over!
     else {
         if (state_ == CompanionState::ApproachingVehicle) {
             targetVehId_ = 0;
             state_ = CompanionState::Idle;
         }
-        if (state_ == CompanionState::Idle) {
-            if (!holdPosition_ && dist >= cfg_.leashM) {
-                state_ = CompanionState::Following;
-                stats_.followStarts++;
-            } else {
-                vel_ = {};
-                move_ = (cfg_.assistCombat && (peerAiming_ || peerShooting_)) ? Move::Duck : Move::Still;
-                // Relaxed natural body orientation toward player without jittering.
-                const float aimH = headingTo(pos_, peerPos_, heading_);
-                heading_ = turnTowards(heading_, aimH, 2.2f * dt);
-            }
+        const bool kissActive = kissUntilMs_ != 0 && timeDiff(now, kissUntilMs_) < 0;
+        if (!kissActive) kissUntilMs_ = 0;
+        if (holdHands_ && (peerInSharedVeh_ || dist > 5.5f || lengthXY(peerVel_) > 4.6f)) {
+            holdHands_ = false;
         }
-        if (state_ == CompanionState::Following) {
-            if (dist <= cfg_.stopFollowM) {
-                state_ = CompanionState::Idle;
+
+        if (kissActive && dist <= 4.5f) {
+            // Stand intimately face-to-face (~0.72 m in front of peer) with warm eye contact.
+            const float fx = -std::sin(peerHeading_);
+            const float fy = std::cos(peerHeading_);
+            const Vec3 kissSpot{peerPos_.x + fx * 0.72f, peerPos_.y + fy * 0.72f, peerPos_.z};
+            if (dist2D(pos_, kissSpot) > 0.14f) {
+                stepToward(kissSpot, kWalkSpeed, dt, Move::Walk, false);
+            } else {
                 vel_ = {};
                 move_ = Move::Still;
-                crumbs_.clear();
-            } else if (peerMove_ == Move::Swim) {
-                stepAlongBreadcrumbs(peerPos_, kSwimSpeed, dt, Move::Swim);
-            } else if (dist > cfg_.runMaxM) {
-                stepAlongBreadcrumbs(peerPos_, kSprintSpeed, dt, Move::Sprint);
-            } else if (dist > cfg_.walkSlowdownM) {
-                stepAlongBreadcrumbs(peerPos_, kRunSpeed, dt, Move::Run);
+            }
+            heading_ = turnTowards(heading_, headingTo(pos_, peerPos_, heading_), 8.0f * dt);
+        } else if (holdHands_) {
+            // Walk smoothly side-by-side at the player's right shoulder (~0.72 m) matching their pace & heading!
+            const Vec3 sideSpot = peerPos_ + rightOf(peerHeading_, 0.72f);
+            const float dSide = dist2D(pos_, sideSpot);
+            const float peerSpd = lengthXY(peerVel_);
+            if (dSide > 0.18f || peerSpd > 0.25f) {
+                const float spd = std::clamp(std::max(peerSpd, dSide * 2.2f), 0.9f, 3.2f);
+                const Move mv = spd > 2.6f ? Move::Run : Move::Walk;
+                stepToward(sideSpot, spd, dt, mv, false);
+                heading_ = turnTowards(heading_, peerHeading_, 6.0f * dt);
             } else {
-                stepAlongBreadcrumbs(peerPos_, kWalkSpeed, dt, Move::Walk);
+                vel_ = {};
+                move_ = Move::Still;
+                heading_ = turnTowards(heading_, peerHeading_, 4.0f * dt);
+            }
+        } else {
+            if (callOverActive_) {
+                if (dist <= 2.3f) {
+                    callOverActive_ = false;
+                    state_ = CompanionState::Idle;
+                    vel_ = {};
+                    move_ = Move::Still;
+                    crumbs_.clear();
+                } else {
+                    state_ = CompanionState::Following;
+                }
+            }
+            if (state_ == CompanionState::Idle) {
+                if (!holdPosition_ && dist >= cfg_.leashM) {
+                    state_ = CompanionState::Following;
+                    stats_.followStarts++;
+                } else {
+                    vel_ = {};
+                    move_ = (cfg_.assistCombat && (peerAiming_ || peerShooting_)) ? Move::Duck : Move::Still;
+                    // Relaxed natural body orientation toward player without jittering.
+                    const float aimH = headingTo(pos_, peerPos_, heading_);
+                    heading_ = turnTowards(heading_, aimH, 2.2f * dt);
+                }
+            }
+            if (state_ == CompanionState::Following) {
+                const float stopDist = callOverActive_ ? 2.3f : cfg_.stopFollowM;
+                if (dist <= stopDist) {
+                    callOverActive_ = false;
+                    state_ = CompanionState::Idle;
+                    vel_ = {};
+                    move_ = Move::Still;
+                    crumbs_.clear();
+                } else if (peerMove_ == Move::Swim) {
+                    stepAlongBreadcrumbs(peerPos_, kSwimSpeed, dt, Move::Swim);
+                } else if (dist > cfg_.runMaxM) {
+                    stepAlongBreadcrumbs(peerPos_, kSprintSpeed, dt, Move::Sprint);
+                } else if (dist > cfg_.walkSlowdownM) {
+                    stepAlongBreadcrumbs(peerPos_, kRunSpeed, dt, Move::Run);
+                } else {
+                    stepAlongBreadcrumbs(peerPos_, kWalkSpeed, dt, Move::Walk);
+                }
             }
         }
     }

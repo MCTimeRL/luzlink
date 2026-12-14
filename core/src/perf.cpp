@@ -63,9 +63,9 @@ uint8_t FrameBudgetGovernor::maxOwnedSamplesPerTick() const {
 
 uint8_t FrameBudgetGovernor::maxLockFreeOwnedSamplesPerTick() const {
     switch (dampenLevel_) {
-    case 0: return 24;
-    case 1: return 16;
-    default: return 10;
+    case 0: return 48;
+    case 1: return 32;
+    default: return 16;
     }
 }
 

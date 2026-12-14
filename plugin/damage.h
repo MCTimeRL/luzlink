@@ -34,7 +34,8 @@ public:
     void setDamageEnabled(bool on, const std::wstring& iniPath);
     void setMeleeSync(bool on, const std::wstring& iniPath);
 
-    void onPuppetHit(const PuppetHit& hit, Entity puppet, uint32_t now);
+    void onPuppetHit(const PuppetHit& hit, Entity puppet, uint32_t now, Entity damager = {},
+                     bool allowNpcHostile = false);
     void onOwnedPedDied(NetId id, Vec3 pos, Vec3 vel);
     void onDamageEvent(const DamageEvent& ev, uint32_t now);
     void onMeleeEvent(const MeleeEvent& ev, uint32_t now);

@@ -19,7 +19,7 @@ using namespace luz::ui;
 
 namespace {
 
-constexpr wchar_t kVersion[] = L"0.18.1";
+constexpr wchar_t kVersion[] = L"0.19.1";
 
 unsigned long long writeTime(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA d{};
@@ -221,7 +221,6 @@ std::vector<Card::Row> Card::rows() const {
     const bool connected = view_->state == 2;
     auto add = [&](K k, std::wstring label, std::wstring help) { r.push_back({k, std::move(label), std::move(help)}); };
     if (tab_ == 0) {
-        add(K::Header, tr(L"Session", L"Sitzung"), L"");
         // S13.4: incoming Discord Ask-to-Join requests appear right at the top for 1-click accept/decline.
         for (const auto& req : view_->discordJoinRequests) {
             const std::string who = req.displayName().empty() ? req.userId : req.displayName();
@@ -237,16 +236,6 @@ std::vector<Card::Row> Card::rows() const {
                     req.userId, ""};
             r.push_back(std::move(acc));
             r.push_back(std::move(dec));
-        }
-        if (view_->discordCfg.enabled) {
-            add(K::DiscordStatus, tr(L"Discord RPC", L"Discord RPC"),
-                tr(L"Native Windows named-pipe Rich Presence (zero external SDK DLLs, 0.00 ms script tick cost).",
-                   L"Native Windows-Named-Pipe-Rich-Presence (null externe SDK-DLLs, 0,00 ms Skript-Tick-Last)."));
-            if (!connected && (!view_->session || !view_->guest)) {
-                add(K::DiscordPrepareInvite, tr(L"Provide Discord invite", L"Discord-Einladung bereitstellen"),
-                    tr(L"Opens your host lobby with allow_join enabled so Discord unlocks '+ -> Invite to Play' with 1-click Direct-Join.",
-                       L"Öffnet deine Host-Lobby mit aktivem allow_join, sodass Discord im Chat „+ -> Zum Spielen einladen“ mit 1-Klick-Beitritt freischaltet."));
-            }
         }
         if (!view_->session && view_->preflight.gateOpen) {
             const auto& pf = view_->preflight;
@@ -306,38 +295,63 @@ std::vector<Card::Row> Card::rows() const {
                 tr(L"Returns to the Session tab without connecting.",
                    L"Kehrt ohne Verbindung zum Sitzungs-Tab zurück."));
         } else if (!view_->session) {
-            add(K::Host, tr(L"Host a session", L"Sitzung hosten"),
-                tr(L"Opens your game to one other player and shows an invite code: copy it, send it (Discord), your "
-                   L"partner pastes it into Join. No IP and no VPN needed.",
-                   L"Öffnet dein Spiel für einen Mitspieler und zeigt einen Einladungscode: kopieren, verschicken "
-                   L"(Discord), dein Mitspieler fügt ihn bei Beitreten ein. Ohne IP und ohne VPN."));
-            add(K::Join, tr(L"Join", L"Beitreten"),
-                tr(L"Paste (Ctrl+V) the host's invite code, then Enter: every way to the host is tried at once. An "
-                   L"address (\"100.64.1.2\" or \"100.64.1.2:27320\") works too. The camera flies up over the city and "
-                   L"lands you beside the host.",
-                   L"Einladungscode des Hosts einfügen (Strg+V), dann Enter: alle Wege zum Host werden gleichzeitig "
-                   L"versucht. Eine Adresse („100.64.1.2“ oder „100.64.1.2:27320“) geht auch. Die Kamera fliegt über die "
-                   L"Stadt und setzt dich neben den Host."));
+            // S1.11: the simple ways first. A room under a six-digit code, or a friend you played with.
+            add(K::Header, tr(L"Play together", L"Zusammen spielen"), L"");
+            add(K::RoomCreate, tr(L"Create a room", L"Raum erstellen"),
+                tr(L"You get a six-digit code. Tell it to your partner (voice, chat, anything); they enter it under "
+                   L"\"Join a room\". No IP, no copying, no router settings.",
+                   L"Du bekommst einen sechsstelligen Code. Sag ihn deinem Mitspieler (Sprachchat, Nachricht, egal "
+                   L"wie); er gibt ihn bei „Raum beitreten“ ein. Ohne IP, ohne Kopieren, ohne Router-Einstellungen."));
+            add(K::RoomJoin, tr(L"Join a room", L"Raum beitreten"),
+                tr(L"Type the six digits your partner's game shows, then Enter. LuzLink finds their game over the "
+                   L"internet by itself and checks it is really them.",
+                   L"Die sechs Ziffern aus dem Spiel deines Mitspielers eintippen, dann Enter. LuzLink findet sein "
+                   L"Spiel selbst übers Internet und prüft, dass es wirklich seins ist."));
+            if (!view_->friends.empty()) {
+                addFriendRows(r, false);  // S1.11b: who is online, hosting, asking
+            } else if (view_->friendsOn) {
+                add(K::Header, tr(L"Friends appear here after your first game", L"Freunde erscheinen nach dem ersten Spiel"), L"");
+            }
+            add(K::Header, tr(L"Other ways", L"Andere Wege"), L"");
+            add(K::Host, tr(L"Host with an invite code", L"Mit Einladungscode hosten"),
+                tr(L"The long way: shows an LZ-… code to copy and send, and your addresses. For your own relay, a VPN "
+                   L"or when a room cannot be found.",
+                   L"Der lange Weg: zeigt einen LZ-…-Code zum Kopieren und Verschicken und deine Adressen. Für ein "
+                   L"eigenes Relay, ein VPN oder wenn ein Raum nicht gefunden wird."));
+            add(K::Join, tr(L"Invite code or address", L"Einladungscode oder Adresse"),
+                tr(L"Paste (Ctrl+V) an LZ-… invite code or type an address (\"100.64.1.2\" or \"100.64.1.2:27320\"), "
+                   L"then Enter.",
+                   L"Einen LZ-…-Einladungscode einfügen (Strg+V) oder eine Adresse tippen („100.64.1.2“ oder "
+                   L"„100.64.1.2:27320“), dann Enter."));
             if (!view_->lastJoined.empty())
                 add(K::Last, tr(L"Join again", L"Erneut beitreten"),
-                    tr(L"The host you joined last time.", L"Der Host, bei dem du zuletzt warst."));
-            if (view_->netLan && !view_->meet.lan.empty()) {
-                add(K::Header, tr(L"In your network", L"Im Netz"), L"");
+                    tr(L"Where you were last time.", L"Wo du zuletzt warst."));
+            if (view_->netLan) {
                 for (const auto& h : view_->meet.lan) {
                     const std::string who = h.name.empty() ? h.lead : h.name;
-                    Row row{K::LanHost, wide(who.empty() ? std::string("LuzLink") : who), L"", h.addr, ""};
+                    Row row{K::LanHost, tr(L"In your network: ", L"Im Netz: ") + wide(who.empty() ? std::string("LuzLink") : who),
+                            L"", h.addr, ""};
                     if (!h.lead.empty() && !h.name.empty()) row.label += L"  ·  " + wide(h.lead);
                     row.help = h.compatible
-                                   ? tr(L"A host waiting in your network. Enter joins it. Compare the safety code afterwards "
-                                        L"(an invite code would check the host's key for you).",
-                                        L"Ein wartender Host in deinem Netz. Enter tritt bei. Vergleicht danach den "
-                                        L"Sicherheitscode (ein Einladungscode prüft den Schlüssel des Hosts selbst).")
+                                   ? tr(L"A host waiting in your network. Enter joins it. Compare the safety code afterwards.",
+                                        L"Ein wartender Host in deinem Netz. Enter tritt bei. Vergleicht danach den Sicherheitscode.")
                                    : tr(L"This host runs another LuzLink generation: both need the same version.",
                                         L"Dieser Host hat eine andere LuzLink-Generation: beide brauchen dieselbe Version.");
                     r.push_back(row);
                 }
             }
+            if (view_->discordCfg.enabled) {
+                add(K::DiscordStatus, tr(L"Discord RPC", L"Discord RPC"),
+                    tr(L"Native Windows named-pipe Rich Presence (zero external SDK DLLs, 0.00 ms script tick cost).",
+                       L"Native Windows-Named-Pipe-Rich-Presence (null externe SDK-DLLs, 0,00 ms Skript-Tick-Last)."));
+                if (!connected && (!view_->session || !view_->guest)) {
+                    add(K::DiscordPrepareInvite, tr(L"Provide Discord invite", L"Discord-Einladung bereitstellen"),
+                        tr(L"Opens your host lobby with allow_join enabled so Discord unlocks '+ -> Invite to Play' with 1-click Direct-Join.",
+                           L"Öffnet deine Host-Lobby mit aktivem allow_join, sodass Discord im Chat „+ -> Zum Spielen einladen“ mit 1-Klick-Beitritt freischaltet."));
+                }
+            }
             if (view_->bodyTransformed || view_->bodyPhase >= 3) {
+                add(K::Header, tr(L"Your figure", L"Deine Figur"), L"");
                 add(K::Body, tr(L"Body", L"Körper"),
                     tr(L"LuzLink still holds a substitute body (e.g. waiting for a safe moment or after a reload). "
                        L"Your story lead is safely parked and restored automatically as soon as you can move freely.",
@@ -349,23 +363,55 @@ std::vector<Card::Row> Card::rows() const {
                        L"Wechselt sofort zurück in die eigene Story-Figur deines Spielstands und nimmt Waffen und "
                        L"Munition mit."));
             }
-        } else {
-            add(K::Status, tr(L"State", L"Zustand"), L"");
-            if (!connected && !view_->guest) {  // S1.10
+        } else if (!connected) {
+            const bool room = !view_->roomCode.empty() || !view_->roomFriend.empty();
+            if (!view_->guest) {
+                add(K::Header, room ? tr(L"Your room is open", L"Dein Raum ist offen") : tr(L"Session open", L"Sitzung offen"), L"");
+                if (!view_->roomCode.empty())
+                    add(K::RoomCode, tr(L"Room code", L"Raumcode"),
+                        tr(L"Tell your partner these six digits; they enter them under \"Join a room\". Enter copies them. "
+                           L"The code stays the same until you leave, also after a restart.",
+                           L"Sag deinem Mitspieler diese sechs Ziffern; er gibt sie bei „Raum beitreten“ ein. Enter "
+                           L"kopiert sie. Der Code bleibt, bis du verlässt, auch nach einem Neustart."));
+            } else {
+                add(K::Header, room ? tr(L"Looking for the room", L"Raum wird gesucht") : tr(L"Joining", L"Beitreten"), L"");
+            }
+            add(K::Status, tr(L"State", L"Zustand"),
+                tr(L"What is happening right now. A room is searched over the public BitTorrent network (DHT) and in "
+                   L"your own network; found in a few seconds as a rule.",
+                   L"Was gerade passiert. Ein Raum wird über das öffentliche BitTorrent-Netz (DHT) und in deinem "
+                   L"eigenen Netz gesucht; meist in wenigen Sekunden gefunden."));
+            if (view_->guest && !view_->meet.returnCode.empty()) {
+                add(K::MyCode, tr(L"Your return code", L"Dein Antwortcode"),
+                    tr(L"The host does not answer yet. Enter copies this code: send it to the host, who pastes it under "
+                       L"\"Partner's return code\". Then both PCs open the way to each other.",
+                       L"Der Host antwortet noch nicht. Enter kopiert diesen Code: schick ihn dem Host, der ihn bei "
+                       L"„Antwortcode des Gasts“ einfügt. Dann öffnen beide PCs den Weg zueinander."));
+            }
+            if (!view_->guest && std::any_of(view_->friends.begin(), view_->friends.end(),
+                                             [](const View::FriendRow& f) { return f.status != 0; }))
+                addFriendRows(r, true);  // S1.11b: invite a friend who is online
+            if (!view_->guest) {
+                add(K::Header, tr(L"Other ways", L"Andere Wege"), L"");
                 add(K::Invite, tr(L"Invite code", L"Einladungscode"),
-                    tr(L"Enter copies it. Send it to your partner; they paste it into Join. It holds your addresses and "
-                       L"your key's fingerprint: give it to nobody else.",
-                       L"Enter kopiert ihn. Schick ihn deinem Mitspieler; er fügt ihn bei Beitreten ein. Er enthält deine "
-                       L"Adressen und den Fingerabdruck deines Schlüssels: gib ihn sonst niemandem."));
+                    tr(L"Enter copies it. The long way, for when a room cannot be found: your partner pastes it into "
+                       L"\"Invite code or address\". It holds your addresses and your key's fingerprint.",
+                       L"Enter kopiert ihn. Der lange Weg, falls ein Raum nicht gefunden wird: dein Mitspieler fügt ihn "
+                       L"bei „Einladungscode oder Adresse“ ein. Er enthält deine Adressen und den Fingerabdruck deines "
+                       L"Schlüssels."));
+                if (view_->discordCfg.enabled)
+                    add(K::DiscordPrepareInvite, tr(L"Invite over Discord", L"Über Discord einladen"),
+                        tr(L"Lets Discord show '+ -> Invite to Play' in a chat with your partner: one click joins.",
+                           L"Lässt Discord im Chat mit deinem Mitspieler „+ -> Zum Spielen einladen“ anbieten: ein Klick tritt bei."));
                 add(K::Reply, tr(L"Partner's return code", L"Antwortcode des Gasts"),
                     tr(L"Only if your partner cannot reach you: their F4 then shows a return code. Paste it here (Ctrl+V) "
                        L"and press Enter, and both PCs open the way to each other.",
                        L"Nur wenn dein Mitspieler dich nicht erreicht: Sein F4 zeigt dann einen Antwortcode. Hier "
                        L"einfügen (Strg+V) und Enter, dann öffnen beide PCs den Weg zueinander."));
                 if (!view_->meet.publicAddr.empty()) {
-                    Row pub{K::Address, tr(L"Public IP (Direct)", L"Öffentliche IP (Direkt)"),
-                            tr(L"Your internet IP and UDP port (needs UPnP / router port forwarding, or share the LZ-... invite code for automatic UDP punch). Enter copies.",
-                               L"Deine Internet-IP mit UDP-Port (erfordert UPnP / Portfreigabe am Router; ohne Portfreigabe einfach LZ-... + Antwortcode LR-... nutzen). Enter kopiert sie."),
+                    Row pub{K::Address, tr(L"Public IP", L"Öffentliche IP"),
+                            tr(L"Your internet IP and UDP port as the internet sees it. Enter copies.",
+                               L"Deine Internet-IP mit UDP-Port, wie das Internet sie sieht. Enter kopiert sie."),
                             view_->meet.publicAddr, "Direct"};
                     r.push_back(std::move(pub));
                 }
@@ -382,315 +428,29 @@ std::vector<Card::Row> Card::rows() const {
                     }
                 }
             }
-            if (!connected && view_->guest && !view_->meet.returnCode.empty()) {
-                add(K::MyCode, tr(L"Your return code", L"Dein Antwortcode"),
-                    tr(L"The host does not answer yet. Enter copies this code: send it to the host, who pastes it under "
-                       L"\"Partner's return code\". Then both PCs open the way to each other.",
-                       L"Der Host antwortet noch nicht. Enter kopiert diesen Code: schick ihn dem Host, der ihn bei "
-                       L"„Antwortcode des Gasts“ einfügt. Dann öffnen beide PCs den Weg zueinander."));
-            }
-            if (connected) {
-                add(K::Fly, tr(L"Fly to ", L"Fliege zu ") + wide(view_->peerName.empty() ? view_->peerLead : view_->peerName),
-                    tr(L"Up over the city and down beside your partner, as when joining.",
-                       L"Über die Stadt und neben deinem Mitspieler wieder herunter, wie beim Beitreten."));
-                if (view_->commsChat) {
-                    add(K::ChatOpen, tr(L"Write a message", L"Nachricht schreiben"),
-                        tr(L"Opens the chat line (in the game: the chat key). Enter sends, Esc cancels, Ctrl+V pastes; "
-                           L"at most 180 characters.",
-                           L"Öffnet die Chat-Zeile (im Spiel: die Chat-Taste). Enter sendet, Esc bricht ab, Strg+V fügt "
-                           L"ein; höchstens 180 Zeichen."));
-                }
-                if (view_->commsPings) {
-                    add(K::PlacePing, tr(L"Place 3D ping (S10.4)", L"3D-Ping setzen (S10.4)"),
-                        tr(L"Marks the point or shared entity you are looking at for 6 s with a 3D world marker and "
-                           L"chime (hotkey: B; double-tap for Danger alert).",
-                           L"Markiert den anvisierten Punkt oder eine geteilte Entity für 6 s mit 3D-Weltmarker und "
-                           L"Ping-Ton (Taste: B; Doppel-Tipp für Gefahren-Alarm)."));
-                }
-                add(K::Vitals, tr(L"Partner vitals", L"Partner-Vitalwerte"),
-                    tr(L"Your partner's health, body-part armour and stamina (1 Hz heartbeat, instant on damage, death "
-                       L"and armour break). Their puppet stays invincible locally so hits never deduct health twice.",
-                       L"Leben, Rüstung (GTA-VI-Körperzonen) und Ausdauer deines Mitspielers (1 Hz + sofort bei "
-                       L"Schaden, Tod und Rüstungsbruch). Die Puppe bleibt lokal unverwundbar."));
-                add(K::StorySlot, view_->guest ? tr(L"Accept story copy",L"Story-Kopie annehmen") :
-                                                  tr(L"Offer story copy",L"Story-Kopie anbieten"),
-                    tr(L"Latest saved story slot. Guest backup first. Memory only, no live load.",
-                       L"Zuletzt gespeicherter Story-Slot. Vorher Gast sichern. Nur im Speicher, kein Live-Laden."));
-                if (view_->missionEnabled) {
-                    if (view_->guest && (view_->missionInvite.active || view_->missionStats.phase != MissionPhase::Idle)) {
-                        add(K::MissionFlyToHost,
-                            tr(L"Fly to host's mission", L"Zur Mission des Hosts fliegen"),
-                            tr(L"Accepts the host's mission flight invitation (S8.2/S9.5) and launches a SkyCam "
-                               L"flight straight to the host's mission start.",
-                               L"Nimmt die Missions-Flug-Einladung des Hosts (S8.2/S9.5) an und startet einen "
-                               L"SkyCam-Flug direkt zum Missionsstart des Hosts."));
-                    }
-                    if (!view_->guest) {
-                        if (view_->missionStats.phase != MissionPhase::Idle) {
-                            add(K::MissionSendInvite,
-                                tr(L"Invite partner to mission", L"Partner zur Mission einladen"),
-                                tr(L"Sends a 30-second SkyCam flight invitation to your partner for the active host "
-                                   L"mission over Ev::MissionState (28).",
-                                   L"Sendet deinem Partner eine 30-s-SkyCam-Flug-Einladung für die laufende "
-                                   L"Host-Mission über Ev::MissionState (28)."));
-                        }
-                        add(K::MissionToggleTest,
-                            view_->missionStats.phase != MissionPhase::Idle
-                                ? tr(L"End test mission (S8.2)", L"Test-Mission beenden (S8.2)")
-                                : tr(L"Start test mission (S8.2)", L"Test-Mission starten (S8.2)"),
-                            tr(L"Manually toggles a co-op mission session over Ev::MissionState (28) to test guest "
-                               L"suppression and the SkyCam mission flight invite.",
-                               L"Startet oder beendet manuell eine Koop-Test-Mission über Ev::MissionState (28), um "
-                               L"Gast-Stillhalten und die SkyCam-Flug-Einladung zu prüfen."));
-                    }
-                }
-                add(K::SaveCoopProgress, tr(L"Save co-op progress (S8.10)", L"Koop-Fortschritt speichern (S8.10)"),
-                    tr(L"Host: broadcasts a SaveCheckpoint so the guest saves its CoopProfile atomically. Guest: "
-                       L"saves mods\\Luz\\LuzLink\\profile-<role>.json without touching single-player saves.",
-                       L"Host: sendet einen Speicher-Checkpoint, damit der Gast sein CoopProfile atomar sichert. "
-                       L"Gast: sichert mods\\Luz\\LuzLink\\profile-<rolle>.json, ohne Einzelspieler-Saves anzutasten."));
-                if (view_->dlgEnabled) {
-                    add(K::DialogueTestLine, tr(L"Send test dialogue line (S8.6)", L"Test-Dialogzeile senden (S8.6)"),
-                        tr(L"Sends a sample subtitle & speech context over Ev::Dialogue (29) to verify the subtitle "
-                           L"overlay and optional puppet speech replay.",
-                           L"Sendet eine Beispiel-Dialogzeile mit Speech-Kontext über Ev::Dialogue (29), um das "
-                           L"Untertitel-Overlay und das optionale Puppen-Speech-Replay zu prüfen."));
-                }
-                // S8.1*/S8.4*/S8.7/S8.8/S8.9 story co-op actions.
-                if (view_->guest && view_->story.phase == StoryPhase::Ready && view_->storyCoopCfg.saveStaging) {
-                    add(K::StoryStageSave, tr(L"Stage host save (protected, S8.1)", L"Host-Spielstand stagen (geschützt, S8.1)"),
-                        tr(L"Writes the SHA-256-verified host story slot to staging while protecting your local saves read-only.",
-                           L"Speichert den SHA-256-geprüften Host-Story-Slot geschützt im Staging bei Schreibschutz für deine lokalen Spielstände."));
-                    add(K::StoryActivateSave,
-                        view_->storyCoopSaveActivated
-                            ? tr(L"Host save armed for load (S8.1)", L"Host-Stand aktivierungsbereit (S8.1)")
-                            : tr(L"Activate host save (backed up, S8.1)", L"Host-Stand aktivieren (mit Backup, S8.1)"),
-                        tr(L"Takes a mandatory backup of your saves, unpacks the SHA-256-verified host SARC slot and arms automatic original-save restoration.",
-                           L"Sichert zuerst zwingend deine Original-Spielstände, entpackt den SHA-256-geprüften Host-SARC-Slot und schaltet die Auto-Rückkehr scharf."));
-                }
-                if (view_->speechEnabled) {
-                    add(K::SpeechTestLine, tr(L"Send test speech line (S2.8)", L"Test-Sprachzeile senden (S2.8)"),
-                        tr(L"Sends a verified ambient speech context over Ev::Speech (12) using RAGE VI speech parameters to test puppet audio.",
-                           L"Sendet einen Ambient-Speech-Kontext über Ev::Speech (12) mit verifizierten RAGE-VI-Parametern zum Hörtest an der Puppe."));
-                }
-                if (view_->guest && view_->storyCoopStats.autosaveLocked) {
-                    add(K::StoryRestoreGuard, tr(L"Release save write guard (H10)", L"Spielstand-Schreibschutz lösen (H10)"),
-                        tr(L"Removes the temporary read-only save guard early and reports original save state.",
-                           L"Löst den temporären Spielstand-Schreibschutz vorzeitig und meldet den Originalzustand."));
-                }
-                if (view_->storyCoopStats.cutsceneMode != CutscenePlaybackMode::Idle) {
-                    add(K::StoryCutsceneSkip, tr(L"Vote to skip cutscene (S8.7)", L"Cutscene überspringen vorschlagen (S8.7)"),
-                        tr(L"Proposes or agrees to skip the active synced cutscene (mutual by default).",
-                           L"Schlägt vor oder stimmt zu, die laufende Zwischensequenz gemeinsam zu überspringen."));
-                }
-                if (!view_->guest) {
-                    add(K::StoryCutsceneToggle,
-                        view_->storyCoopStats.cutsceneMode != CutscenePlaybackMode::Idle
-                            ? tr(L"End test cutscene (S8.7)", L"Test-Cutscene beenden (S8.7)")
-                            : tr(L"Start test cutscene (S8.7)", L"Test-Cutscene starten (S8.7)"),
-                        tr(L"Starts or ends a synced cutscene over Ev::Cutscene (30) to verify curtain/lockstep and puppet release.",
-                           L"Startet oder beendet eine synchronisierte Cutscene über Ev::Cutscene (30) zum Prüfen von Blende/Lockstep und Puppenfreigabe."));
-                    add(K::StoryMarkObjective, tr(L"Sync mission objective here (S8.8)", L"Missionsziel hier setzen (S8.8)"),
-                        tr(L"Sends your waypoint (or current position) as a yellow mission objective blip to your partner.",
-                           L"Sendet deinen Wegpunkt (oder deine Position) als gelben Missions-Blip an deinen Partner."));
-                    add(K::StoryTriggerCheckpoint, tr(L"Sync checkpoint here (S8.8)", L"Checkpoint hier senden (S8.8)"),
-                        tr(L"Sends a CheckpointReset so your partner smoothly returns to this checkpoint via SkyCam.",
-                           L"Sendet ein CheckpointReset, damit dein Partner per SkyCam sauber zu diesem Checkpoint zurückkehrt."));
-                    add(K::StoryToggleSolo,
-                        view_->storyCoopStats.soloMissionActive
-                            ? tr(L"End solo-mission mode (S8.9)", L"Ein-Figuren-Mission beenden (S8.9)")
-                            : tr(L"Start solo-mission mode (S8.9)", L"Ein-Figuren-Mission starten (S8.9)"),
-                        tr(L"Marks the current mission as solo-only so the guest automatically enters the host spectator camera.",
-                           L"Markiert die aktuelle Mission als Ein-Figuren-Mission, sodass der Gast automatisch in die Zuschau-Kamera wechselt."));
-                } else {
-                    if (view_->storyCoopStats.havePrimaryObjective) {
-                        add(K::StoryFlyToObjective, tr(L"Fly to host's objective (S8.8)", L"Zum Missionsziel des Hosts fliegen (S8.8)"),
-                            tr(L"Launches a smooth SkyCam flight directly to the host's active yellow mission objective.",
-                               L"Startet einen sanften SkyCam-Flug direkt zum aktiven gelben Missionsziel des Hosts."));
-                    }
-                    add(K::StoryToggleSpectate,
-                        view_->storyCoopStats.spectating
-                            ? tr(L"Leave spectator camera → free-roam (S8.9)", L"Zuschau-Kamera verlassen → Freigang (S8.9)")
-                            : tr(L"Spectate host camera (S8.9)", L"Host-Kamera zuschauen (S8.9)"),
-                        tr(L"Switches immediately between the live host spectator camera (Msg::StorySync 16) and free-roam.",
-                           L"Wechselt jederzeit zwischen der Live-Zuschau-Kamera des Hosts (Msg::StorySync 16) und freiem Spiel."));
-                }
-                if (view_->presenceInvite.active) {
-                    const std::wstring actLabel = wide(sideActivityName(view_->presenceInvite.activity, de_));
-                    add(K::PresenceAcceptInvite,
-                        tr(L"Join partner activity: ", L"Partner-Aktivität beitreten: ") + actLabel + L" (S9.3)",
-                        tr(L"Accepts the partner's 30 s side-activity invite and flies smoothly via SkyCam to their activity.",
-                           L"Nimmt die 30-s-Nebenaktivitäts-Einladung an und fliegt per SkyCam sauber zum Partner."));
-                }
-                if (view_->presenceCfg.sideActivitiesEnabled) {
-                    add(K::PresenceCycleAct, tr(L"Side activity type (S9.3)", L"Nebenaktivität wählen (S9.3)"),
-                        tr(L"Cycles the side activity used for manual parallel start or SkyCam partner invite.",
-                           L"Wechselt die Nebenaktivität für manuellen Parallel-Start oder SkyCam-Partner-Einladung."));
-                    add(K::PresenceToggleAct,
-                        view_->presenceStats.localActivity.active
-                            ? tr(L"Finish side activity (S9.3)", L"Nebenaktivität beenden (S9.3)")
-                            : tr(L"Start parallel side activity (S9.3)", L"Parallele Nebenaktivität starten (S9.3)"),
-                        tr(L"Starts or finishes your own independent side activity without pulling your partner out of theirs.",
-                           L"Startet oder beendet deine eigene unabhängige Nebenaktivität, ohne deinen Partner aus seiner zu ziehen."));
-                    add(K::PresenceSendInvite, tr(L"Invite partner to activity (S9.3)", L"Partner zu Aktivität einladen (S9.3)"),
-                        tr(L"Sends an optional 30 s side-activity invite with your position over Ev::Presence (25).",
-                           L"Sendet eine optionale 30-s-Einladung mit deiner Position über Ev::Presence (25)."));
-                }
-                if (view_->presenceCfg.interiorsEnabled && view_->presenceCfg.portalRefreshEnabled &&
-                    (view_->presenceStats.peerInterior.inside || view_->presenceStats.localInterior.inside)) {
-                    add(K::PresenceRefreshPortal,
-                        tr(L"Refresh partner portal tracker (S9.2)", L"Partner-Portal-Tracker auffrischen (S9.2)"),
-                        tr(L"Re-pins the interior and re-applies FORCE_ROOM_FOR_ENTITY + RESET_ENTITY_ALPHA on the partner puppet.",
-                           L"Pinnt den Innenraum erneut und wendet FORCE_ROOM_FOR_ENTITY + RESET_ENTITY_ALPHA auf die Partner-Puppe an."));
-                }
-                add(K::HandsUp,
-                    view_->myHandsUp ? tr(L"Lower hands", L"Hände runter") : tr(L"Hands up (3 s)", L"Hände hoch (3 s)"),
-                    tr(L"Raises your hands on foot for 3 seconds (or lowers them early). Works with controller here or "
-                       L"with Shift+F11 on keyboard. Phone, sitting and world interactions sync automatically.",
-                       L"Hebt zu Fuß für 3 Sekunden die Hände (oder nimmt sie früher wieder herunter). Geht hier auch "
-                       L"mit Controller oder per Umschalt+F11. Telefon, Sitzen und Weltinteraktionen laufen automatisch."));
-                if (view_->intCfg.enabled) {
-                    add(K::IntGreetTest, tr(L"Greet partner (S14)", L"Partner grüßen (S14)"),
-                        tr(L"Sends Ev::Interaction::Greet (32) with wave gesture & optional voice quip (same as Q / A in LT focus).",
-                           L"Sendet Ev::Interaction::Greet (32) mit Wink-Geste & optionalem Spruch (wie Q / A im LT-Fokus)."));
-                    if (view_->intCfg.companionOrders) {
-                        add(K::IntCompanionToggle,
-                            view_->intStats.companionHolding
-                                ? tr(L"Companion: Follow me (S14)", L"Begleiter: Mir folgen (S14)")
-                                : tr(L"Companion: Wait here (S14)", L"Begleiter: Hier warten (S14)"),
-                            tr(L"Sends Ev::Interaction::CompanionHold (32) to pause or resume autonomous 20 m companion following (fakepeer).",
-                               L"Sendet Ev::Interaction::CompanionHold (32), um das 20-m-Nachlaufen im Begleiter-fakepeer zu pausieren oder fortzusetzen."));
-                    }
-                }
-                if (view_->mapUiCfg.enabled) {
-                    add(K::MapUiFollowPartner,
-                        view_->mapUiHud.followActive
-                            ? tr(L"Stop live partner waypoint (S16)", L"Partner-Verfolgung beenden (S16)")
-                            : tr(L"Waypoint on partner (live follow) (S16)", L"Wegpunkt auf Partner (live folgen) (S16)"),
-                        tr(L"Sets your GPS waypoint onto your partner and refreshes it automatically as they move (stops on arrival). Also available via 1-click on the partner dot on the pause map.",
-                           L"Setzt deinen GPS-Wegpunkt direkt auf deinen Partner und zieht ihn live nach (stoppt bei Ankunft). Auch per 1-Klick auf den Partner-Punkt in der Pause-Karte."));
-                    if (view_->mapUiHud.peerWpActive || view_->commsPeerWaypoint) {
-                        add(K::MapUiAdoptPeerWp,
-                            tr(L"Adopt partner waypoint (S16)", L"Partner-Wegpunkt übernehmen (S16)"),
-                            tr(L"Copies your partner's independent waypoint onto your GPS route without overwriting theirs. Also available via 1-click on their waypoint dot on the pause map.",
-                               L"Übernimmt das unabhängige Ziel deines Partners als deine GPS-Route, ohne seines zu überschreiben. Auch per 1-Klick auf seinen Ziel-Punkt in der Pause-Karte."));
-                    }
-                }
-                if (view_->phoneTrade.enabled) {
-                    add(K::PhoneTradeOpen, tr(L"Open LuzLink Smartphone App (S15)", L"LuzLink Handy-App öffnen (S15)"),
-                        tr(L"Opens the 3-tab in-phone app directly (BuckMe Co-op bank & cash transfers, weapons with attachments & ammo escrow, plus quick LuzMenu/F4 shortcuts).",
-                           L"Öffnet die 3-Tab-Handy-App direkt (BuckMe-Koop-Überweisungen & Bargeld, Waffen inkl. Aufsätzen & Munition mit Treuhand sowie Schnellzugriff auf LuzMenu/F4)."));
-                }
-                if (view_->vehSameVehicle || view_->vehSwapPhase != SwapPhase::Idle) {
-                    add(K::DriverSwap,
-                        view_->vehSwapPhase == SwapPhase::IncomingAsk
-                            ? tr(L"Accept driver swap", L"Fahrersitz-Tausch annehmen")
-                            : tr(L"Swap driver seat", L"Fahrersitz tauschen"),
-                        tr(L"Cooperatively swaps driver and passenger seats inside the current shared vehicle and "
-                           L"transfers S3.1 vehicle ownership seamlessly while keeping the engine running.",
-                           L"Tauscht Fahrer- und Beifahrersitz kooperativ im aktuellen geteilten Fahrzeug und "
-                           L"übergibt den S3.1-Fahrzeugbesitz nahtlos bei laufendem Motor."));
-                }
-                if (view_->vehPersonalEnabled) {
-                    add(K::SavePersonalVeh, tr(L"Save current vehicle", L"Aktuelles Auto merken"),
-                        tr(L"Saves your current vehicle (64-bit model + all S4.4 mod items, preset & dirt) locally to "
-                           L"personal-vehicle.ini and marks it as your protected S4.9 personal vehicle.",
-                           L"Speichert dein aktuelles Fahrzeug (64-Bit-Modell + alle S4.4-Mod-Items, Preset & Schmutz) "
-                           L"lokal in personal-vehicle.ini und markiert es als dein geschütztes S4.9-Privatfahrzeug."));
-                    if (view_->vehHasSavedPersonal) {
-                        add(K::SummonPersonalVeh, tr(L"Summon personal vehicle", L"Eigenes Fahrzeug rufen"),
-                            tr(L"Spawns your saved tuned personal vehicle beside you on solid ground and shares it with "
-                               L"your partner via S3.1/S4.4.",
-                               L"Stellt dein gespeichertes getuntes Privatfahrzeug neben dir auf sicherem Boden bereit "
-                               L"und teilt es über S3.1/S4.4 mit deinem Partner."));
-                    }
-                    add(K::PersonalVehAccess, tr(L"Personal vehicle access", L"Privatfahrzeug-Zugriff"),
-                        tr(L"Controls whether your partner can drive your personal vehicle (Everyone), only ride along "
-                           L"(Passengers only) or has doors locked (Locked).",
-                           L"Legt fest, ob dein Partner dein Privatfahrzeug fahren darf (Alle), nur mitfahren darf "
-                           L"(Nur Beifahrer) oder ausgesperrt ist (Gesperrt)."));
-                }
-                if (view_->robEnabled && view_->robStats.phase == RobberyPhase::LootReady) {
-                    add(K::RobberyClaimLoot, tr(L"Claim register loot", L"Kassen-Beute nehmen"),
-                        tr(L"Claims the ready store robbery cash via the host so both players receive their agreed "
-                           L"split atomically without double-looting.",
-                           L"Fordert die bereite Kassen-Beute über den Host an, damit beide Spieler ihren "
-                           L"vereinbarten Anteil atomar ohne Doppel-Beute erhalten."));
-                }
-                if (view_->econEnabled) {
-                    if (view_->econCashTransfers) {
-                        add(K::EconSendCash, tr(L"Send $500 to partner", L"500 $ an Partner senden"),
-                            tr(L"Transfers $500 atomically to your partner over Ev::Economy (24) with rollback if "
-                               L"rejected or timed out.",
-                               L"Überweist deinem Partner atomar 500 $ über Ev::Economy (24) mit Rückbuchung bei "
-                               L"Ablehnung oder Timeout."));
-                    }
-                    if (view_->econProperties) {
-                        if (view_->econPendingInvite.active && !view_->econPendingInvite.outgoing) {
-                            add(K::EconAcceptInvite, tr(L"Accept property invite", L"Immobilien-Einladung annehmen"),
-                                tr(L"Accepts your partner's safehouse or garage invitation and moves you to its entrance.",
-                                   L"Nimmt die Unterkunfts- oder Garagen-Einladung deines Partners an und bringt dich zum Eingang."));
-                        }
-                        add(K::EconRegisterProp, tr(L"Register safehouse / garage", L"Unterkunft / Garage teilen"),
-                            tr(L"Registers your current interior or location as a shared co-op safehouse/garage.",
-                               L"Registriert deinen aktuellen Innenraum oder Standort als geteilte Koop-Unterkunft/Garage."));
-                        add(K::EconInviteProp, tr(L"Invite partner to property", L"Partner in Unterkunft einladen"),
-                            tr(L"Sends a 30 s invitation to your active safehouse or garage over Ev::Economy (24).",
-                               L"Sendet eine 30-s-Einladung in deine aktive Unterkunft oder Garage über Ev::Economy (24)."));
-                        add(K::EconSaveGarage, tr(L"Save car to garage slot", L"Auto in Garagen-Slot sichern"),
-                            tr(L"Stores your current vehicle into your co-op profile garage (up to 4 slots).",
-                               L"Speichert dein aktuelles Fahrzeug in deiner Koop-Profil-Garage (bis zu 4 Plätze)."));
-                    }
-                    if (view_->econInventory) {
-                        add(K::EconUseSnack, tr(L"Use snack (+25 HP)", L"Snack essen (+25 LP)"),
-                            tr(L"Consumes one Snack from your co-op inventory (S7.7) to restore 25 health.",
-                               L"Verbraucht einen Snack aus deinem Koop-Inventar (S7.7) für +25 Lebenspunkte."));
-                        add(K::EconGiveMedkit, tr(L"Give medkit to partner", L"Medkit an Partner geben"),
-                            tr(L"Sends 1 Medkit from your co-op inventory to your partner over Ev::Economy (24).",
-                               L"Übergibt 1 Medkit aus deinem Koop-Inventar über Ev::Economy (24) an deinen Partner."));
-                    }
-                }
-                if (view_->shopShops) {
-                    add(K::ShopBuySnack, tr(L"Quick shop: snacks ($100)", L"Schnell-Kiosk: Snacks (100 $)"),
-                        tr(L"F4 fallback (F8): restores full health and deducts $100 via LuzHook currency_cash.",
-                           L"F4-Fallback (F8): füllt Leben voll auf und bucht 100 $ über LuzHook currency_cash ab."));
-                    add(K::ShopBuyAmmo, tr(L"Quick gun shop: +120 ammo ($150)", L"Schnell-Waffenladen: +120 Munition (150 $)"),
-                        tr(L"F4 fallback (F8): adds 120 rounds to your held weapon and syncs purchase over Ev::Economy (24).",
-                           L"F4-Fallback (F8): lädt +120 Schuss für deine aktuelle Waffe nach und meldet den Kauf über Ev::Economy (24)."));
-                    add(K::ShopBuyArmour, tr(L"Quick gun shop: body armour ($250)", L"Schnell-Waffenladen: Schutzweste (250 $)"),
-                        tr(L"F4 fallback (F8): equips 100% GTA VI torso body armour and deducts $250.",
-                           L"F4-Fallback (F8): legt 100 % GTA-VI-Torso-Schutzweste an und bucht 250 $ ab."));
-                }
-                if (view_->shopWorkshops) {
-                    add(K::ShopRepairVeh, tr(L"Workshop: repair vehicle ($250)", L"Werkstatt: Auto reparieren (250 $)"),
-                        tr(L"Repairs your current vehicle (SET_VEHICLE_FIXED) and syncs the repair immediately to your partner.",
-                           L"Repariert dein aktuelles Fahrzeug (SET_VEHICLE_FIXED) und synchronisiert die Reparatur sofort zum Partner."));
-                    add(K::ShopWashVeh, tr(L"Workshop: wash vehicle ($50)", L"Werkstatt: Auto waschen (50 $)"),
-                        tr(L"Cleans your current vehicle (dirt 0.0) and syncs the wash immediately to your partner.",
-                           L"Wäscht dein aktuelles Fahrzeug (Schmutz 0,0) und synchronisiert die Wäsche sofort zum Partner."));
-                }
-                if (view_->shopSafehouses) {
-                    add(K::ShopToggleSleep,
-                        view_->shopStats.sleepLocalAsked
-                            ? tr(L"Cancel sleep request", L"Schlafen-Anfrage abbrechen")
-                            : (view_->shopStats.sleepPeerAsked
-                                   ? tr(L"Confirm co-op sleep (+6 h)", L"Koop-Schlafen zustimmen (+6 Std.)")
-                                   : tr(L"Ask partner to sleep (+6 h)", L"Gemeinsam schlafen (+6 Std.)")),
-                        tr(L"Advances the host world clock by +6 hours only once both players agree (S7.6).",
-                           L"Stellt die Host-Weltuhr nur dann um +6 Stunden vor, wenn beide Spieler zustimmen (S7.6)."));
-                    add(K::ShopGarageCycle, tr(L"Garage slot (1–4)", L"Garagen-Platz (1–4)"),
-                        tr(L"Selects the active slot in your 4-slot personal garage (mods\\Luz\\LuzLink\\garage.ini).",
-                           L"Wählt den aktiven Platz in deiner 4-Platz-Garage (mods\\Luz\\LuzLink\\garage.ini)."));
-                    add(K::ShopGarageSave, tr(L"Save car to active garage slot", L"Auto auf aktiven Platz sichern"),
-                        tr(L"Saves your current tuned vehicle (64-bit model + all S4.4 mod items) to the chosen garage slot.",
-                           L"Speichert dein aktuelles getuntes Fahrzeug (64-Bit-Modell + alle S4.4-Mod-Items) auf den gewählten Platz."));
-                    if (view_->shopGarageOccupied[view_->shopGarageSlot]) {
-                        add(K::ShopGarageSummon, tr(L"Summon active garage vehicle", L"Garagen-Fahrzeug rufen"),
-                            tr(L"Spawns the tuned vehicle from your selected garage slot beside you and shares it via S3.1.",
-                               L"Stellt das getunte Fahrzeug aus dem gewählten Garagen-Platz neben dir bereit und teilt es über S3.1."));
-                    }
-                }
-            }
+            add(K::Leave, view_->guest ? tr(L"Cancel", L"Abbrechen") : tr(L"Close the room", L"Raum schließen"),
+                tr(L"Stops waiting. Nothing stays open.", L"Hört auf zu warten. Nichts bleibt offen."));
+        } else {
+            add(K::Header, tr(L"Your partner", L"Dein Mitspieler"), L"");
+            add(K::Partner, tr(L"Partner", L"Mitspieler"),
+                tr(L"Who is on the other end. More in the Co-op tab: missions, cars, money and shops.",
+                   L"Wer am anderen Ende ist. Mehr im Tab Koop: Missionen, Autos, Geld und Läden."));
+            add(K::Vitals, tr(L"Health", L"Gesundheit"),
+                tr(L"Your partner's health, body-part armour and stamina.",
+                   L"Leben, Rüstung und Ausdauer deines Mitspielers."));
+            add(K::Fly, tr(L"Fly to ", L"Fliege zu ") + wide(view_->peerName.empty() ? view_->peerLead : view_->peerName),
+                tr(L"Up over the city and down beside your partner, as when joining.",
+                   L"Über die Stadt und neben deinem Mitspieler wieder herunter, wie beim Beitreten."));
+            if (view_->commsChat)
+                add(K::ChatOpen, tr(L"Write a message", L"Nachricht schreiben"),
+                    tr(L"Opens the chat line (in the game: the chat key). Enter sends, Esc cancels, Ctrl+V pastes; "
+                       L"at most 180 characters.",
+                       L"Öffnet die Chat-Zeile (im Spiel: die Chat-Taste). Enter sendet, Esc bricht ab, Strg+V fügt "
+                       L"ein; höchstens 180 Zeichen."));
+            if (view_->commsPings)
+                add(K::PlacePing, tr(L"Place a ping", L"Ping setzen"),
+                    tr(L"Marks the point you look at for 6 s (key: B; twice for danger).",
+                       L"Markiert den anvisierten Punkt für 6 s (Taste: B; zweimal für Gefahr)."));
             if (connected && view_->myRole) {
                 add(K::Roles, tr(L"Leads", L"Figuren"),
                     tr(L"The host keeps the lead they play; the guest becomes the other. During the session nobody "
@@ -714,36 +474,282 @@ std::vector<Card::Row> Card::rows() const {
                 tr(L"Ends the session for both. The other player sees it at once.",
                    L"Beendet die Sitzung für beide. Der andere sieht es sofort."));
         }
-        add(K::Header, tr(L"Presentation (S11.2 / S11.3)", L"Präsentation (S11.2 / S11.3)"), L"");
-        add(K::PreviewSkyCam, tr(L"Preview SkyCam FX & audio (S11.2)", L"SkyCam-Effekt & Ton testen (S11.2)"),
-            tr(L"Runs a 3-hop SkyCam flight above your current spot to preview the switch colour grade, hop flashes and "
-               L"synthesized whoosh audio (also works offline).",
-               L"Startet einen 3-Sprung-SkyCam-Flug über deiner Position, um Wechselfilter, Hop-Lichtimpulse und "
-               L"Whoosh-Ton direkt zu prüfen (funktioniert auch offline)."));
-        add(K::PreviewTransition, tr(L"Preview smooth transition (S11.3)", L"Sanften Übergang testen (S11.3)"),
-            tr(L"Cycles through smooth Revive, Checkpoint and Disconnect fade transitions (plus puppet alpha fade-in if "
-               L"active).",
-               L"Wechselt reihum durch die sanften Wiederbelebungs-, Checkpoint- und Trennungs-Übergänge (inkl. "
-               L"Puppen-Alpha-Einblenden)."));
-        if (!view_->session || !view_->guest) {
-            add(K::Header, tr(L"Your addresses", L"Deine Adressen"), L"");
-            for (const auto& a : view_->addresses) {
-                Row row{K::Address, wide(a.kind), L"", a.text, a.kind};
-                row.help = a.kind == "Tailscale"
-                               ? tr(L"Over the internet without opening a port: both need Tailscale. Enter copies it.",
-                                    L"Übers Internet ohne Portfreigabe: beide brauchen Tailscale. Enter kopiert sie.")
-                           : a.kind == "LAN"
-                               ? tr(L"For a PC in the same network. Over the internet the host's router has to "
-                                    L"forward this UDP port. Enter copies it.",
-                                    L"Für einen PC im selben Netz. Übers Internet muss der Router des Hosts diesen "
-                                    L"UDP-Port weiterleiten. Enter kopiert sie.")
-                               : tr(L"Another network adapter (VPN or virtual). Enter copies it.",
-                                    L"Ein anderer Netzadapter (VPN oder virtuell). Enter kopiert sie.");
-                r.push_back(row);
-            }
-            if (view_->addresses.empty()) add(K::Header, tr(L"No network found", L"Kein Netz gefunden"), L"");
-        }
     } else if (tab_ == 1) {
+        if (!connected) {
+            add(K::Header, tr(L"Not connected yet", L"Noch nicht verbunden"), L"");
+            add(K::Header, tr(L"Missions, cars, money and shops appear here once your partner is in.",
+                              L"Missionen, Autos, Geld und Läden erscheinen hier, sobald dein Mitspieler da ist."),
+                L"");
+        } else {
+            add(K::Header, tr(L"Story & missions", L"Story & Missionen"), L"");
+            add(K::StorySlot, view_->guest ? tr(L"Accept story copy",L"Story-Kopie annehmen") :
+                                              tr(L"Offer story copy",L"Story-Kopie anbieten"),
+                tr(L"Latest saved story slot. Guest backup first. Memory only, no live load.",
+                   L"Zuletzt gespeicherter Story-Slot. Vorher Gast sichern. Nur im Speicher, kein Live-Laden."));
+            if (view_->missionEnabled) {
+                if (view_->guest && (view_->missionInvite.active || view_->missionStats.phase != MissionPhase::Idle)) {
+                    add(K::MissionFlyToHost,
+                        tr(L"Fly to host's mission", L"Zur Mission des Hosts fliegen"),
+                        tr(L"Accepts the host's mission flight invitation (S8.2/S9.5) and launches a SkyCam "
+                           L"flight straight to the host's mission start.",
+                           L"Nimmt die Missions-Flug-Einladung des Hosts (S8.2/S9.5) an und startet einen "
+                           L"SkyCam-Flug direkt zum Missionsstart des Hosts."));
+                    if (view_->missionInvite.active) {
+                        add(K::MissionDeclineInvite, tr(L"Decline mission invite", L"Missions-Einladung ablehnen"),
+                            tr(L"Stay where you are. The host is told right away.",
+                               L"Du bleibst, wo du bist. Der Host erfährt es sofort."));
+                    }
+                }
+                if (!view_->guest) {
+                    if (view_->missionStats.phase != MissionPhase::Idle) {
+                        add(K::MissionSendInvite,
+                            tr(L"Invite partner to mission", L"Partner zur Mission einladen"),
+                            tr(L"Sends a 30-second SkyCam flight invitation to your partner for the active host "
+                               L"mission over Ev::MissionState (28).",
+                               L"Sendet deinem Partner eine 30-s-SkyCam-Flug-Einladung für die laufende "
+                               L"Host-Mission über Ev::MissionState (28)."));
+                    }
+                }
+            }
+            add(K::SaveCoopProgress, tr(L"Save co-op progress (S8.10)", L"Koop-Fortschritt speichern (S8.10)"),
+                tr(L"Host: broadcasts a SaveCheckpoint so the guest saves its CoopProfile atomically. Guest: "
+                   L"saves mods\\Luz\\LuzLink\\profile-<role>.json without touching single-player saves.",
+                   L"Host: sendet einen Speicher-Checkpoint, damit der Gast sein CoopProfile atomar sichert. "
+                   L"Gast: sichert mods\\Luz\\LuzLink\\profile-<rolle>.json, ohne Einzelspieler-Saves anzutasten."));
+            // S8.1*/S8.4*/S8.7/S8.8/S8.9 story co-op actions.
+            if (view_->guest && view_->story.phase == StoryPhase::Ready && view_->storyCoopCfg.saveStaging) {
+                add(K::StoryStageSave, tr(L"Stage host save (protected, S8.1)", L"Host-Spielstand stagen (geschützt, S8.1)"),
+                    tr(L"Writes the SHA-256-verified host story slot to staging while protecting your local saves read-only.",
+                       L"Speichert den SHA-256-geprüften Host-Story-Slot geschützt im Staging bei Schreibschutz für deine lokalen Spielstände."));
+                add(K::StoryActivateSave,
+                    view_->storyCoopSaveActivated
+                        ? tr(L"Host save armed for load (S8.1)", L"Host-Stand aktivierungsbereit (S8.1)")
+                        : tr(L"Activate host save (backed up, S8.1)", L"Host-Stand aktivieren (mit Backup, S8.1)"),
+                    tr(L"Takes a mandatory backup of your saves, unpacks the SHA-256-verified host SARC slot and arms automatic original-save restoration.",
+                       L"Sichert zuerst zwingend deine Original-Spielstände, entpackt den SHA-256-geprüften Host-SARC-Slot und schaltet die Auto-Rückkehr scharf."));
+            }
+            if (view_->guest && view_->storyCoopStats.autosaveLocked) {
+                add(K::StoryRestoreGuard, tr(L"Release save write guard (H10)", L"Spielstand-Schreibschutz lösen (H10)"),
+                    tr(L"Removes the temporary read-only save guard early and reports original save state.",
+                       L"Löst den temporären Spielstand-Schreibschutz vorzeitig und meldet den Originalzustand."));
+            }
+            if (view_->storyCoopStats.cutsceneMode != CutscenePlaybackMode::Idle) {
+                add(K::StoryCutsceneSkip, tr(L"Vote to skip cutscene (S8.7)", L"Cutscene überspringen vorschlagen (S8.7)"),
+                    tr(L"Proposes or agrees to skip the active synced cutscene (mutual by default).",
+                       L"Schlägt vor oder stimmt zu, die laufende Zwischensequenz gemeinsam zu überspringen."));
+            }
+            if (!view_->guest) {
+                add(K::StoryMarkObjective, tr(L"Sync mission objective here (S8.8)", L"Missionsziel hier setzen (S8.8)"),
+                    tr(L"Sends your waypoint (or current position) as a yellow mission objective blip to your partner.",
+                       L"Sendet deinen Wegpunkt (oder deine Position) als gelben Missions-Blip an deinen Partner."));
+                add(K::StoryTriggerCheckpoint, tr(L"Sync checkpoint here (S8.8)", L"Checkpoint hier senden (S8.8)"),
+                    tr(L"Sends a CheckpointReset so your partner smoothly returns to this checkpoint via SkyCam.",
+                       L"Sendet ein CheckpointReset, damit dein Partner per SkyCam sauber zu diesem Checkpoint zurückkehrt."));
+                add(K::StoryToggleSolo,
+                    view_->storyCoopStats.soloMissionActive
+                        ? tr(L"End solo-mission mode (S8.9)", L"Ein-Figuren-Mission beenden (S8.9)")
+                        : tr(L"Start solo-mission mode (S8.9)", L"Ein-Figuren-Mission starten (S8.9)"),
+                    tr(L"Marks the current mission as solo-only so the guest automatically enters the host spectator camera.",
+                       L"Markiert die aktuelle Mission als Ein-Figuren-Mission, sodass der Gast automatisch in die Zuschau-Kamera wechselt."));
+            } else {
+                if (view_->storyCoopStats.havePrimaryObjective) {
+                    add(K::StoryFlyToObjective, tr(L"Fly to host's objective (S8.8)", L"Zum Missionsziel des Hosts fliegen (S8.8)"),
+                        tr(L"Launches a smooth SkyCam flight directly to the host's active yellow mission objective.",
+                           L"Startet einen sanften SkyCam-Flug direkt zum aktiven gelben Missionsziel des Hosts."));
+                }
+                add(K::StoryToggleSpectate,
+                    view_->storyCoopStats.spectating
+                        ? tr(L"Leave spectator camera → free-roam (S8.9)", L"Zuschau-Kamera verlassen → Freigang (S8.9)")
+                        : tr(L"Spectate host camera (S8.9)", L"Host-Kamera zuschauen (S8.9)"),
+                    tr(L"Switches immediately between the live host spectator camera (Msg::StorySync 16) and free-roam.",
+                       L"Wechselt jederzeit zwischen der Live-Zuschau-Kamera des Hosts (Msg::StorySync 16) und freiem Spiel."));
+            }
+            add(K::Header, tr(L"Activities & map", L"Aktivitäten & Karte"), L"");
+            if (view_->presenceInvite.active) {
+                const std::wstring actLabel = wide(sideActivityName(view_->presenceInvite.activity, de_));
+                add(K::PresenceAcceptInvite,
+                    tr(L"Join partner activity: ", L"Partner-Aktivität beitreten: ") + actLabel + L" (S9.3)",
+                    tr(L"Accepts the partner's 30 s side-activity invite and flies smoothly via SkyCam to their activity.",
+                       L"Nimmt die 30-s-Nebenaktivitäts-Einladung an und fliegt per SkyCam sauber zum Partner."));
+                add(K::PresenceDeclineInvite, tr(L"Decline activity invite", L"Aktivitäts-Einladung ablehnen"),
+                    tr(L"Tells your partner no right away instead of letting the invite run out.",
+                       L"Sagt deinem Partner sofort ab, statt die Einladung auslaufen zu lassen."));
+            }
+            if (view_->presenceCfg.sideActivitiesEnabled) {
+                add(K::PresenceCycleAct, tr(L"Side activity type (S9.3)", L"Nebenaktivität wählen (S9.3)"),
+                    tr(L"Cycles the side activity used for manual parallel start or SkyCam partner invite.",
+                       L"Wechselt die Nebenaktivität für manuellen Parallel-Start oder SkyCam-Partner-Einladung."));
+                add(K::PresenceToggleAct,
+                    view_->presenceStats.localActivity.active
+                        ? tr(L"Finish side activity (S9.3)", L"Nebenaktivität beenden (S9.3)")
+                        : tr(L"Start parallel side activity (S9.3)", L"Parallele Nebenaktivität starten (S9.3)"),
+                    tr(L"Starts or finishes your own independent side activity without pulling your partner out of theirs.",
+                       L"Startet oder beendet deine eigene unabhängige Nebenaktivität, ohne deinen Partner aus seiner zu ziehen."));
+                add(K::PresenceSendInvite, tr(L"Invite partner to activity (S9.3)", L"Partner zu Aktivität einladen (S9.3)"),
+                    tr(L"Sends an optional 30 s side-activity invite with your position over Ev::Presence (25).",
+                       L"Sendet eine optionale 30-s-Einladung mit deiner Position über Ev::Presence (25)."));
+            }
+            if (view_->presenceCfg.interiorsEnabled && view_->presenceCfg.portalRefreshEnabled &&
+                (view_->presenceStats.peerInterior.inside || view_->presenceStats.localInterior.inside)) {
+                add(K::PresenceRefreshPortal,
+                    tr(L"Refresh partner portal tracker (S9.2)", L"Partner-Portal-Tracker auffrischen (S9.2)"),
+                    tr(L"Re-pins the interior and re-applies FORCE_ROOM_FOR_ENTITY + RESET_ENTITY_ALPHA on the partner puppet.",
+                       L"Pinnt den Innenraum erneut und wendet FORCE_ROOM_FOR_ENTITY + RESET_ENTITY_ALPHA auf die Partner-Puppe an."));
+            }
+            add(K::HandsUp,
+                view_->myHandsUp ? tr(L"Lower hands", L"Hände runter") : tr(L"Hands up (3 s)", L"Hände hoch (3 s)"),
+                tr(L"Raises your hands on foot for 3 seconds (or lowers them early). Works with controller here or "
+                   L"with Shift+F11 on keyboard. Phone, sitting and world interactions sync automatically.",
+                   L"Hebt zu Fuß für 3 Sekunden die Hände (oder nimmt sie früher wieder herunter). Geht hier auch "
+                   L"mit Controller oder per Umschalt+F11. Telefon, Sitzen und Weltinteraktionen laufen automatisch."));
+            if (view_->intCfg.enabled) {
+                add(K::IntGreetTest, tr(L"Greet partner (S14)", L"Partner grüßen (S14)"),
+                    tr(L"Sends Ev::Interaction::Greet (32) with wave gesture & optional voice quip (same as Q / A in LT focus).",
+                       L"Sendet Ev::Interaction::Greet (32) mit Wink-Geste & optionalem Spruch (wie Q / A im LT-Fokus)."));
+                if (view_->intCfg.companionOrders) {
+                    add(K::IntCompanionToggle,
+                        view_->intStats.companionHolding
+                            ? tr(L"Companion: Follow me (S14)", L"Begleiter: Mir folgen (S14)")
+                            : tr(L"Companion: Wait here (S14)", L"Begleiter: Hier warten (S14)"),
+                        tr(L"Sends Ev::Interaction::CompanionHold (32) to pause or resume autonomous 20 m companion following (fakepeer).",
+                           L"Sendet Ev::Interaction::CompanionHold (32), um das 20-m-Nachlaufen im Begleiter-fakepeer zu pausieren oder fortzusetzen."));
+                }
+            }
+            if (view_->mapUiCfg.enabled) {
+                add(K::MapUiFollowPartner,
+                    view_->mapUiHud.followActive
+                        ? tr(L"Stop live partner waypoint (S16)", L"Partner-Verfolgung beenden (S16)")
+                        : tr(L"Waypoint on partner (live follow) (S16)", L"Wegpunkt auf Partner (live folgen) (S16)"),
+                    tr(L"Sets your GPS waypoint onto your partner and refreshes it automatically as they move (stops on arrival). Also available via 1-click on the partner dot on the pause map.",
+                       L"Setzt deinen GPS-Wegpunkt direkt auf deinen Partner und zieht ihn live nach (stoppt bei Ankunft). Auch per 1-Klick auf den Partner-Punkt in der Pause-Karte."));
+                if (view_->mapUiHud.peerWpActive || view_->commsPeerWaypoint) {
+                    add(K::MapUiAdoptPeerWp,
+                        tr(L"Adopt partner waypoint (S16)", L"Partner-Wegpunkt übernehmen (S16)"),
+                        tr(L"Copies your partner's independent waypoint onto your GPS route without overwriting theirs. Also available via 1-click on their waypoint dot on the pause map.",
+                           L"Übernimmt das unabhängige Ziel deines Partners als deine GPS-Route, ohne seines zu überschreiben. Auch per 1-Klick auf seinen Ziel-Punkt in der Pause-Karte."));
+                }
+            }
+            if (view_->phoneTrade.enabled) {
+                add(K::PhoneTradeOpen, tr(L"Open LuzLink Smartphone App (S15)", L"LuzLink Handy-App öffnen (S15)"),
+                    tr(L"Opens the 3-tab in-phone app directly (BuckMe Co-op bank & cash transfers, weapons with attachments & ammo escrow, plus quick LuzMenu/F4 shortcuts).",
+                       L"Öffnet die 3-Tab-Handy-App direkt (BuckMe-Koop-Überweisungen & Bargeld, Waffen inkl. Aufsätzen & Munition mit Treuhand sowie Schnellzugriff auf LuzMenu/F4)."));
+            }
+            add(K::Header, tr(L"Cars", L"Fahrzeuge"), L"");
+            if (view_->vehSameVehicle || view_->vehSwapPhase != SwapPhase::Idle) {
+                add(K::DriverSwap,
+                    view_->vehSwapPhase == SwapPhase::IncomingAsk
+                        ? tr(L"Accept driver swap", L"Fahrersitz-Tausch annehmen")
+                        : tr(L"Swap driver seat", L"Fahrersitz tauschen"),
+                    tr(L"Cooperatively swaps driver and passenger seats inside the current shared vehicle and "
+                       L"transfers S3.1 vehicle ownership seamlessly while keeping the engine running.",
+                       L"Tauscht Fahrer- und Beifahrersitz kooperativ im aktuellen geteilten Fahrzeug und "
+                       L"übergibt den S3.1-Fahrzeugbesitz nahtlos bei laufendem Motor."));
+            }
+            if (view_->vehPersonalEnabled) {
+                add(K::SavePersonalVeh, tr(L"Save current vehicle", L"Aktuelles Auto merken"),
+                    tr(L"Saves your current vehicle (64-bit model + all S4.4 mod items, preset & dirt) locally to "
+                       L"personal-vehicle.ini and marks it as your protected S4.9 personal vehicle.",
+                       L"Speichert dein aktuelles Fahrzeug (64-Bit-Modell + alle S4.4-Mod-Items, Preset & Schmutz) "
+                       L"lokal in personal-vehicle.ini und markiert es als dein geschütztes S4.9-Privatfahrzeug."));
+                if (view_->vehHasSavedPersonal) {
+                    add(K::SummonPersonalVeh, tr(L"Summon personal vehicle", L"Eigenes Fahrzeug rufen"),
+                        tr(L"Spawns your saved tuned personal vehicle beside you on solid ground and shares it with "
+                           L"your partner via S3.1/S4.4.",
+                           L"Stellt dein gespeichertes getuntes Privatfahrzeug neben dir auf sicherem Boden bereit "
+                           L"und teilt es über S3.1/S4.4 mit deinem Partner."));
+                }
+                add(K::PersonalVehAccess, tr(L"Personal vehicle access", L"Privatfahrzeug-Zugriff"),
+                    tr(L"Controls whether your partner can drive your personal vehicle (Everyone), only ride along "
+                       L"(Passengers only) or has doors locked (Locked).",
+                       L"Legt fest, ob dein Partner dein Privatfahrzeug fahren darf (Alle), nur mitfahren darf "
+                       L"(Nur Beifahrer) oder ausgesperrt ist (Gesperrt)."));
+            }
+            add(K::Header, tr(L"Money & shops", L"Geld & Läden"), L"");
+            if (view_->robEnabled && view_->robStats.phase == RobberyPhase::LootReady) {
+                add(K::RobberyClaimLoot, tr(L"Claim register loot", L"Kassen-Beute nehmen"),
+                    tr(L"Claims the ready store robbery cash via the host so both players receive their agreed "
+                       L"split atomically without double-looting.",
+                       L"Fordert die bereite Kassen-Beute über den Host an, damit beide Spieler ihren "
+                       L"vereinbarten Anteil atomar ohne Doppel-Beute erhalten."));
+            }
+            if (view_->econEnabled) {
+                if (view_->econCashTransfers) {
+                    add(K::EconSendCash, tr(L"Send $500 to partner", L"500 $ an Partner senden"),
+                        tr(L"Transfers $500 atomically to your partner over Ev::Economy (24) with rollback if "
+                           L"rejected or timed out.",
+                           L"Überweist deinem Partner atomar 500 $ über Ev::Economy (24) mit Rückbuchung bei "
+                           L"Ablehnung oder Timeout."));
+                }
+                if (view_->econProperties) {
+                    if (view_->econPendingInvite.active && !view_->econPendingInvite.outgoing) {
+                        add(K::EconAcceptInvite, tr(L"Accept property invite", L"Immobilien-Einladung annehmen"),
+                            tr(L"Accepts your partner's safehouse or garage invitation and moves you to its entrance.",
+                               L"Nimmt die Unterkunfts- oder Garagen-Einladung deines Partners an und bringt dich zum Eingang."));
+                        add(K::EconDeclineInvite, tr(L"Decline property invite", L"Immobilien-Einladung ablehnen"),
+                            tr(L"Tells your partner no right away instead of letting the invite run out.",
+                               L"Sagt deinem Partner sofort ab, statt die Einladung auslaufen zu lassen."));
+                    }
+                    add(K::EconRegisterProp, tr(L"Register safehouse / garage", L"Unterkunft / Garage teilen"),
+                        tr(L"Registers your current interior or location as a shared co-op safehouse/garage.",
+                           L"Registriert deinen aktuellen Innenraum oder Standort als geteilte Koop-Unterkunft/Garage."));
+                    add(K::EconInviteProp, tr(L"Invite partner to property", L"Partner in Unterkunft einladen"),
+                        tr(L"Sends a 30 s invitation to your active safehouse or garage over Ev::Economy (24).",
+                           L"Sendet eine 30-s-Einladung in deine aktive Unterkunft oder Garage über Ev::Economy (24)."));
+                    add(K::EconSaveGarage, tr(L"Save car to garage slot", L"Auto in Garagen-Slot sichern"),
+                        tr(L"Stores your current vehicle into your co-op profile garage (up to 4 slots).",
+                           L"Speichert dein aktuelles Fahrzeug in deiner Koop-Profil-Garage (bis zu 4 Plätze)."));
+                }
+                if (view_->econInventory) {
+                    add(K::EconUseSnack, tr(L"Use snack (+25 HP)", L"Snack essen (+25 LP)"),
+                        tr(L"Consumes one Snack from your co-op inventory (S7.7) to restore 25 health.",
+                           L"Verbraucht einen Snack aus deinem Koop-Inventar (S7.7) für +25 Lebenspunkte."));
+                    add(K::EconGiveMedkit, tr(L"Give medkit to partner", L"Medkit an Partner geben"),
+                        tr(L"Sends 1 Medkit from your co-op inventory to your partner over Ev::Economy (24).",
+                           L"Übergibt 1 Medkit aus deinem Koop-Inventar über Ev::Economy (24) an deinen Partner."));
+                }
+            }
+            if (view_->shopShops) {
+                add(K::ShopBuySnack, tr(L"Quick shop: snacks ($100)", L"Schnell-Kiosk: Snacks (100 $)"),
+                    tr(L"F4 fallback (F8): restores full health and deducts $100 via LuzHook currency_cash.",
+                       L"F4-Fallback (F8): füllt Leben voll auf und bucht 100 $ über LuzHook currency_cash ab."));
+                add(K::ShopBuyAmmo, tr(L"Quick gun shop: +120 ammo ($150)", L"Schnell-Waffenladen: +120 Munition (150 $)"),
+                    tr(L"F4 fallback (F8): adds 120 rounds to your held weapon and syncs purchase over Ev::Economy (24).",
+                       L"F4-Fallback (F8): lädt +120 Schuss für deine aktuelle Waffe nach und meldet den Kauf über Ev::Economy (24)."));
+                add(K::ShopBuyArmour, tr(L"Quick gun shop: body armour ($250)", L"Schnell-Waffenladen: Schutzweste (250 $)"),
+                    tr(L"F4 fallback (F8): equips 100% GTA VI torso body armour and deducts $250.",
+                       L"F4-Fallback (F8): legt 100 % GTA-VI-Torso-Schutzweste an und bucht 250 $ ab."));
+            }
+            if (view_->shopWorkshops) {
+                add(K::ShopRepairVeh, tr(L"Workshop: repair vehicle ($250)", L"Werkstatt: Auto reparieren (250 $)"),
+                    tr(L"Repairs your current vehicle (SET_VEHICLE_FIXED) and syncs the repair immediately to your partner.",
+                       L"Repariert dein aktuelles Fahrzeug (SET_VEHICLE_FIXED) und synchronisiert die Reparatur sofort zum Partner."));
+                add(K::ShopWashVeh, tr(L"Workshop: wash vehicle ($50)", L"Werkstatt: Auto waschen (50 $)"),
+                    tr(L"Cleans your current vehicle (dirt 0.0) and syncs the wash immediately to your partner.",
+                       L"Wäscht dein aktuelles Fahrzeug (Schmutz 0,0) und synchronisiert die Wäsche sofort zum Partner."));
+            }
+            if (view_->shopSafehouses) {
+                add(K::ShopToggleSleep,
+                    view_->shopStats.sleepLocalAsked
+                        ? tr(L"Cancel sleep request", L"Schlafen-Anfrage abbrechen")
+                        : (view_->shopStats.sleepPeerAsked
+                               ? tr(L"Confirm co-op sleep (+6 h)", L"Koop-Schlafen zustimmen (+6 Std.)")
+                               : tr(L"Ask partner to sleep (+6 h)", L"Gemeinsam schlafen (+6 Std.)")),
+                    tr(L"Advances the host world clock by +6 hours only once both players agree (S7.6).",
+                       L"Stellt die Host-Weltuhr nur dann um +6 Stunden vor, wenn beide Spieler zustimmen (S7.6)."));
+                add(K::ShopGarageCycle, tr(L"Garage slot (1–4)", L"Garagen-Platz (1–4)"),
+                    tr(L"Selects the active slot in your 4-slot personal garage (mods\\Luz\\LuzLink\\garage.ini).",
+                       L"Wählt den aktiven Platz in deiner 4-Platz-Garage (mods\\Luz\\LuzLink\\garage.ini)."));
+                add(K::ShopGarageSave, tr(L"Save car to active garage slot", L"Auto auf aktiven Platz sichern"),
+                    tr(L"Saves your current tuned vehicle (64-bit model + all S4.4 mod items) to the chosen garage slot.",
+                       L"Speichert dein aktuelles getuntes Fahrzeug (64-Bit-Modell + alle S4.4-Mod-Items) auf den gewählten Platz."));
+                if (view_->shopGarageOccupied[view_->shopGarageSlot]) {
+                    add(K::ShopGarageSummon, tr(L"Summon active garage vehicle", L"Garagen-Fahrzeug rufen"),
+                        tr(L"Spawns the tuned vehicle from your selected garage slot beside you and shares it via S3.1.",
+                           L"Stellt das getunte Fahrzeug aus dem gewählten Garagen-Platz neben dir bereit und teilt es über S3.1."));
+                }
+            }
+        }
+    } else if (tab_ == 2) {
         add(K::Header, tr(L"Connection", L"Verbindung"), L"");
         add(K::Status, tr(L"State", L"Zustand"), L"");
         add(K::Partner, tr(L"Partner", L"Mitspieler"),
@@ -834,10 +840,28 @@ std::vector<Card::Row> Card::rows() const {
                L"Schickt 200 Ereignisse und eines mit 64 KB; der Mitspieler schickt alles zurück. Prüft, ob alles "
                L"vollständig, in Reihenfolge und unverändert ankam, und wie lange es dauerte."));
         add(K::Header, tr(L"Release & Changelog", L"Version & Neuigkeiten"), L"");
-        add(K::ReleaseNotes, tr(L"Release notes (0.18.1)", L"Versionshinweise (0.18.1)"),
-            tr(L"Highlights of LuzLink 0.18.1 — Press Enter to copy the GitHub release link.",
-               L"Neuigkeiten in LuzLink 0.18.1 — Enter kopiert den Link zur GitHub-Release-Seite."));
-    } else if (tab_ == 2) {
+        add(K::ReleaseNotes, tr(L"Release notes (0.19.1)", L"Versionshinweise (0.19.1)"),
+            tr(L"Highlights of LuzLink 0.19.1 — Press Enter to copy the GitHub release link.",
+               L"Neuigkeiten in LuzLink 0.19.1 — Enter kopiert den Link zur GitHub-Release-Seite."));
+        if (!view_->session || !view_->guest) {
+            add(K::Header, tr(L"Your addresses", L"Deine Adressen"), L"");
+            for (const auto& a : view_->addresses) {
+                Row row{K::Address, wide(a.kind), L"", a.text, a.kind};
+                row.help = a.kind == "Tailscale"
+                               ? tr(L"Over the internet without opening a port: both need Tailscale. Enter copies it.",
+                                    L"Übers Internet ohne Portfreigabe: beide brauchen Tailscale. Enter kopiert sie.")
+                           : a.kind == "LAN"
+                               ? tr(L"For a PC in the same network. Over the internet the host's router has to "
+                                    L"forward this UDP port. Enter copies it.",
+                                    L"Für einen PC im selben Netz. Übers Internet muss der Router des Hosts diesen "
+                                    L"UDP-Port weiterleiten. Enter kopiert sie.")
+                               : tr(L"Another network adapter (VPN or virtual). Enter copies it.",
+                                    L"Ein anderer Netzadapter (VPN oder virtuell). Enter kopiert sie.");
+                r.push_back(row);
+            }
+            if (view_->addresses.empty()) add(K::Header, tr(L"No network found", L"Kein Netz gefunden"), L"");
+        }
+    } else if (tab_ == 4) {
         add(K::Header, tr(L"Synchronisation", L"Synchronität"), L"");
         add(K::DiagSync, tr(L"Sync state", L"Desync-Status"),
             tr(L"Checks six axes: local puppet error, playout starvation, latency-free mirror position, roles, world "
@@ -1030,11 +1054,68 @@ std::vector<Card::Row> Card::rows() const {
                L"to reproduce network issues on demand. Resets to off on game restart.",
                L"Legt künstliche Latenz, Jitter und Paketverlust auf die echte UDP-Sitzung (aus, LAN, DSL, Fern, "
                L"Schlecht), um Netzfehler gezielt nachzustellen. Nach Spielneustart wieder aus."));
+        add(K::Header, tr(L"Previews", L"Vorschau"), L"");
+        add(K::PreviewSkyCam, tr(L"Preview SkyCam FX & audio (S11.2)", L"SkyCam-Effekt & Ton testen (S11.2)"),
+            tr(L"Runs a 3-hop SkyCam flight above your current spot to preview the switch colour grade, hop flashes and "
+               L"synthesized whoosh audio (also works offline).",
+               L"Startet einen 3-Sprung-SkyCam-Flug über deiner Position, um Wechselfilter, Hop-Lichtimpulse und "
+               L"Whoosh-Ton direkt zu prüfen (funktioniert auch offline)."));
+        add(K::PreviewTransition, tr(L"Preview smooth transition (S11.3)", L"Sanften Übergang testen (S11.3)"),
+            tr(L"Cycles through smooth Revive, Checkpoint and Disconnect fade transitions (plus puppet alpha fade-in if "
+               L"active).",
+               L"Wechselt reihum durch die sanften Wiederbelebungs-, Checkpoint- und Trennungs-Übergänge (inkl. "
+               L"Puppen-Alpha-Einblenden)."));
+        if (connected) {
+            add(K::Header, tr(L"Test actions", L"Testaktionen"), L"");
+            if (view_->missionEnabled && !view_->guest) {
+                        add(K::MissionToggleTest,
+                            view_->missionStats.phase != MissionPhase::Idle
+                                ? tr(L"End test mission (S8.2)", L"Test-Mission beenden (S8.2)")
+                                : tr(L"Start test mission (S8.2)", L"Test-Mission starten (S8.2)"),
+                            tr(L"Manually toggles a co-op mission session over Ev::MissionState (28) to test guest "
+                               L"suppression and the SkyCam mission flight invite.",
+                               L"Startet oder beendet manuell eine Koop-Test-Mission über Ev::MissionState (28), um "
+                               L"Gast-Stillhalten und die SkyCam-Flug-Einladung zu prüfen."));
+            }
+                if (view_->dlgEnabled) {
+                    add(K::DialogueTestLine, tr(L"Send test dialogue line (S8.6)", L"Test-Dialogzeile senden (S8.6)"),
+                        tr(L"Sends a sample subtitle & speech context over Ev::Dialogue (29) to verify the subtitle "
+                           L"overlay and optional puppet speech replay.",
+                           L"Sendet eine Beispiel-Dialogzeile mit Speech-Kontext über Ev::Dialogue (29), um das "
+                           L"Untertitel-Overlay und das optionale Puppen-Speech-Replay zu prüfen."));
+                }
+                if (view_->speechEnabled) {
+                    add(K::SpeechTestLine, tr(L"Send test speech line (S2.8)", L"Test-Sprachzeile senden (S2.8)"),
+                        tr(L"Sends a verified ambient speech context over Ev::Speech (12) using RAGE VI speech parameters to test puppet audio.",
+                           L"Sendet einen Ambient-Speech-Kontext über Ev::Speech (12) mit verifizierten RAGE-VI-Parametern zum Hörtest an der Puppe."));
+                }
+            if (!view_->guest) {
+                    add(K::StoryCutsceneToggle,
+                        view_->storyCoopStats.cutsceneMode != CutscenePlaybackMode::Idle
+                            ? tr(L"End test cutscene (S8.7)", L"Test-Cutscene beenden (S8.7)")
+                            : tr(L"Start test cutscene (S8.7)", L"Test-Cutscene starten (S8.7)"),
+                        tr(L"Starts or ends a synced cutscene over Ev::Cutscene (30) to verify curtain/lockstep and puppet release.",
+                           L"Startet oder beendet eine synchronisierte Cutscene über Ev::Cutscene (30) zum Prüfen von Blende/Lockstep und Puppenfreigabe."));
+            }
+        }
     } else {
         add(K::Header, tr(L"You", L"Du"), L"");
         add(K::Name, tr(L"Your name", L"Dein Name"),
             tr(L"What your partner sees over you and in their messages. Enter saves it.",
                L"Was dein Mitspieler über dir und in seinen Meldungen sieht. Enter speichert."));
+        add(K::FriendsOnline, tr(L"Show friends I am online", L"Freunden zeigen, dass ich online bin"),
+            tr(L"While the game runs, your friends see you as online, hosting or playing, and you see them. Found "
+               L"over the public BitTorrent network with a key only the two of you have. Off: nobody sees you, and "
+               L"you see nobody.",
+               L"Solange das Spiel läuft, sehen deine Freunde dich als online, hostend oder spielend, und du siehst "
+               L"sie. Gefunden übers öffentliche BitTorrent-Netz mit einem Schlüssel, den nur ihr zwei habt. Aus: "
+               L"niemand sieht dich, und du siehst niemanden."));
+        add(K::FriendsOn, tr(L"Remember who I played with", L"Mitspieler als Freunde merken"),
+            tr(L"After a game your partner goes on the friend list (Play tab), when both have this on: next time one "
+               L"press each, no code. Stored only on this PC, protected for your Windows user (friends.dat).",
+               L"Nach einem Spiel kommt dein Mitspieler in die Freundesliste (Tab Spielen), wenn beide das an haben: "
+               L"nächstes Mal je ein Druck, kein Code. Nur auf diesem PC gespeichert, geschützt für deinen "
+               L"Windows-Benutzer (friends.dat)."));
         add(K::Header, tr(L"Network", L"Netz"), L"");
         add(K::Port, tr(L"Port when hosting", L"Port beim Hosten"),
             tr(L"The UDP port you host on (default 27315). Taken: the next nine are tried. Enter saves it; it counts "
@@ -1084,6 +1165,12 @@ std::vector<Card::Row> Card::rows() const {
                L"transitions on revive, checkpoint and body restore.",
                L"Blendet die Partner-Puppe bei Spawn, Fern-Rückkehr und Trennung weich ein/aus, mit sanften "
                L"Bildschirm-Übergängen bei Revive, Checkpoint und Figur-Rückkehr."));
+        add(K::SkyCamPostFxTrace, tr(L"PostFX live hash tracer (S11.2)", L"PostFX-Live-Hash-Tracer (S11.2)"),
+            tr(L"Hooks AnimPostFx_Play (0x00B2CB00) to trace real GTA VI character-switch PostFX hashes into LuzHook.log.",
+               L"Hookt AnimPostFx_Play (0x00B2CB00) und protokolliert echte GTA-VI-Charakterwechsel-PostFX-Hashes in LuzHook.log."));
+        add(K::SkyCamPostFxApply, tr(L"Save traced PostFX hash", L"Getraceten PostFX-Hash übernehmen"),
+            tr(L"Saves the last traced switch PostFX hash (or verified CamPushInNeutral 0x15B714F1) to [hud] skycam_postfx_hash.",
+               L"Speichert den zuletzt getraceten Switch-PostFX-Hash (oder verifiziertes CamPushInNeutral 0x15B714F1) in [hud] skycam_postfx_hash."));
         add(K::LookEnabled, tr(L"Look & head IK (S2.5)", L"Blick & Kopf-IK (S2.5)"),
             tr(L"Smoothly turns the partner puppet's head toward their camera gaze (direct eye-contact IK on you) while yielding to S5.3 aiming.",
                L"Dreht den Kopf der Partner-Puppe weich in ihre Kamerarichtung (Blickkontakt-IK auf dich) und gibt beim S5.3-Zielen nach."));
@@ -1395,14 +1482,17 @@ std::vector<Card::Row> Card::rows() const {
             tr(L"Off (recommended): S14 replaces the floating 'Hold T · swap leads' pill above your partner. On: keeps both.",
                L"Aus (empfohlen): S14 ersetzt die schwebende „T halten · Charakter tauschen“-Pille über dem Partner. An: zeigt beides."));
         add(K::IntMaxRange, tr(L"On-foot focus range (S14.1)", L"Fokus-Reichweite zu Fuß (S14.1)"),
-            tr(L"Maximum distance in metres (2–8 m) for on-foot target-focus interactions.",
-               L"Maximale Entfernung in Metern (2–8 m) für Ziel-Fokus-Interaktionen zu Fuß."));
+            tr(L"Maximum distance in metres (4–30 m) for variable on-foot target-focus interactions (Close / Mid / Far).",
+               L"Maximale Entfernung in Metern (4–30 m) für variable Ziel-Fokus-Interaktionen zu Fuß (Nah / Mittel / Fern)."));
         add(K::IntVehicleCtx, tr(L"Shared vehicle actions (S14.2)", L"Gemeinsames-Auto-Kontext (S14.2)"),
             tr(L"Shows driver swap, personal vehicle door lock and co-op ping whenever both ride in the same shared vehicle.",
                L"Zeigt Fahrersitz-Tausch, Privatfahrzeug-Türsperre und Beifahrer-Ping, sobald beide im selben Auto sitzen."));
         add(K::IntCompanionOrders, tr(L"Companion Wait/Follow orders (S14.2)", L"Begleiter-Befehle Warten/Folgen (S14.2)"),
             tr(L"Allows pausing and resuming fakepeer's autonomous 20 m companion follow directly from the S14 corner menu (H).",
                L"Erlaubt das Pausieren und Fortsetzen des 20-m-Nachlaufens im Begleiter-fakepeer direkt aus dem S14-Menü (H)."));
+        add(K::IntCoupleActions, tr(L"Kiss & Hold Hands at close range (S14 V2)", L"Küssen & Hände halten im Nahbereich (S14 V2)"),
+            tr(L"Shows synchronized Kiss and Hold Hands / Let Go actions at close unarmed range (<= 2.8 m) when calm.",
+               L"Zeigt synchronisiertes Küssen und Hände halten / Loslassen im nahen unbewaffneten Bereich (<= 2,8 m)."));
         add(K::Header, tr(L"Map UI & waypoints (S16)", L"Karten-UI & Wegpunkte (S16)"), L"");
         add(K::MapUiEnabled, tr(L"Map UI & dual waypoints (S16)", L"Karten-UI & Dual-Wegpunkte (S16)"),
             tr(L"Master switch for independent dual waypoints, lossless passenger adoption, interactive pause map and HUD map protection.",
@@ -1464,7 +1554,8 @@ std::vector<Card::Row> Card::rows() const {
 }
 
 std::string* Card::field(K k) {
-    return k == K::Join ? &join_ : k == K::Reply ? &reply_ : k == K::Name ? &name_ : k == K::Port ? &port_ : nullptr;
+    return k == K::Join ? &join_ : k == K::Reply ? &reply_ : k == K::Name ? &name_ : k == K::Port ? &port_
+         : k == K::RoomJoin ? &room_ : nullptr;
 }
 
 std::wstring Card::target() const {
@@ -1535,11 +1626,98 @@ std::wstring Card::refusalText() const {
     }
 }
 
+const View::FriendRow* Card::friendOf(const std::string& id) const {
+    for (const auto& f : view_->friends)
+        if (f.id == id) return &f;
+    return nullptr;
+}
+
+// S1.11b: requests on top, then everyone with what they are doing. INVITING: we host; only those online, Enter invites.
+void Card::addFriendRows(std::vector<Row>& r, bool inviting) const {
+    int online = 0;
+    for (const auto& f : view_->friends) online += f.status != 0;
+    std::wstring head = inviting ? tr(L"Invite a friend", L"Freund einladen") : tr(L"Friends", L"Freunde");
+    if (!inviting && view_->friendsOnline && online) head += L"  ·  " + std::to_wstring(online) + L" online";
+    r.push_back({K::Header, head, L"", "", ""});
+    for (const auto& f : view_->friends) {
+        const std::wstring name = wide(f.name.empty() ? std::string("LuzLink") : f.name);
+        if (f.requestIn && !inviting) {
+            Row yes{K::FriendAccept,
+                    f.requestInHosting ? name + tr(L" invites you", L" lädt dich ein") : name + tr(L" wants to play", L" möchte spielen"),
+                    f.requestInHosting ? tr(L"Enter joins their session.", L"Enter tritt seiner Sitzung bei.")
+                                       : tr(L"Enter opens a session for the two of you; they join by themselves.",
+                                            L"Enter öffnet eine Sitzung für euch zwei; dein Freund tritt von selbst bei."),
+                    f.id, f.name};
+            r.push_back(std::move(yes));
+            r.push_back({K::FriendDecline, tr(L"Decline", L"Ablehnen"),
+                         tr(L"Says no; they see it at once.", L"Sagt ab; dein Freund sieht es sofort."), f.id, f.name});
+        }
+        if (inviting && f.status != 1) continue;  // only those free to come
+        Row row{K::Friend, name, L"", f.id, f.name};
+        if (!f.lead.empty()) row.label += L"  ·  " + wide(f.lead);
+        switch (f.status) {
+        case 2:
+            row.help = tr(L"Hosting right now: Enter joins them. Del (twice) removes the friend.",
+                          L"Hostet gerade: Enter tritt bei. Entf (zweimal) entfernt den Freund.");
+            break;
+        case 1:
+            row.help = inviting ? tr(L"Enter invites them into your session; they accept in their F4.",
+                                     L"Enter lädt deinen Freund in deine Sitzung ein; er nimmt in seinem F4 an.")
+                                : tr(L"Online, not playing: Enter sends a request (again: take it back). When they accept, "
+                                     L"one of you hosts and the other joins by themselves.",
+                                     L"Online, spielt nicht: Enter schickt eine Anfrage (nochmal: zurücknehmen). Nimmt dein "
+                                     L"Freund an, hostet einer und der andere tritt von selbst bei.");
+            break;
+        case 3:
+        case 4:
+            row.help = tr(L"Already in a session. Del (twice) removes the friend.",
+                          L"Ist schon in einer Sitzung. Entf (zweimal) entfernt den Freund.");
+            break;
+        default:
+            row.help = view_->friendsOnline
+                           ? tr(L"Not in the game. Enter waits for them in your shared room: when they press your name, "
+                                L"you meet. Del (twice) removes the friend.",
+                                L"Nicht im Spiel. Enter wartet in eurem gemeinsamen Raum: drückt dein Freund auf deinen "
+                                L"Namen, trefft ihr euch. Entf (zweimal) entfernt den Freund.")
+                           : tr(L"Online status is off (Settings). Enter opens or looks for your shared room. Del (twice) "
+                                L"removes the friend.",
+                                L"Online-Status ist aus (Einstellungen). Enter öffnet oder sucht euren gemeinsamen Raum. "
+                                L"Entf (zweimal) entfernt den Freund.");
+        }
+        r.push_back(std::move(row));
+    }
+}
+
+// S1.11: when you last played with a friend (R.DATA is the friend's id).
+std::wstring Card::ago(const std::string& id) const {
+    for (const auto& f : view_->friends) {
+        if (f.id != id) continue;
+        if (f.lastPlayed <= 0 || view_->nowUnix <= 0) return L"";
+        const int64_t d = std::max<int64_t>(0, view_->nowUnix - f.lastPlayed);
+        if (d < 3600) return tr(L"just now", L"gerade eben");
+        if (d < 86400) return tr(L"today", L"heute");
+        const int64_t days = d / 86400;
+        if (days == 1) return tr(L"yesterday", L"gestern");
+        return de_ ? L"vor " + std::to_wstring(days) + L" Tagen" : std::to_wstring(days) + L" days ago";
+    }
+    return L"";
+}
+
 std::wstring Card::rowValue(const Row& r) const {
     const bool connected = view_->state == 2;
     const std::wstring none = L"–";
     switch (r.k) {
     case K::Last: return target();
+    case K::RoomCode: return wide(roomCodeText(view_->roomCode));
+    case K::Friend: {  // S1.11b
+        const View::FriendRow* f = friendOf(r.data);
+        if (!f || f->status == 0) return ago(r.data);
+        if (f->status == 2) return tr(L"HOSTING  ·  JOIN", L"HOSTET  ·  BEITRETEN");
+        if (f->status == 3) return tr(L"PLAYING", L"SPIELT GERADE");
+        if (f->status == 4) return tr(L"JOINING", L"TRITT BEI");
+        if (f->requestOut) return tr(L"REQUEST SENT", L"ANFRAGE GESENDET");
+        return view_->session && !view_->guest ? tr(L"ONLINE  ·  INVITE", L"ONLINE  ·  EINLADEN") : tr(L"ONLINE  ·  ASK", L"ONLINE  ·  ANFRAGEN");
+    }
     case K::Address:
     case K::LanHost: return wide(r.data);
     case K::Invite:
@@ -1552,6 +1730,9 @@ std::wstring Card::rowValue(const Row& r) const {
         return s;
     }
     case K::Status: {
+        if (view_->session && !connected && view_->roomSeeking)  // S1.11
+            return view_->roomFriend.empty() ? tr(L"LOOKING FOR ROOM ", L"SUCHT RAUM ") + wide(roomCodeText(view_->roomCode))
+                                             : tr(L"WAITING FOR ", L"WARTET AUF ") + upper(wide(view_->roomFriend));
         std::wstring s = stateText();
         if (view_->session && !connected && !view_->guest) s += L"  ·  PORT " + std::to_wstring(view_->listenPort);
         return s;
@@ -1918,6 +2099,9 @@ std::wstring Card::rowValue(const Row& r) const {
     case K::EconRegisterProp: return tr(L"share", L"teilen");
     case K::EconInviteProp: return tr(L"invite", L"einladen");
     case K::EconAcceptInvite: return wide(view_->econPendingInvite.name);
+    case K::EconDeclineInvite:
+    case K::MissionDeclineInvite:
+    case K::PresenceDeclineInvite: return tr(L"decline", L"ablehnen");
     case K::EconSaveGarage: return std::to_wstring(view_->econStats.localGarageCount) + L"/4";
     case K::EconUseSnack: return tr(L"use", L"nutzen");
     case K::EconGiveMedkit: return tr(L"give", L"geben");
@@ -2034,6 +2218,14 @@ std::wstring Card::rowValue(const Row& r) const {
     case K::SkyCamFx: return view_->presCfg.skycamFx ? tr(L"on", L"an") : tr(L"off", L"aus");
     case K::SkyCamSound: return view_->presCfg.skycamSound ? tr(L"on", L"an") : tr(L"off", L"aus");
     case K::Transitions: return view_->presCfg.transitions ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::SkyCamPostFxTrace: return view_->presTraceActive ? tr(L"tracing", L"aktiv") : tr(L"off", L"aus");
+    case K::SkyCamPostFxApply: {
+        const uint32_t h = view_->presTraceSwitchHash ? view_->presTraceSwitchHash
+                         : (view_->presTraceLastHash ? view_->presTraceLastHash : 0x15B714F1u);
+        wchar_t buf[32]{};
+        std::swprintf(buf, 32, L"0x%08X", h);
+        return buf;
+    }
     case K::PreviewSkyCam: return tr(L"fly", L"fliegen");
     case K::PreviewTransition: return tr(L"play", L"testen");
     case K::LookEnabled: return view_->lookEnabled ? tr(L"on", L"an") : tr(L"off", L"aus");
@@ -2154,6 +2346,7 @@ std::wstring Card::rowValue(const Row& r) const {
     case K::IntMaxRange: return std::to_wstring(static_cast<int>(view_->intCfg.maxRangeM + 0.5f)) + L" m";
     case K::IntVehicleCtx: return view_->intCfg.vehicleContext ? tr(L"on", L"an") : tr(L"off", L"aus");
     case K::IntCompanionOrders: return view_->intCfg.companionOrders ? tr(L"on", L"an") : tr(L"off", L"aus");
+    case K::IntCoupleActions: return view_->intCfg.coupleActions ? tr(L"on", L"an") : tr(L"off", L"aus");
     case K::IntGreetTest: return tr(L"greet", L"grüßen");
     case K::IntCompanionToggle:
         return view_->intStats.companionHolding ? tr(L"waiting -> follow", L"wartet -> folgen")
@@ -2163,8 +2356,12 @@ std::wstring Card::rowValue(const Row& r) const {
         std::wstring s = wide(interactionContextName(is.activeContext, de_));
         s += L" · " + wide(inputKindName(is.inputKind, de_));
         if (is.gxtHookActive) s += L" · GXT";
+        if (is.holdingHands) s += tr(L" · HANDS", L" · HÄNDE");
         s += tr(L" · hits ", L" · Fokus ") + std::to_wstring(is.focusHits);
         s += tr(L" · act ", L" · Akt. ") + std::to_wstring(is.actionsTriggered);
+        if (is.kissesSent + is.kissesRecv > 0) {
+            s += tr(L" · kiss ", L" · Kuss ") + std::to_wstring(is.kissesSent) + L"/" + std::to_wstring(is.kissesRecv);
+        }
         if (is.greetsSent + is.greetsRecv > 0) {
             s += tr(L" · gr ", L" · Gr. ") + std::to_wstring(is.greetsSent) + L"/" + std::to_wstring(is.greetsRecv);
         }
@@ -2256,6 +2453,39 @@ void Card::say(const std::wstring& text, Tone tone, double t) {
 
 void Card::activate(const Row& r, double t) {
     switch (r.k) {
+    case K::RoomCreate:  // S1.11
+        bridge_->push({Cmd::Host, "room", 0});
+        return;  // the card stays: the code is shown at once (or the preflight gate)
+    case K::RoomJoin: {
+        if (room_.size() != kRoomCodeDigits) {
+            const std::string fromClip = roomCodeIn(clipboardText(true, 500));
+            if (room_.empty() && !fromClip.empty()) {
+                room_ = fromClip;
+                return say(tr(L"Code pasted — Enter joins", L"Code eingefügt — Enter tritt bei"), Tone::Success, t);
+            }
+            return say(tr(L"Type the six digits of the room code", L"Die sechs Ziffern des Raumcodes eintippen"),
+                       Tone::Warning, t);
+        }
+        bridge_->push({Cmd::Join, "room:" + room_, 0});
+        return;  // the card stays: the search shows here
+    }
+    case K::RoomCode:
+        if (copyText(view_->roomCode))
+            say(tr(L"Room code copied: ", L"Raumcode kopiert: ") + wide(roomCodeText(view_->roomCode)), Tone::Success, t);
+        return;
+    case K::Friend: {  // S1.11b: what Enter does depends on what they are doing
+        const View::FriendRow* f = friendOf(r.data);
+        const int st = f ? f->status : 0;
+        if (st == 2) bridge_->push({Cmd::FriendAction, "join:" + r.data, 0});
+        else if (st == 1) bridge_->push({Cmd::FriendAction, (f->requestOut ? "cancel:" : "ask:") + r.data, 0});
+        else if (st == 3 || st == 4) say(r.label + tr(L" is already playing", L" spielt schon"), Tone::Warning, t);
+        else if (!view_->session) bridge_->push({Cmd::FriendAction, "wait:" + r.data, 0});
+        return;
+    }
+    case K::FriendAccept: bridge_->push({Cmd::FriendAction, "accept:" + r.data, 0}); return;
+    case K::FriendDecline: bridge_->push({Cmd::FriendAction, "decline:" + r.data, 0}); return;
+    case K::FriendsOnline: bridge_->push({Cmd::FriendsOnline, "", view_->friendsOnline ? 0 : 1}); return;
+    case K::FriendsOn: bridge_->push({Cmd::FriendsOn, "", view_->friendsOn ? 0 : 1}); return;
     case K::Host: {
         const bool willGate = !view_->preflight.canProceed ||
                               (view_->preflight.config.warnBeforeFirstConnect && !view_->preflight.sessionConfirmed);
@@ -2386,6 +2616,8 @@ void Card::activate(const Row& r, double t) {
     case K::SkyCamFx: bridge_->push({Cmd::SkyCamFx, "", view_->presCfg.skycamFx ? 0 : 1}); return;
     case K::SkyCamSound: bridge_->push({Cmd::SkyCamSound, "", view_->presCfg.skycamSound ? 0 : 1}); return;
     case K::Transitions: bridge_->push({Cmd::Transitions, "", view_->presCfg.transitions ? 0 : 1}); return;
+    case K::SkyCamPostFxTrace: bridge_->push({Cmd::SkyCamPostFxTrace, "", view_->presTraceActive ? 0 : 1}); return;
+    case K::SkyCamPostFxApply: bridge_->push({Cmd::SkyCamPostFxApply, "", 0}); return;
     case K::PreviewSkyCam:
         bridge_->push({Cmd::PreviewSkyCam, "", 0});
         break;  // closes card so player immediately sees the SkyCam flight & FX
@@ -2498,6 +2730,9 @@ void Card::activate(const Row& r, double t) {
     case K::EconAcceptInvite:
         bridge_->push({Cmd::EconReplyPropInvite, "", 1});
         return;
+    case K::EconDeclineInvite: bridge_->push({Cmd::EconReplyPropInvite, "", 0}); return;
+    case K::MissionDeclineInvite: bridge_->push({Cmd::MissionDeclineInvite, "", 0}); return;
+    case K::PresenceDeclineInvite: bridge_->push({Cmd::PresenceDeclineInvite, "", 0}); return;
     case K::EconSaveGarage: {
         const int slot = static_cast<int>(view_->econStats.localGarageCount % kMaxGarageSlots);
         bridge_->push({Cmd::EconSaveGarage, "", slot});
@@ -2603,12 +2838,13 @@ void Card::activate(const Row& r, double t) {
     case K::IntKeepPill: bridge_->push({Cmd::IntKeepPill, "", view_->intCfg.keepPillFallback ? 0 : 1}); return;
     case K::IntMaxRange: {
         const int cur = static_cast<int>(view_->intCfg.maxRangeM + 0.5f);
-        const int next = cur >= 8 ? 2 : cur + 1;
+        const int next = cur >= 30 ? 4 : std::min(30, cur + 2);
         bridge_->push({Cmd::IntMaxRange, "", next});
         return;
     }
     case K::IntVehicleCtx: bridge_->push({Cmd::IntVehicleCtx, "", view_->intCfg.vehicleContext ? 0 : 1}); return;
     case K::IntCompanionOrders: bridge_->push({Cmd::IntCompanionOrders, "", view_->intCfg.companionOrders ? 0 : 1}); return;
+    case K::IntCoupleActions: bridge_->push({Cmd::IntCoupleActions, "", view_->intCfg.coupleActions ? 0 : 1}); return;
     case K::IntGreetTest: bridge_->push({Cmd::IntGreetTest, "", 0}); return;
     case K::IntCompanionToggle: bridge_->push({Cmd::IntCompanionToggle, "", 0}); return;
     case K::MapUiFollowPartner:
@@ -2686,8 +2922,8 @@ void Card::activate(const Row& r, double t) {
         bridge_->push({Cmd::PreflightCancel, "", 0});
         return;
     case K::ReleaseNotes:
-        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.18.1")) {
-            say(tr(L"Copied release URL for v0.18.1", L"Release-Link zu v0.18.1 kopiert"), Tone::Success, t);
+        if (copyText("https://github.com/acuteflower/luzlink/releases/tag/v0.19.1")) {
+            say(tr(L"Copied release URL for v0.19.1", L"Release-Link zu v0.19.1 kopiert"), Tone::Success, t);
         }
         return;
     default: return;
@@ -2702,6 +2938,35 @@ void Card::onKey(const Key& k, double t) {
     if (sel_ < 0 || sel_ >= static_cast<int>(rs.size())) return;
     const Row& r = rs[sel_];
     std::string* f = field(r.k);
+    if (r.k == K::Friend && k.vk == VK_DELETE) {  // S1.11: twice removes a friend
+        if (forgetArmed_ == r.data && t - forgetAt_ < 3) {
+            bridge_->push({Cmd::FriendForget, r.data, 0});
+            forgetArmed_.clear();
+        } else {
+            forgetArmed_ = r.data, forgetAt_ = t;
+            say(tr(L"Press Del again to remove ", L"Nochmal Entf entfernt ") + r.label, Tone::Warning, t);
+        }
+        return;
+    }
+    if (r.k == K::RoomJoin) {  // S1.11: six digits, nothing else
+        const bool doPaste = (k.ctrl && (k.vk == 'V' || k.vk == 'v')) || (k.shift && k.vk == VK_INSERT);
+        if (doPaste) {
+            const std::string code = roomCodeIn(clipboardText(true, 500));
+            if (code.empty()) return say(tr(L"No six-digit code on the clipboard", L"Kein sechsstelliger Code in der Zwischenablage"), Tone::Warning, t);
+            room_ = code;
+            return;
+        }
+        if (k.vk == VK_BACK) {
+            if (!room_.empty()) room_.pop_back();
+            return;
+        }
+        if (k.ctrl && k.vk == 'A') return room_.clear();
+        if (k.ch >= L'0' && k.ch <= L'9' && !k.ctrl) {
+            if (room_.size() < kRoomCodeDigits) room_.push_back(static_cast<char>(k.ch));
+            return;
+        }
+        f = nullptr;  // arrows, Enter, Esc as on any row
+    }
     // Typing into the chosen field: digits, letters, dots, colons, also from the number pad.
     if (f) {
         const size_t most = r.k == K::Join || r.k == K::Reply ? 256u : 64u;  // invite/return codes are long
@@ -2771,7 +3036,7 @@ void Card::onKey(const Key& k, double t) {
         }
     }
     auto switchTab = [&](int dir) {
-        tab_ = (tab_ + dir + 4) % 4;
+        tab_ = (tab_ + dir + 5) % 5;
         sel_ = 0;
         moveSel(1);
         pageAt_ = t;
@@ -2801,28 +3066,29 @@ void Card::onKey(const Key& k, double t) {
         const bool left = k.vk == VK_LEFT || k.vk == VK_NUMPAD4 || k.vk == VK_GAMEPAD_DPAD_LEFT;
         if (r.k == K::Panel || r.k == K::Tags || r.k == K::Resume || r.k == K::DiagNetLog || r.k == K::HudPartner ||
             r.k == K::PreflightWarnSetting || r.k == K::PreflightExpUnlock || r.k == K::PreflightExpRamSwitch ||
-            r.k == K::HudEdgeArrows || r.k == K::SkyCamFx || r.k == K::SkyCamSound || r.k == K::Transitions || r.k == K::CommsBlip || r.k == K::CommsColour || r.k == K::CommsChat ||
+            r.k == K::HudEdgeArrows || r.k == K::SkyCamFx || r.k == K::SkyCamSound || r.k == K::Transitions ||
+            r.k == K::SkyCamPostFxTrace || r.k == K::CommsBlip || r.k == K::CommsColour || r.k == K::CommsChat ||
             r.k == K::CommsPings || r.k == K::CommsPingSound || r.k == K::CombatAim ||
             r.k == K::CombatArmIk || r.k == K::CombatThrows || r.k == K::FriendlyFire ||
             r.k == K::DownedEnabled || r.k == K::ReloadSync || r.k == K::NoWheelSlowmo ||
             r.k == K::DiscordEnabled || r.k == K::DiscordAllowJoin || r.k == K::DiscordAutoAccept ||
             r.k == K::DiscordShowCharacter || r.k == K::DiscordShowActivity || r.k == K::DiscordShowPartner ||
             r.k == K::IntEnabled || r.k == K::IntHideTaunt || r.k == K::IntKeepPill ||
-            r.k == K::IntVehicleCtx || r.k == K::IntCompanionOrders ||
+            r.k == K::IntVehicleCtx || r.k == K::IntCompanionOrders || r.k == K::IntCoupleActions ||
             r.k == K::MapUiEnabled || r.k == K::MapUiIndepWp || r.k == K::MapUiPassengerAdopt ||
             r.k == K::MapUiClickableDots || r.k == K::MapUiFollowWp || r.k == K::MapUiHideHud ||
             r.k == K::MapUiMinimapPill || r.k == K::MapUiHoverCard || r.k == K::MapUiPauseMapRe ||
             r.k == K::MapUiDiagProbe || r.k == K::PhoneTradeEnabled || r.k == K::PhoneTradeNativeTiles ||
             r.k == K::PhoneTradeBuckMePrompt || r.k == K::PhoneTradeLuzMenuTile ||
             r.k == K::PhoneTradeMaxDist || r.k == K::PhoneTradeEscrowTimeout || r.k == K::PhoneTradeMaxCash ||
-            r.k == K::PhoneTradeZeroBankFallback)
+            r.k == K::PhoneTradeZeroBankFallback || r.k == K::FriendsOn || r.k == K::FriendsOnline)
             activate(r, t);
         else if (r.k == K::IntStyle) {
             const int next = (std::clamp<int>(static_cast<int>(view_->intCfg.style), 0, 2) + (left ? 2 : 1)) % 3;
             bridge_->push({Cmd::IntStyle, "", next});
         } else if (r.k == K::IntMaxRange) {
             const int cur = static_cast<int>(view_->intCfg.maxRangeM + 0.5f);
-            const int next = std::clamp(cur + (left ? -1 : 1), 2, 8);
+            const int next = std::clamp(cur + (left ? -2 : 2), 4, 30);
             bridge_->push({Cmd::IntMaxRange, "", next});
         }
         else if (r.k == K::DiscordStatusDisplay) {
@@ -3017,10 +3283,12 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
     const float s = c.s, x0 = c.x0, x1 = c.x1;
     paintStatus(g, c);
     kit_.beginPage(g, c, t - pageAt_, pageDir_);
-    const std::vector<TabLabel> labels = {{tr(L"Session", L"Sitzung"), Icon::Player},
+    // S1.11: play first; co-op actions apart; tests and numbers at the back.
+    const std::vector<TabLabel> labels = {{tr(L"Play", L"Spielen"), Icon::Play},
+                                          {tr(L"Co-op", L"Koop"), Icon::Player},
                                           {tr(L"Connection", L"Verbindung"), Icon::World},
-                                          {tr(L"Diagnostics", L"Diagnose"), Icon::System},
-                                          {tr(L"Settings", L"Einstellungen"), Icon::Settings}};
+                                          {tr(L"Settings", L"Einstellungen"), Icon::Settings},
+                                          {tr(L"Diagnostics", L"Diagnose"), Icon::System}};
     kit_.tabs(g, c, labels, tab_, t);
 
     const auto rs = rows();
@@ -3058,6 +3326,21 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         D2D1_COLOR_F iconC = hl ? ink() : rgba(kAqua);
         switch (r.k) {
         case K::Host: icon = Icon::Play; break;
+        case K::RoomCreate: icon = Icon::Play, iconC = hl ? ink() : rgba(kPink); break;  // S1.11
+        case K::RoomJoin: icon = Icon::Plus, iconC = hl ? ink() : rgba(kPink); break;
+        case K::RoomCode: icon = Icon::Pin, iconC = hl ? ink() : rgba(kPink); break;
+        case K::Friend: {
+            const View::FriendRow* f = friendOf(r.data);
+            const int st = f ? f->status : 0;
+            icon = Icon::Player;
+            iconC = hl ? ink() : st == 2 ? rgba(kPink) : st == 1 ? green() : st ? amber() : muted();
+            break;
+        }
+        case K::FriendAccept: icon = Icon::Check, iconC = hl ? ink() : green(); break;
+        case K::FriendDecline:
+        case K::EconDeclineInvite:
+        case K::MissionDeclineInvite:
+        case K::PresenceDeclineInvite: icon = Icon::Undo, iconC = hl ? ink() : muted(); break;
         case K::ReleaseNotes: icon = Icon::History; break;
         case K::Join: icon = Icon::Plus; break;
         case K::Last: icon = Icon::History; break;
@@ -3109,6 +3392,8 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::SkyCamFx:
         case K::SkyCamSound:
         case K::Transitions:
+        case K::SkyCamPostFxTrace:
+        case K::SkyCamPostFxApply:
         case K::LookEnabled:
         case K::SpeechEnabled: icon = Icon::Hud; break;
         case K::PreviewSkyCam:
@@ -3460,6 +3745,18 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         switch (r.k) {
         case K::Join: paintField(g, x1, cy, join_, tr(L"invite code or address", L"Einladungscode oder Adresse"), chosen, hl, t); break;
         case K::Reply: paintField(g, x1, cy, reply_, L"LR-…", chosen, hl, t); break;
+        case K::RoomJoin: {  // S1.11: "482 913" while typing
+            std::string shown = room_;
+            if (shown.size() > 3) shown.insert(3, " ");
+            paintField(g, x1, cy, shown, tr(L"6 digits", L"6 Ziffern"), chosen, hl, t);
+            break;
+        }
+        case K::RoomCode:
+            kit_.textMid(g, rowValue(r), heading(40, s), x1, cy, hl ? ink() : rgba(kPink), 2);
+            break;
+        case K::FriendsOn: kit_.toggle(g, x1, cy, view_->friendsOn ? 1.f : 0.f, hl); break;
+        case K::FriendsOnline: kit_.toggle(g, x1, cy, view_->friendsOnline ? 1.f : 0.f, hl); break;
+        case K::RoomCreate: kit_.chevron(g, x1 - 8 * s, cy, dim); break;
         case K::NetLan: kit_.toggle(g, x1, cy, view_->netLan ? 1.f : 0.f, hl); break;
         case K::NetUpnp: kit_.toggle(g, x1, cy, view_->netUpnp ? 1.f : 0.f, hl); break;
         case K::NetIpv6: kit_.toggle(g, x1, cy, view_->netIpv6 ? 1.f : 0.f, hl); break;
@@ -3474,6 +3771,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::SkyCamFx: kit_.toggle(g, x1, cy, view_->presCfg.skycamFx ? 1.f : 0.f, hl); break;
         case K::SkyCamSound: kit_.toggle(g, x1, cy, view_->presCfg.skycamSound ? 1.f : 0.f, hl); break;
         case K::Transitions: kit_.toggle(g, x1, cy, view_->presCfg.transitions ? 1.f : 0.f, hl); break;
+        case K::SkyCamPostFxTrace: kit_.toggle(g, x1, cy, view_->presTraceActive ? 1.f : 0.f, hl); break;
         case K::LookEnabled: kit_.toggle(g, x1, cy, view_->lookEnabled ? 1.f : 0.f, hl); break;
         case K::SpeechEnabled: kit_.toggle(g, x1, cy, view_->speechEnabled ? 1.f : 0.f, hl); break;
         case K::CommsBlip: kit_.toggle(g, x1, cy, view_->commsBlip ? 1.f : 0.f, hl); break;
@@ -3649,6 +3947,17 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
             break;
         case K::Address:
         case K::LanHost: meta = wide(r.data); break;
+        case K::Friend:  // S1.11
+            meta = forgetArmed_ == r.data && t - forgetAt_ < 3 ? tr(L"Del again removes", L"Nochmal Entf entfernt")
+                                                               : tr(L"Enter plays  ·  Del removes", L"Enter spielt  ·  Entf entfernt");
+            break;
+        case K::RoomCode:
+        case K::RoomJoin:
+        case K::RoomCreate:
+            meta = tr(L"Found over the public BitTorrent DHT and your own network", L"Gefunden über das öffentliche BitTorrent-DHT und dein eigenes Netz");
+            break;
+        case K::FriendsOn:
+        case K::FriendsOnline: meta = L"settings\\LuzLink.ini  ·  [friends]"; break;
         case K::Invite:
             meta = view_->meet.code.empty() ? tr(L"STUN and the router are being asked", L"STUN und Router werden gefragt")
                                            : tr(L"Enter copies the whole code", L"Enter kopiert den ganzen Code");
@@ -3697,7 +4006,9 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::HudEdgeArrows:
         case K::SkyCamFx:
         case K::SkyCamSound:
-        case K::Transitions: meta = L"settings\\LuzLink.ini  ·  [hud]"; break;
+        case K::Transitions:
+        case K::SkyCamPostFxTrace:
+        case K::SkyCamPostFxApply: meta = L"settings\\LuzLink.ini  ·  [hud]"; break;
         case K::LookEnabled:
         case K::SpeechEnabled: meta = L"settings\\LuzLink.ini  ·  [ghost]"; break;
         case K::DiagLookSpeech: {
@@ -3721,10 +4032,18 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::DiagPresentation: {
             const auto& pt = view_->presStats;
             const auto& cfg = view_->presCfg;
+            wchar_t hline[160]{};
+            std::swprintf(hline, 160,
+                          de_ ? L"PostFX-Hash: 0x%08X (L=%d) · Tracer: %ls (Calls=%u, Switch=0x%08X, Last=0x%08X)\n"
+                              : L"PostFX hash: 0x%08X (L=%d) · Tracer: %ls (calls=%u, switch=0x%08X, last=0x%08X)\n",
+                          cfg.skycamPostFxHash, cfg.skycamPostFxLayer,
+                          view_->presTraceActive ? tr(L"on", L"an").c_str() : tr(L"off", L"aus").c_str(),
+                          view_->presTraceCalls, view_->presTraceSwitchHash, view_->presTraceLastHash);
             meta = wide(skyPhaseName(view_->presOverlay.skyPhase, de_)) + L"  ·  " +
                    (cfg.skycamPostFxHash != 0 ? tr(L"FX2 PostFX active", L"FX2 PostFX aktiv")
                                               : tr(L"D2D1 switch filter", L"D2D1-Wechselfilter"));
-            body = tr(L"SkyCam (S11.2): flights ", L"SkyCam (S11.2): Flüge ") + std::to_wstring(pt.skyFlights) +
+            body = std::wstring(hline) +
+                   tr(L"SkyCam (S11.2): flights ", L"SkyCam (S11.2): Flüge ") + std::to_wstring(pt.skyFlights) +
                    tr(L" · hop cues ", L" · Hop-Cues ") + std::to_wstring(pt.skyHopCues) +
                    tr(L" · whoosh wavs ", L" · Whoosh-Töne ") + std::to_wstring(pt.skySoundsPlayed) +
                    tr(L" · PostFX ", L" · PostFX ") + std::to_wstring(pt.postFxStarted) + L"/" +
@@ -3803,6 +4122,18 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         }
         case K::DiagMeet:
             meta = view_->meet.router.empty() ? tr(L"Router not asked", L"Router nicht gefragt") : L"Router: " + wide(view_->meet.router);
+            if (view_->meet.room) {  // S1.11
+                const RoomFinder::Info& ri = view_->meet.roomInfo;
+                status = (view_->meet.roomHost ? tr(L"Room (host): ", L"Raum (Host): ") : tr(L"Room (guest): ", L"Raum (Gast): ")) +
+                         L"DHT " + std::to_wstring(ri.nodes) + tr(L" nodes, ", L" Knoten, ") + std::to_wstring(ri.lookups) +
+                         tr(L" lookups, ", L" Suchen, ") + std::to_wstring(ri.peersSeen) + tr(L" peers  ·  probes ", L" Peers  ·  Proben ") +
+                         std::to_wstring(ri.probesSent) + L"/" + std::to_wstring(ri.probesIn) + tr(L"  ·  answers ", L"  ·  Antworten ") +
+                         std::to_wstring(ri.answersSent) + L"/" + std::to_wstring(ri.answersIn) + L"  ·  knock " +
+                         std::to_wstring(ri.knocksSent) + L"/" + std::to_wstring(ri.knocksIn);
+                tone = view_->meet.roomFound || ri.answersIn || ri.answersSent ? Tone::Success
+                       : view_->meet.dhtReady                                  ? Tone::Info
+                                                                               : Tone::Warning;
+            }
             break;
         case K::DiagComms: {
             const auto& cs = view_->commsStats;
@@ -4355,17 +4686,17 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         case K::PreflightCancel:
             break;
         case K::ReleaseNotes:
-            meta = tr(L"LuzLink 0.18.1  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
-                      L"LuzLink 0.18.1  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
+            meta = tr(L"LuzLink 0.19.1  ·  Protocol 5  ·  GTA VI 1.0.2.1 (1794606036)",
+                      L"LuzLink 0.19.1  ·  Protokoll 5  ·  GTA VI 1.0.2.1 (1794606036)");
             body = tr(
-                L"• 0.18.1 Async Spawns & Weapon Grants (plugin/async_spawn.h, LuzHook beginGiveWeapon): moves every remaining entity/vehicle/ped/weapon spawn (SharedWorld traffic/peds, Puppet + car, Body swap, Gunplay throwables, PhoneTrade & Shops/VehOwner) to multi-tick async tasks — eliminating 50–700 ms spawn hitches.\n"
-                L"• Orphan Cleanup & Stress Harness: LuzHook sweeps cancelled, timed-out & unloaded spawns automatically (pollSpawn(0, nullptr)), shared spawns abort cleanly on owner/visibility changes, and fakepeer --scenario stress exercises 24-vehicle/ped churn.\n"
-                L"• Includes all 0.18.0 fixes: outfit/hair/colour/nails kits, vehicle presetHash, police/mission & silencer sync, 32 world blips, 240 IPLs, character voiceHash + GXT subtitles, held props & fluid walk.\n"
-                L"• Verified offline: 8,394 checks, 34/34 UDP suites ALL PASSED, 499/499 YSC-confirmed natives (0 warnings). Wire-compatible with 0.18.x (update LuzHook.dll too!).",
-                L"• 0.18.1 Asynchrone Spawns & Waffen-Vergabe (plugin/async_spawn.h, LuzHook beginGiveWeapon): lagert alle Entitäts-/Auto-/Ped-/Waffen-Spawns (SharedWorld-Verkehr, Puppe+Auto, Rollentausch, Wurfwaffen, PhoneTrade & Shops/Garagen) auf mehrere Ticks aus — beseitigt 50–700-ms-Spawn-Ruckler.\n"
-                L"• Geister-Cleanup & Stresstest: LuzHook löscht abgebrochene/abgelaufene Spawns wieder (pollSpawn(0, nullptr)), geteilte Objekte brechen bei Besitz-/Sichtwechsel sauber ab, und fakepeer --scenario stress prüft 24 Autos/Passanten im Takt.\n"
-                L"• Enthält alle 0.18.0-Korrekturen: Outfit/Haare/Farbe/Nägel, Fahrzeug-presetHash, Polizei-/Schalldämpfer-Sync, 32 Welt-Blips, 240 IPLs, Charakter-voiceHash + echte GXT-Untertitel, Hand-Props & flüssiges Gehen.\n"
-                L"• Offline geprüft: 8.394 Checks, 34/34 UDP-Suiten ALL PASSED, 499/499 YSC-Natives (0 Warnungen). Protokollkompatibel zu 0.18.x (LuzHook.dll mitaktualisieren!).");
+                L"• S1.11 Rooms, Friends Online & 5-Tab F4 Card (Spielen · Koop · Verbindung · Einstellungen · Diagnose): short 6-digit rooms (BitTorrent DHT + LAN), DPAPI friends.dat with live online/hosting presence & requests, invite decline actions, Card::K uint16_t & ~50 bilingual EN/DE status messages.\n"
+                L"• EntitySync 512 & Police Combat Sub-Sync (S3.1/S3.4): raises per-side budget to 512 entities (160 ambient, 384 scanner hits), two-pass priority scheduling so police/mission/partner cars never queue behind traffic, plus combat target/weapon & hostile-NPC hit sync.\n"
+                L"• S14 V2 & S15 + LuzHook Hardening: adds Kiss, Hold Hands, Call Over & GXT prompt labels; fixes 3rd-person phone gating, LuzHook Swiss-table cash lookup, removes blacklisted VI_REQUEST_PED_OUTFIT_ASYNC, adds S11.2 PostFX live hash tracer & smooth vehicle catch-up.\n"
+                L"• Verified offline: 12,279 checks, 35/35 UDP suites ALL PASSED, 500/500 YSC-confirmed natives across 84 files (0 warnings). Requires 0.19.x + bundled LuzHook.dll on both PCs!",
+                L"• S1.11 Räume, Freunde online & 5-Tab-F4-Menü (Spielen · Koop · Verbindung · Einstellungen · Diagnose): 6-stellige Räume (BitTorrent-DHT + LAN), DPAPI-Freundesliste mit Live-Online-Status & Anfragen, Ablehnen-Buttons für Einladungen, Card::K uint16_t & ~50 zweisprachige EN/DE-Meldungen.\n"
+                L"• EntitySync 512 & Polizei-/Kampf-Sync (S3.1/S3.4): 512 Entities pro Seite (160 Ambient, 384 Scanner-Treffer), Zweiphasen-Priorität damit Polizei-/Missions-/Partner-Autos nie hinter Straßenverkehr warten, plus Ziel-/Waffen- & Gegner-Treffer-Sync.\n"
+                L"• S14 V2 & S15 + LuzHook-Härtung: neu Küssen, Hände halten, Herrufen & GXT-Prompts; Third-Person-Handy-Gating korrigiert, LuzHook Swiss-Table-Konto-Scan & gesperrtes VI_REQUEST_PED_OUTFIT_ASYNC entfernt; dazu S11.2 PostFX-Tracer & flüssiges Aufschließen.\n"
+                L"• Offline geprüft: 12.279 Checks, 35/35 UDP-Suiten ALL PASSED, 500/500 YSC-Natives über 84 Dateien (0 Warnungen). Erfordert 0.19.x + aktualisierte LuzHook.dll auf beiden PCs!");
             break;
         case K::Join:
         case K::Last:
@@ -4385,14 +4716,30 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
     std::vector<Hint> hints;
     if (sel >= 0) {
         const K k = rs[sel].k;
-        if (k == K::Join) hints.push_back({tr(L"JOIN", L"BEITRETEN"), L"ENTER"}), hints.push_back({tr(L"PASTE", L"EINFÜGEN"), tr(L"CTRL+V", L"STRG+V")});
+        if (k == K::RoomJoin) hints.push_back({tr(L"JOIN", L"BEITRETEN"), L"ENTER"}), hints.push_back({tr(L"PASTE", L"EINFÜGEN"), tr(L"CTRL+V", L"STRG+V")});
+        else if (k == K::RoomCreate) hints.push_back({tr(L"CREATE", L"ERSTELLEN"), L"ENTER"});
+        else if (k == K::RoomCode) hints.push_back({tr(L"COPY", L"KOPIEREN"), L"ENTER"});
+        else if (k == K::Friend) {
+            const View::FriendRow* f = friendOf(rs[sel].data);
+            const int st = f ? f->status : 0;
+            hints.push_back({st == 2   ? tr(L"JOIN", L"BEITRETEN")
+                             : st == 1 ? (f->requestOut ? tr(L"TAKE BACK", L"ZURÜCKNEHMEN")
+                                                        : view_->session ? tr(L"INVITE", L"EINLADEN") : tr(L"ASK", L"ANFRAGEN"))
+                                       : tr(L"WAIT FOR THEM", L"WARTEN"),
+                             L"ENTER"});
+            hints.push_back({tr(L"REMOVE", L"ENTFERNEN"), tr(L"DEL", L"ENTF")});
+        }
+        else if (k == K::FriendsOn || k == K::FriendsOnline) hints.push_back({tr(L"SWITCH", L"UMSCHALTEN"), L"ENTER"});
+        else if (k == K::FriendAccept) hints.push_back({tr(L"ACCEPT", L"ANNEHMEN"), L"ENTER"});
+        else if (k == K::FriendDecline) hints.push_back({tr(L"DECLINE", L"ABLEHNEN"), L"ENTER"});
+        else if (k == K::Join) hints.push_back({tr(L"JOIN", L"BEITRETEN"), L"ENTER"}), hints.push_back({tr(L"PASTE", L"EINFÜGEN"), tr(L"CTRL+V", L"STRG+V")});
         else if (k == K::Reply) hints.push_back({tr(L"CONNECT", L"VERBINDEN"), L"ENTER"}), hints.push_back({tr(L"PASTE", L"EINFÜGEN"), tr(L"CTRL+V", L"STRG+V")});
         else if (k == K::Invite || k == K::MyCode || k == K::ReleaseNotes) hints.push_back({tr(L"COPY", L"KOPIEREN"), L"ENTER"});
         else if (k == K::LanHost) hints.push_back({tr(L"JOIN", L"BEITRETEN"), L"ENTER"});
         else if (k == K::Name || k == K::Port) hints.push_back({tr(L"SAVE", L"SPEICHERN"), L"ENTER"});
         else if (k == K::Address) hints.push_back({tr(L"COPY", L"KOPIEREN"), L"ENTER"});
         else if (k == K::Panel || k == K::Tags || k == K::HudPartner || k == K::HudEdgeArrows ||
-                 k == K::SkyCamFx || k == K::SkyCamSound || k == K::Transitions || k == K::LookEnabled ||
+                 k == K::SkyCamFx || k == K::SkyCamSound || k == K::Transitions || k == K::SkyCamPostFxTrace || k == K::LookEnabled ||
                  k == K::SpeechEnabled ||
                  k == K::CommsBlip || k == K::CommsColour || k == K::CommsChat || k == K::CommsPings ||
                  k == K::CommsPingSound || k == K::Resume || k == K::DiagNetLog || k == K::WorldDoors ||
@@ -4420,6 +4767,7 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
         else if (k == K::Host || k == K::Last || k == K::Fly || k == K::HandsUp || k == K::Leave || k == K::Probe ||
                  k == K::DiagSave || k == K::DiagResync || k == K::ChatOpen || k == K::PlacePing || k == K::RobberyClaimLoot || k == K::EconSendCash ||
                  k == K::EconRegisterProp || k == K::EconInviteProp || k == K::EconAcceptInvite ||
+                 k == K::EconDeclineInvite || k == K::MissionDeclineInvite || k == K::PresenceDeclineInvite ||
                  k == K::EconSaveGarage || k == K::EconUseSnack || k == K::EconGiveMedkit ||
                  k == K::ShopBuySnack || k == K::ShopBuyAmmo || k == K::ShopBuyArmour ||
                  k == K::ShopRepairVeh || k == K::ShopWashVeh || k == K::ShopToggleSleep ||
@@ -4432,7 +4780,8 @@ void Card::paintCard(Gfx& g, float w, float h, double t, double dt) {
                  k == K::StoryCutsceneToggle || k == K::StoryMarkObjective || k == K::StoryTriggerCheckpoint ||
                  k == K::StoryFlyToObjective || k == K::StoryToggleSolo || k == K::StoryToggleSpectate ||
                  k == K::PresenceToggleAct || k == K::PresenceSendInvite || k == K::PresenceAcceptInvite ||
-                 k == K::PresenceRefreshPortal || k == K::PreviewSkyCam || k == K::PreviewTransition)
+                 k == K::PresenceRefreshPortal || k == K::PreviewSkyCam || k == K::PreviewTransition ||
+                 k == K::SkyCamPostFxApply)
             hints.push_back({tr(L"DO", L"AUSFÜHREN"), L"ENTER"});
     }
     hints.push_back({tr(L"TABS", L"TABS"), L"← →"});
@@ -4764,6 +5113,24 @@ void Card::paintHud(Gfx& g, float w, float h, double t, double dt, float alpha) 
     if (intMenuAmt_ > 0.005f && !lastIntFrame_.slots.empty()) {
         const float eased = easeOut(intMenuAmt_);
         paintInteractionAnchor(g, w, h, alpha * eased, 1.f - eased, lastIntFrame_);
+    } else if (view_->session && view_->state == 2 && view_->intFrame.holdingHands && !view_->intFrame.visible) {
+        // S14 V2: Subtle bottom-right Hold-Hands active pill when walking hand-in-hand without aiming.
+        const float s = kit_.scale();
+        const bool pad = (view_->intFrame.inputKind == InputKind::Controller);
+        const std::wstring txt =
+            de_ ? (pad ? L"Hände halten  ·  LT zum Loslassen" : L"Hände halten  ·  RMB zum Loslassen")
+                : (pad ? L"Holding hands  ·  LT to let go" : L"Holding hands  ·  RMB to let go");
+        const Font fp = font(kUi, 17.5f * s);
+        const float pw = kit_.size(g, txt, fp).width + 40.f * s;
+        const float ph = 34.f * s;
+        const float rx = w - 42.f * s;
+        const float by = h - 40.f * s;
+        const auto pill = D2D1::RoundedRect(D2D1::RectF(rx - pw, by - ph, rx, by), ph * 0.5f, ph * 0.5f);
+        g.dc->FillRoundedRectangle(pill, kit_.solid(D2D1::ColorF(0x171427, 0.84f * alpha)));
+        g.dc->DrawRoundedRectangle(pill, kit_.solid(withA(rgba(kPink), 0.72f * alpha)), 1.4f * s);
+        g.dc->FillEllipse(D2D1::Ellipse({rx - pw + 18.f * s, by - ph * 0.5f}, 4.5f * s, 4.5f * s),
+                          kit_.solid(withA(rgba(kPink), alpha)));
+        kit_.textMid(g, txt, fp, rx - pw + 30.f * s, by - ph * 0.5f, white(0.95f * alpha));
     }
 }
 

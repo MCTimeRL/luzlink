@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <ctime>
 #include <memory>
 #include <string>
 
@@ -149,7 +150,7 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
             g_bridge.push({luzlink::Cmd::PhoneTradeToggleLuzMenu, "", 0});
             return;
         }
-        // Native Row-4 grid slot navigation extension (from Settings #13 /Weather #10 /Home #11 into Slots 14 & 15).
+        // Native Row-4 grid slot navigation extension (from Settings #13 / Weather #10 / Home #11 or Tab into Slots 14 & 15).
         if (dockAct) {
             const int vs = g_bridge.phoneVirtualSlot.load(std::memory_order_acquire);
             const int nf = g_bridge.phoneNativeFocusIdx.load(std::memory_order_acquire);
@@ -159,6 +160,11 @@ void onKey(DWORD key, WORD, BYTE scan, BOOL, BOOL, BOOL wasDownBefore, BOOL isUp
             const bool kDown = (key == VK_DOWN || key == 'S' || key == VK_GAMEPAD_DPAD_DOWN);
             const bool kSel = (key == VK_RETURN || key == VK_SPACE || key == VK_GAMEPAD_A);
             const bool kBack = (key == VK_ESCAPE || key == VK_BACK || key == VK_GAMEPAD_B);
+            if (key == VK_TAB) {
+                int next = (vs == -1) ? 14 : (vs == 14 && lmAvail ? 15 : -1);
+                g_bridge.phoneVirtualSlot.store(next, std::memory_order_release);
+                return;
+            }
             if (vs == -1) {
                 if (nf == 13 && kRight) {
                     g_bridge.phoneVirtualSlot.store(14, std::memory_order_release);
@@ -260,9 +266,7 @@ DWORD WINAPI netIoThread(void*) {
             else Sleep(50);
             continue;
         }
-        const uint64_t at = g_tickAt.load(std::memory_order_acquire);
-        const bool paused = at != 0 && (GetTickCount64() - at > 1500);
-        g->netIoStep(g_beatStopEvent, g_netWakeEvent, paused);
+        g->netIoStep(g_beatStopEvent, g_netWakeEvent, &g_tickAt);
     }
     FreeLibraryAndExitThread(g_module, 0);
 }
@@ -325,7 +329,7 @@ void scriptBody() {
     bool tags = GetPrivateProfileIntW(L"hud", L"tags", 1, ini.c_str()) != 0;
     std::vector<LocalAddress> addrs;
     uint32_t addrsAt = 0;
-    logLine("LuzLink: loaded (0.18.1, protocol 5: S1-S16, PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
+    logLine("LuzLink: loaded (0.19.1, protocol 5: S1-S16, S1.11 Rooms/Friends, EntitySync 512/Combat, S14 V2, S15 PhoneTrade, Preflight & S12.6 resync; F4 co-op card, F9 ghost, F10 mode, "
             "F11 line, Shift+F9 record, Shift+F10 play, Shift+F11 hands up)");
     for (;;) {
         const uint32_t a = g_actions.exchange(0);
@@ -338,7 +342,11 @@ void scriptBody() {
         if (a & kTogglePlayback) ghost.togglePlayback();
         for (const Command& c : g_bridge.take()) {
             switch (c.cmd) {
-            case Cmd::Host: ghost.requestHost(); break;
+            case Cmd::Host: ghost.requestHost(c.text); break;  // "", "room" (S1.11) or "friend:<id>"
+            case Cmd::FriendForget: ghost.forgetFriend(c.text); break;
+            case Cmd::FriendsOn: ghost.setFriendsOn(c.value != 0); break;
+            case Cmd::FriendAction: ghost.friendAction(c.text); break;  // S1.11b
+            case Cmd::FriendsOnline: ghost.setFriendsOnline(c.value != 0); break;
             case Cmd::Join: {
                 ghost.requestJoin(c.text);
                 if (ghost.status().preflight.gateOpen && !g_bridge.open && g_card) g_card->toggle();
@@ -464,6 +472,8 @@ void scriptBody() {
             case Cmd::SkyCamFx: ghost.setSkyCamFx(c.value != 0); break;
             case Cmd::SkyCamSound: ghost.setSkyCamSound(c.value != 0); break;
             case Cmd::Transitions: ghost.setTransitions(c.value != 0); break;
+            case Cmd::SkyCamPostFxTrace: ghost.setSkyCamPostFxTrace(c.value != 0); break;
+            case Cmd::SkyCamPostFxApply: ghost.applyTracedPostFxHash(); break;
             case Cmd::PreviewSkyCam: ghost.previewSkyCam(); break;
             case Cmd::PreviewTransition: ghost.previewTransition(); break;
             case Cmd::LookEnabled: ghost.setLookEnabled(c.value != 0); break;
@@ -548,9 +558,10 @@ void scriptBody() {
                 break;
             case Cmd::IntHideTaunt: ghost.setInteractionHideTaunt(c.value != 0); break;
             case Cmd::IntKeepPill: ghost.setInteractionKeepPill(c.value != 0); break;
-            case Cmd::IntMaxRange: ghost.setInteractionMaxRange(static_cast<float>(std::clamp(c.value, 2, 8))); break;
+            case Cmd::IntMaxRange: ghost.setInteractionMaxRange(static_cast<float>(std::clamp(c.value, 4, 30))); break;
             case Cmd::IntVehicleCtx: ghost.setInteractionVehicleContext(c.value != 0); break;
             case Cmd::IntCompanionOrders: ghost.setInteractionCompanionOrders(c.value != 0); break;
+            case Cmd::IntCoupleActions: ghost.setInteractionCoupleActions(c.value != 0); break;
             case Cmd::IntGreetTest: ghost.sendInteractionGreet(); break;
             case Cmd::IntCompanionToggle: ghost.toggleCompanionHold(); break;
             case Cmd::MapUiEnabled: ghost.setMapUiEnabled(c.value != 0); break;
@@ -669,6 +680,7 @@ void scriptBody() {
                     blockGameInput(LH_BLOCK_KEYBOARD | LH_BLOCK_PAD_NAV | LH_BLOCK_MOUSE);
                 } else if (dockNow || buckNow) {
                     blockGameKey('L');
+                    if (dockNow) blockGameKey(VK_TAB);
                     if (dockNow && pt.luzMenuTile && pt.luzMenuAvailable) blockGameKey('M');
                     if (dockNow && g_bridge.phoneVirtualSlot.load(std::memory_order_acquire) >= 14) {
                         blockGameInput(LH_BLOCK_PAD_NAV);
@@ -780,6 +792,17 @@ void scriptBody() {
         v.peerName = s.peerName;
         v.peerLead = leadOf(s.peerModel);
         v.lastJoined = ghost.lastJoined();
+        v.roomCode = ghost.roomCode();  // S1.11
+        v.roomFriend = ghost.roomFriend();
+        v.roomSeeking = ghost.roomSeeking();
+        v.friendsOn = ghost.friendsOn();
+        v.friendsOnline = ghost.friendsOnline();
+        if (open) {
+            v.nowUnix = _time64(nullptr);
+            for (const auto& f : ghost.friendList())
+                v.friends.push_back({f.id, f.name, leadOf(f.model), f.lastPlayed, f.youHost, static_cast<int>(f.status),
+                                     f.requestIn, f.requestOut, f.requestInHosting});
+        }
         v.message = s.message;
         v.messageAge = frameNowMs - s.messageAt;
         v.port = ghost.port();
@@ -1070,6 +1093,13 @@ void scriptBody() {
     v.presCfg = s.presentation.config;
     v.presStats = s.presentation.stats;
     v.presOverlay = s.presentation.overlay;
+    v.presTraceActive = s.presentation.postFxTrace.active;
+    v.presTraceCalls = s.presentation.postFxTrace.totalCalls;
+    v.presTraceLastHash = s.presentation.postFxTrace.lastHash;
+    v.presTraceLastLayer = s.presentation.postFxTrace.lastLayer;
+    v.presTraceSwitchHash = s.presentation.postFxTrace.switchHash;
+    v.presTraceSwitchLayer = s.presentation.postFxTrace.switchLayer;
+    v.presTraceSwitchCalls = s.presentation.postFxTrace.switchCalls;
     v.lookEnabled = s.lookEnabled;
     v.lookStats = s.lookStats;
     v.speechEnabled = s.speechEnabled;

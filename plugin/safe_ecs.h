@@ -816,7 +816,7 @@ struct SwissEntityHit {
 class SwissWorldScanner {
 public:
     static constexpr uint32_t kSlices = 16u;
-    static constexpr size_t kMaxHitsPerKind = 160u;
+    static constexpr size_t kMaxHitsPerKind = 384u;
 
     void reset() {
         cursor_ = 0;
@@ -841,8 +841,8 @@ public:
             cursor_ = 0;
             buildingVehs_.clear();
             buildingPeds_.clear();
-            buildingVehs_.reserve(96);
-            buildingPeds_.reserve(96);
+            buildingVehs_.reserve(256);
+            buildingPeds_.reserve(256);
         }
 
         const uint32_t perSlice = std::max<uint32_t>(16u, (numGroups + kSlices - 1u) / kSlices);

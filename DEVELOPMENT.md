@@ -6,7 +6,7 @@
 
 | Key | Action |
 |---|---|
-| <kbd>F4</kbd> | Open / close the LuzLink co-op card (`Sitzung` · `Verbindung` · `Diagnose` · `Einstellungen`) |
+| <kbd>F4</kbd> | Open / close the LuzLink co-op card (`Spielen` · `Koop` · `Verbindung` · `Einstellungen` · `Diagnose`) |
 | <kbd>T</kbd> / D-pad Left (hold) | Request cooperative lead swap next to your partner (`< 3.5 m`) |
 | <kbd>Y</kbd> | Open in-game co-op text chat (`Enter` to send, `Esc` to cancel) |
 | <kbd>B</kbd> (`2×` <kbd>B</kbd>) | Place 3D world / shared-entity ping (double-tap = red `DANGER` ping + chime) |
@@ -28,7 +28,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DLUZHOOK_DIR="..\luzhook"
 cmake --build build --config Release
 powershell -ExecutionPolicy Bypass -File tools\test.ps1 -BuildDir build
 python -I tools\audit-natives.py --strict-abi
-powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.18.1 -BuildDir build
+powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Version 0.19.1 -BuildDir build
 ```
 
 ## Documentation

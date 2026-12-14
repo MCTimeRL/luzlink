@@ -8,14 +8,14 @@ Ergebnisse: schreib sie einfach in den Chat (Text, Bild vom Statusfeld). Sie wer
 eingetragen. **Konsolentests fahre ich selbst**, solange das Spiel läuft (über `mods\Luz\dev\LuzConsole.run`, Dev-Modus);
 du sagst mir nur, was du siehst.
 
-**Stand:** LuzLink **`0.18.1`** (Protokoll 5: **alle Säulen `S1–S16` + `0.18.0`-2-PC-Paritätspaket + `0.18.1` Multi-Tick-`AsyncSpawn`/`beginGiveWeapon`, Geister-Cleanup & `stress`-Lasttest `LT1`** · **`8.394` Offline-Checks `0 failed`** · **alle `34 / 34` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`499 / 499` YSC-bestätigte Hashes (`83` Dateien), `0` Fehler** · `LuzHook.dll` (`2.229.760` B) mit `selftest`/`reloadtest`/`luz/coretest` `PASS`!). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
+**Stand:** LuzLink **`0.19.1`** (Protokoll 5: **alle Säulen `S1–S16` + `S1.11` Räume & Freunde online + `EntitySync` 512 / Polizei-Kampf-Sync + `S14 V2` + `S15`/`LuzHook`-Cash-/Outfit-Härtung** · **`12.279` Offline-Checks `0 failed`** · **alle `35 / 35` Automatik-Suiten (`tools/test-*.py`) in einem Durchlauf `ALL PASSED`** · `audit-natives.py --strict-abi`: **`500 / 500` YSC-bestätigte Hashes (`84` Dateien), `0` Fehler** · `LuzHook.dll` (`2.242.048` B) mit `luzhook\tools\test.ps1` `all passed`!). Laufende Qualitätsprüfungen stehen in [öffentlicher Prüfstand](release-checks.md), der Gesamtplan in [masterplan.md](masterplan.md).
 
 ### Erster echter 2-PC-Abend (13.12., 23:17 bis 23:37, `0.17.0`, du als Gast): Befunde aus deinem `LuzHook.log`
 
 | Befund | Zahlen | Status |
 |---|---|---|
 | Ruckler beim Spawnen geteilter Autos und Passanten | 65 Ticks über `50 ms` (Median `193 ms`, max. `699 ms`, zusammen `14,3 s`); 63 davon direkt nach einem Spawn, `98 %` der Zeit in `shared`; 571 Spawns | im Code behoben (14.12.), im Spiel offen: `LT1` |
-| Einladungscode verbindet nicht | zweimal ohne Verbindung abgebrochen (22:41, 23:15), erst die direkte IP ging | offen |
+| Einladungscode verbindet nicht | zweimal ohne Verbindung abgebrochen (22:41, 23:15), erst die direkte IP ging. Ursache: Code veraltet (Adressen beim Erzeugen eingefroren, Host hatte neu geöffnet bzw. neuen Port/Router-Zuordnung) | Ersatz gebaut: Räume mit 6 Ziffern (14.12., `S1.11`), im Spiel offen |
 | `DESYNC` Spiegel-Abweichung | `7,3 m` (23:22, automatisch abgeglichen) und `8,8 m` (23:30) | offen |
 | Pause-Meldung flackert beim Weiterspielen | „spielt weiter / hat pausiert / spielt weiter“ innerhalb von Millisekunden, dreimal | offen |
 
@@ -33,23 +33,49 @@ Bestanden, wenn: Figur, Autos und Passanten beim Nachrücken nicht mehr kurz ein
 
 **Noch gebraucht:** das `LuzHook.log` deiner Freundin von diesem Abend (`mods\Luz\LuzHook.log`, nach einem Neustart unter `mods\Luz\crash\<Datum-Uhrzeit>\`).
 
+### Jetzt dran: Räume, Freunde & Freunde online (`S1.11`/`S1.11b`, neues F4-Menü, bereit in `0.19.1`)
+
+Gebaut & verifiziert in `0.19.1` (`build`, 14.12., inkl. Freunde online, Einladung-Ablehnen, zweisprachigen Meldungen & `EntitySync` 512 / Polizei-Kampf-Sync): `coretest` `12.279 passed, 0 failed`, alle `35 / 35` `tools/test-*.py` grün (neu: `test-room.py` mit 4 Fällen), Native-Audit `500 / 500` (`0` Fehler). Neu im Spiel zu sehen: bei einer Immobilien-, Missionsflug- oder Aktivitäts-Einladung steht im F4 jetzt auch „… ablehnen“; der Partner bekommt die Absage sofort. **Im Spiel (`R1–R12`) noch offen.** Spiel schließen, dann:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
+```
+
+| # | Test | Bestanden, wenn |
+|---|---|---|
+| R1 | F4 öffnen | Tabs **Spielen · Koop · Verbindung · Einstellungen · Diagnose**; „Spielen“ zeigt oben Raum erstellen / Raum beitreten, darunter „Andere Wege“ |
+| R2 | allein: **Raum erstellen** | großer sechsstelliger Code, Enter kopiert ihn; Diagnose → „Verbinden“ zeigt nach ein paar Sekunden `DHT n Knoten` mit n > 0 |
+| R3 | allein, zweiter Prozess: `build\Release\fakepeer.exe --scenario invite --room <dein Code>` | „room found“ im Fenster, im Spiel verbunden, Pfad `LAN`/`Direkt`, **Schlüssel geprüft** |
+| R4 | 2 PCs: A erstellt, B tippt den Code | verbunden in unter ~10 s, B fliegt zu A; danach bei beiden „… ist jetzt in deiner Freundesliste“ |
+| R5 | 2 PCs: beide verlassen, dann drückt jeder im F4 auf den Namen des anderen | verbunden ohne Code (egal wer zuerst drückt) |
+| R6 | falscher Code (eine Ziffer anders) | „Sucht Raum …“ bleibt, es verbindet nie; „Abbrechen“ beendet es sauber |
+| R7 | Host startet das Spiel während der Sitzung neu | Raum kommt unter demselben Code zurück (`resume`), Gast verbindet wieder |
+| R8 | 2 PCs, schon Freunde: beide im Spiel, keiner hostet | nach spätestens ~30 s steht der andere im F4 als **online** (grün), Meldung „… ist online“ |
+| R9 | A hostet (irgendwie), B schaut ins F4 | B sieht A als **hostet**; Enter bei A → verbunden ohne Code |
+| R10 | beide online, A drückt auf B | B bekommt „… möchte mit dir spielen“; B nimmt im F4 an → einer hostet, der andere tritt von selbst bei. Nochmal mit „Ablehnen“: A sieht „… hat abgelehnt“ |
+| R11 | A hostet, B nur online: A lädt B im F4 unter „Freund einladen“ ein | B: „… lädt dich ein“, Annehmen → B tritt A bei |
+| R12 | B schließt das Spiel | bei A nach ~35 s wieder **offline** |
+
+Dabei bitte aus `mods\Luz\LuzHook.log` die Zeilen mit `room:` und `friends:` mitschicken. Für R8–R12 müsst ihr
+vorher einmal zusammen gespielt haben (dann seid ihr Freunde); in den Einstellungen muss bei beiden „Freunden zeigen,
+dass ich online bin“ an sein (Standard).
+
 ### Abnahme-Zähler (S12.9 Backlog-Übersicht, Stand 2026-12-14)
 
 | Kategorie | Anzahl | Hinweis |
 |---|---|---|
-| **Offline-Checks (`coretest.exe`)** | **`8.394` bestanden (`0` Fehler)** | inkl. `dialogue.inc` (`voiceHash`/kein rohes `#Hex`), `coretest.cpp` (`SpeechEvent` + `Animation`-Hand-Props), `storycoop.inc` (`WorldBlipsSync`), `worldstate.inc` (`240` IPLs), `entities.inc`/`vehowner.inc` (`presetHash`), `verbinden.inc`, `phonetrade`, `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc`, `mapui.inc`, `preflight.inc`, `perf.inc` |
-| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`34 / 34 ALL PASSED`** | im einmaligen Gesamtlauf alle 34 Suiten grün (`0 failed`, inkl. `test-appearance.py`, `test-gestures.py`, `test-dialogue.py`, `test-s28s8.py`, `test-storycoop.py`, `test-worldstate.py`, `test-vehowner.py`, `test-phonetrade.py`) |
-| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`499 / 499` YSC-Natives (`83` Dateien, `0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` unconfirmed, `0` Source-ABI-Warnungen |
-| **Im Spiel bestätigt (Archiv + Phase 0)** | **`93+` (`T01–T85`, `H01–H03`, `S12.10 ✓`)** | `> 6h 35min` Dauerlauf + `13×` `Einfg`-Reload ohne Crash/Slow-Tick |
-| **Offene Live-Test-Zeilen in dieser Liste** | **`~238` Detailzeilen** *(gebündelt im 4-Stufen-Plan §0)* | über den **4-Stufen-Master-Testplan (§0)** in einem Fluss abnehmbar |
+| **Offline-Checks (`coretest.exe`)** | **`12.279` bestanden (`0` Fehler)** | inkl. `room.inc`/`friendnet.inc`, `entities.inc`/`wanted.inc`/`damage.inc`/`population.inc` (`EntitySync` 512 & CombatTarget), `dialogue.inc`, `coretest.cpp`, `storycoop.inc`, `worldstate.inc`, `vehowner.inc`, `verbinden.inc`, `phonetrade`, `companion.inc`, `resync.inc`, `s28s8.inc`, `discord.inc`, `presentation.inc`, `interaction.inc` (`S14 V2`), `mapui.inc`, `preflight.inc`, `perf.inc` |
+| **Automatisierte 2-Prozess-Suiten (`tools/test-*.py`)** | **`35 / 35 ALL PASSED`** | im einmaligen Gesamtlauf alle 35 Suiten grün (`0 failed`, inkl. neu `test-room.py` sowie `test-appearance.py`, `test-gestures.py`, `test-dialogue.py`, `test-s28s8.py`, `test-storycoop.py`, `test-worldstate.py`, `test-vehowner.py`, `test-phonetrade.py`) |
+| **Native-Audit (`tools/audit-natives.py --strict-abi`)** | **`500 / 500` YSC-Natives (`84` Dateien, `0` Warnungen)** | `0` Blacklist, `0` Unresolved, `0` unconfirmed, `0` Source-ABI-Warnungen |
+| **Im Spiel bestätigt (Archiv + Phase 0 + 14.12.)** | **`112+` (`T01–T85`, `H01–H03`, `V01–V05`, `ST01–ST04`, `PR02/04`, `CH11`, `D01/02/04`, `RS01/02`, `IN01/02`)** | Vitalwerte, Fern-Streaming, Eigenständigkeit, Randpfeile, Diagnose-Tab, Desync-Erkennung/Resync & 1-Klick-Skripte vom Projektleiter bestätigt |
+| **Offene Live-Test-Zeilen in dieser Liste** | **`~219` Detailzeilen** *(gebündelt im 4-Stufen-Plan §0)* | über den **4-Stufen-Master-Testplan (§0)** in einem Fluss abnehmbar |
 
 ### Pflicht-Vorbereitung vor dem Start der Tests (1 Minute, wichtig!)
 
-1. **Einmal bei geschlossenem GTA VI die neue `LuzHook.dll` (`OV-04`) + neuestes `LuzLink.asi` nachziehen:**
+1. **Aktuell auf `0.19.1` aktualisieren** (`LuzHook.dll` `2.242.048` B und `LuzLink.asi` `4.632.064` B — **beide PCs müssen auf `0.19.x` sein!**), bei geschlossenem GTA VI:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build\s124
+   powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build
    ```
-   *(Kopiert `dev\luzhook\build\Release\LuzHook.dll` (`2.196.480` B) nach `mods\LuzHook.dll` — während das Spiel lief, war `LuzHook.dll` gesperrt! Erst damit werden der 16-Byte-`Entity`-Fix für `setStoryCash` (`S6`/`S7`) und `getActiveIpls` (`S3.9` `bridge=LuzHook-SDK`) aktiv! Optional auch `build\s124\Release\fakepeer.exe` nach `mods\Luz\LuzLink\fakepeer.exe` kopieren oder direkt aus `build\s124\Release\` starten.)*
 2. **Alte Test-Drosseln in `mods\Luz\settings\LuzLink.ini` zurücksetzen:**
    - In **F4 → Einstellungen → Upload-Grenze** wieder auf **`aus`** (`upload=0`) stellen (in deiner `LuzLink.ini` klebt noch `upload=16` aus Test `T84`!).
    - Simulierte Geist-Leitung mit **F11** auf **`perfect`** (`net=0`) stellen (steht aktuell noch auf `net=2`).
@@ -59,7 +85,7 @@ Bestanden, wenn: Figur, Autos und Passanten beim Nachrücken nicht mehr kurz ein
 
 ---
 
-## 0. Der perfekte 4-Stufen-Master-Testplan (`0.18.1`)
+## 0. Der perfekte 4-Stufen-Master-Testplan (`0.19.1`)
 
 Statt 238 Einzelzeilen einzeln abzuarbeiten, prüfen diese **4 aufeinander aufbauenden Stufen** das gesamte Projekt von `S1` bis `S16` systematisch durch. Die Einzelzeilen (`D01..`, `CP01..`, `RB01..`, `SC01..`, `DC01..`, `PT15-01..` usw.) stehen ab Abschnitt 1 als exakte Detailreferenz. Nach jeder In-Game-Stufe drückst du einmal **`F4 → Diagnose → Diagnose-Bericht speichern`** — der Overseer wertet `diag-*.txt`, `netlog-*.csv` und `LuzHook.log` direkt für dich aus!
 
@@ -74,7 +100,7 @@ Get-ChildItem tools\test-*.py | Sort-Object Name | ForEach-Object {
     if ($LASTEXITCODE -ne 0) { throw "FAILED: $($_.Name)" }
 }
 ```
-- **Bestanden, wenn:** `coretest: 8394 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `499 / 499` YSC-bestätigte Hashes (`83` Dateien) und alle **34/34** `tools/test-*.py`-Suiten grün durchlaufen (`0.18.1` ✓).
+- **Bestanden, wenn:** `coretest: 12279 passed, 0 failed`, `audit-natives.py --strict-abi` `0` Warnungen über `500 / 500` YSC-bestätigte Hashes (`84` Dateien) und alle **35/35** `tools/test-*.py`-Suiten grün durchlaufen (`0.19.1` ✓).
 
 ### Stufe 2 · Der natürliche 1-PC-Alltagstest mit dem NEUEN autonomen Begleiter-`fakepeer` (~15–20 Min)
 
@@ -103,7 +129,7 @@ Starte ein einziges Fenster **ohne `--scenario`** (`.\build\Release\fakepeer.exe
 
 ### Stufe 4 · Der echte 2-PC-Abend & erste gemeinsame Story-Mission (`T42` + Phase C/D, ~30–45 Min)
 
-1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.17.0-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340` für **Privat & Öffentlich**, registriert Discord-URI).
+1. **1-Klick-Install beim Mitspieler (`IN02`):** Nur **`dist\LuzLink-v0.19.1-win64.zip`** schicken → entpacken → Doppelklick **`Install-LuzLink.cmd`** (erkennt VODKA + Build `1.0.2.1`, installiert `LuzHook.dll` + `LuzLink.asi`, öffnet Firewall `UDP 27314–27340` für **Privat & Öffentlich**, registriert Discord-URI).
 2. **1-Klick-Beitritt über Discord (`DC04–DC07` / `S1.10`):** Host startet `F4 → Hosten` → schickt in Discord über `+ → Zum Spielen einladen` die grüne Karte → Mitspieler klickt in Discord auf **„Beitreten“** → Sicherheitscode vergleichen.
 3. **20 Min Freeroam + 20 Min echte Story-Mission zu zweit:** Gemeinsam fahren/tauschen (`S4`), Laden überfallen + 50/50-Beute + Polizeiflucht (`S6` + `S3.4`), Laden/Innenraum (`S7` + `S9.2`), `B`-Pings & `Y`-Chat (`S10`), Wiederbeleben (`S5.8`), dann eine komplette Story-Mission vom Host-Start über Cutscene & Ziele bis zum `SaveCheckpoint` (`S8`) durchspielen und auf **beiden** PCs `Diagnose-Bericht speichern`!
 
@@ -164,10 +190,10 @@ Neuer Tab **Diagnose** (4. Tab in F4), Netz-Log, Desync-Anzeige und `fakepeer`-S
 
 | # | Versuch | Erwartung | Ergebnis |
 |---|---|---|---|
-| D01 | Beitreten (`127.0.0.1 27320`), F4 → Tab **Diagnose** öffnen | Alle vier Tabs sichtbar (Sitzung · Verbindung · Diagnose · Einstellungen). Unter „Pakete pro Sekunde“ laufen `Ped`/`Cbt`/`Ev` live, „Leistung (Frame)“ liegt unter 1,0 ms (grün), „Desync-Status“ steht auf **Synchron** (grün), nach 5 s zeigt „Sync-Abgleich“ eine Spiegel-Abweichung nahe 0 m | offen |
-| D02 | `fakepeer --listen --port 27320 --desync pos` (und danach `--desync weather`, `--desync role`, `--desync entity`) | Nach dem nächsten 5-s-Abgleich springt „Desync-Status“ auf **DESYNC** (rot) mit klarer Ursache im Detailbereich; bei geschlossener Karte zeigt die Statuspille oben links `· DESYNC` mit rotem Punkt | offen |
+| D01 | Beitreten (`127.0.0.1 27320`), F4 → Tab **Diagnose** öffnen | Alle Tabs sichtbar (Sitzung/Spielen · Verbindung · Diagnose · Einstellungen). Unter „Pakete pro Sekunde“ laufen `Ped`/`Cbt`/`Ev` live, „Leistung (Frame)“ liegt unter 1,0 ms (grün), „Desync-Status“ steht auf **Synchron** (grün), nach 5 s zeigt „Sync-Abgleich“ eine Spiegel-Abweichung nahe 0 m | belegt (14.12.) |
+| D02 | `fakepeer --listen --port 27320 --desync pos` (und danach `--desync weather`, `--desync role`, `--desync entity`) | Nach dem nächsten 5-s-Abgleich springt „Desync-Status“ auf **DESYNC** (rot) mit klarer Ursache im Detailbereich; bei geschlossener Karte zeigt die Statuspille oben links `· DESYNC` mit rotem Punkt | belegt (14.12.) |
 | D03 | `fakepeer --listen --port 27320 --net poor --blackout 15:3 --seed 42 --netlog fake.csv --verbose` | Während des 3-s-Blackouts meldet Playout `Gehalten` → `DRIFT`/`DESYNC`, danach saubere Rückkehr auf `Synchron`. Konsole zeigt `diag/s:`-Zeilen; `fake.csv` enthält eine Zeile pro Sekunde | offen |
-| D04 | Im Tab **Diagnose**: **Netz-Log (CSV)** einschalten, 15 s spielen, dann **Diagnose-Bericht speichern** drücken | Statuspille zeigt `· LOG`; in `mods\Luz\LuzLink\` liegen `netlog-*.csv` (sauberer CSV-Header + Sekundenzeilen) und `diag-*.txt` (Kompatibilität, Sync-Achsen, Vorfälle, letzte 60 s Tabelle) | offen |
+| D04 | Im Tab **Diagnose**: **Netz-Log (CSV)** einschalten, 15 s spielen, dann **Diagnose-Bericht speichern** drücken | Statuspille zeigt `· LOG`; in `mods\Luz\LuzLink\` liegen `netlog-*.csv` (sauberer CSV-Header + Sekundenzeilen) und `diag-*.txt` (Kompatibilität, Sync-Achsen, Vorfälle, letzte 60 s Tabelle) | belegt (14.12.) |
 | D05 | Im Tab **Diagnose**: **Simulierte Leitung (Sitzung)** auf `Schlecht` schalten, laufen/fahren, dann zurück auf `aus` | Statuspille zeigt `· SIM`, Ping und Verlust im Tab Verbindung steigen sichtbar, S1.8-Senderate drosselt und erholt sich nach dem Zurückschalten | offen |
 | D06 | `fakepeer --listen --port 27320 --scenario circle` (danach `drive`, `shoot`, `burst`) | Puppe läuft selbstständig eine Runde / fährt im Auto / schießt periodisch / schickt Event-Salven sichtbar im Netz-Log, ganz ohne eigene Aufnahme | offen |
 
@@ -257,11 +283,11 @@ Im LuzHook.log nach `LuzLink: pose` suchen. Ein Eintrag allein bestätigt keine 
 
 | # | Versuch | Erwartung | Ergebnis |
 |---|---|---|---|
-| V01 | `fakepeer --listen --port 27320 --scenario vitals --verbose`, beitreten | Namensschild zeigt grünen Lebensbalken + Cyan-Rüstungsbalken darunter; beim Rüstungsabbau leert sich Cyan, danach sinkt der Lebensbalken grün → gelb → rot mit kurzem roten Rahmenblitz; bei 0 steht `TOT` + Feed-Meldung „… ist am Boden“; nach 3 s Respawn + Feed-Meldung „… ist wieder auf den Beinen“ | offen |
-| V02 | Während V01: **F4** → Sitzung & Verbindung → Zeile **Partner-Vitalwerte** markieren | Live-Prozent (`LP … % · Rüst … % · Ausd … %`) mit farbigem Balken; im Detailbereich exakte Ist/Max-Werte (z. B. `Leben 140/200 · Rüstung 50/100 · Ausdauer 28,0/44,2`) und darunter deine eigenen Vitalwerte | offen |
-| V03 | Normaler Echo (`fakepeer --listen --port 27320 --verbose`): sprinten, Sturzschaden nehmen, Rüstung anlegen (z. B. über LuzMenu / Laden) | Im `LuzHook.log` erscheint genau einmal pro Änderung `LuzLink: vitals: armour zones: …; hp …/…, stamina …/…`; F4-Diagnose zeigt `Vitalwerte` unter Zuständen/Ereignissen; bei angelegter Rüstung erscheint der Cyan-Balken am Namensschild | offen |
-| V04 | Auf die Puppe schießen / schlagen / mit Auto anfahren | Die Puppe verliert lokal kein Leben und stirbt nie (unverwundbar); im `LuzHook.log` erscheint `LuzLink: vitals: puppet hit observed (invincible, S5.6 hook): local=1 …` | offen |
-| V05 | Mit halb leerer Ausdauer (und ggf. Rüstung) Charakter tauschen (T halten) oder Sitzung verlassen (`Body` S2.1) | Leben, Ausdauer-Anteil und aktive Rüstungszonen werden sauber auf die neue/alte Figur mitgenommen | offen |
+| V01 | `fakepeer --listen --port 27320 --scenario vitals --verbose`, beitreten | Namensschild zeigt grünen Lebensbalken + Cyan-Rüstungsbalken darunter; beim Rüstungsabbau leert sich Cyan, danach sinkt der Lebensbalken grün → gelb → rot mit kurzem roten Rahmenblitz; bei 0 steht `TOT` + Feed-Meldung „… ist am Boden“; nach 3 s Respawn + Feed-Meldung „… ist wieder auf den Beinen“ | belegt (14.12.) |
+| V02 | Während V01: **F4** → Sitzung & Verbindung → Zeile **Partner-Vitalwerte** markieren | Live-Prozent (`LP … % · Rüst … % · Ausd … %`) mit farbigem Balken; im Detailbereich exakte Ist/Max-Werte (z. B. `Leben 140/200 · Rüstung 50/100 · Ausdauer 28,0/44,2`) und darunter deine eigenen Vitalwerte | belegt (14.12.) |
+| V03 | Normaler Echo (`fakepeer --listen --port 27320 --verbose`): sprinten, Sturzschaden nehmen, Rüstung anlegen (z. B. über LuzMenu / Laden) | Im `LuzHook.log` erscheint genau einmal pro Änderung `LuzLink: vitals: armour zones: …; hp …/…, stamina …/…`; F4-Diagnose zeigt `Vitalwerte` unter Zuständen/Ereignissen; bei angelegter Rüstung erscheint der Cyan-Balken am Namensschild | belegt (14.12.) |
+| V04 | Auf die Puppe schießen / schlagen / mit Auto anfahren | Die Puppe verliert lokal kein Leben und stirbt nie (unverwundbar); im `LuzHook.log` erscheint `LuzLink: vitals: puppet hit observed (invincible, S5.6 hook): local=1 …` | belegt (14.12.) |
+| V05 | Mit halb leerer Ausdauer (und ggf. Rüstung) Charakter tauschen (T halten) oder Sitzung verlassen (`Body` S2.1) | Leben, Ausdauer-Anteil und aktive Rüstungszonen werden sauber auf die neue/alte Figur mitgenommen | belegt (14.12.) |
 | V06 | `Shift+F9` (Aufnahme inkl. Schaden/Sprint) → `Shift+F10` abspielen; außerdem alte Aufnahme von vor S2.7 abspielen | Neue Aufnahme spielt Vitalwerte sauber ab; alte Aufnahme bleibt 100 % kompatibel (Fallback über `PedState::health`) | offen |
 
 ### S3.1 Gemeinsame Welt
@@ -351,10 +377,10 @@ demselben Build laden. Auf einer freien Fläche starten. Zuerst fakepeer als Hos
 
 | # | Was tun | Worauf achten | Stand |
 |---|---|---|---|
-| ST01 | `fakepeer --listen --port 27335 --stand 6000 0 10 --scenario far --verbose`, im Spiel als Gast beitreten (`127.0.0.1 27335`) | Nach 2 s wechselt **F4 → Diagnose → Streaming & Entfernung (S3.10)** auf `Fern (geparkt)`, `SyncMonitor` bleibt grün (kein Fehl-`DESYNC`), auf der Welt-/Minimap erscheint der Fern-Blip, `FarPresence`-Zähler (`far_in`/`far_out`) steigen im 1-s-Takt und `gespart` zählt die unterdrückten 30-Hz-Pakete | offen |
-| ST02 | Aus ST01 heraus **F4 → Zum Partner fliegen** (`SkyCam`) auslösen | Flug startet mit der aktuellen `FarPresence`-Koordinate; während des Flugs wechselt Zone aus `Far` in `StreamingIn`/`Near`, Kollision wird vorgeladen (`REQUEST_COLLISION_AT_COORD`), Landung erfolgt auf festem Boden neben dem Partner ohne Durchfallen | offen |
-| ST03 | `fakepeer --listen --port 27335 --stand <eigene Pos> --scenario far_cycle --verbose`, im Spiel beitreten (`127.0.0.1 27335`) und stehen bleiben | Puppe startet sichtbar (`Nah`), parkt nach Wegsprung auf 500 m sauber (`Fern (geparkt)`, Blip aktiv, Namensschild weg) und erscheint bei Rückkehr auf 20 m erst nach `StreamingIn`-Kollisionsprüfung (`Streamt ein` → `Nah`) wieder sichtbar am Boden | offen |
-| ST04 | **2 PCs (Freeroam > 350 m auseinanderfahren & wieder treffen):** Ein Spieler fährt > 350 m weg, bleibt 5 s fern und fährt zurück | Kein Respawn-Ruckeln, keine geliehene Story-Figur (`PERSCHAR`) verloren, Fern-Blip folgt im 1-s-Takt und verschwindet bei Annäherung `< 280 m` spurlos (`HUD::REMOVE_BLIP` mit Pointer-ABI); Puppe fällt beim Wiedersehen nicht durch den Boden | offen |
+| ST01 | `fakepeer --listen --port 27335 --stand 6000 0 10 --scenario far --verbose`, im Spiel als Gast beitreten (`127.0.0.1 27335`) | Nach 2 s wechselt **F4 → Diagnose → Streaming & Entfernung (S3.10)** auf `Fern (geparkt)`, `SyncMonitor` bleibt grün (kein Fehl-`DESYNC`), auf der Welt-/Minimap erscheint der Fern-Blip, `FarPresence`-Zähler (`far_in`/`far_out`) steigen im 1-s-Takt und `gespart` zählt die unterdrückten 30-Hz-Pakete | belegt (14.12.) |
+| ST02 | Aus ST01 heraus **F4 → Zum Partner fliegen** (`SkyCam`) auslösen | Flug startet mit der aktuellen `FarPresence`-Koordinate; während des Flugs wechselt Zone aus `Far` in `StreamingIn`/`Near`, Kollision wird vorgeladen (`REQUEST_COLLISION_AT_COORD`), Landung erfolgt auf festem Boden neben dem Partner ohne Durchfallen | belegt (14.12.) |
+| ST03 | `fakepeer --listen --port 27335 --stand <eigene Pos> --scenario far_cycle --verbose`, im Spiel beitreten (`127.0.0.1 27335`) und stehen bleiben | Puppe startet sichtbar (`Nah`), parkt nach Wegsprung auf 500 m sauber (`Fern (geparkt)`, Blip aktiv, Namensschild weg) und erscheint bei Rückkehr auf 20 m erst nach `StreamingIn`-Kollisionsprüfung (`Streamt ein` → `Nah`) wieder sichtbar am Boden | belegt (14.12.) |
+| ST04 | **2 PCs (Freeroam > 350 m auseinanderfahren & wieder treffen):** Ein Spieler fährt > 350 m weg, bleibt 5 s fern und fährt zurück | Kein Respawn-Ruckeln, keine geliehene Story-Figur (`PERSCHAR`) verloren, Fern-Blip folgt im 1-s-Takt und verschwindet bei Annäherung `< 280 m` spurlos (`HUD::REMOVE_BLIP` mit Pointer-ABI); Puppe fällt beim Wiedersehen nicht durch den Boden | belegt (14.12.) |
 | ST05 | **Einstellungen & `Einfg`-Hot-Reload:** In **F4 → Einstellungen** `Partner-Blip (Fern)` aus-/einschalten, Park-Reichweite wechseln (`220/320/450 m`) und im `Fern`-Zustand `Einfg` drücken | Blip verschwindet sofort beim Abschalten und bei `Einfg`-Reload (kein verwaister Karten-Marker), geparkte Puppe wird sauber wiederhergestellt, kein Absturz | offen |
 | ST06 | **Diagnose-Snapshot & CSV:** In F4 `Diagnose-Bericht speichern` klicken | `diag-*.txt` enthält den Abschnitt `Streaming (S3.10)` inkl. Zone, Distanz, `FarPresence`-Zähler und `gespart`; `netlog-*.csv` enthält die Spalten `far_in,far_out` | offen |
 
@@ -555,9 +581,9 @@ nach **Norden**: dort 50 m frei lassen. Eine Runde dauert 12 s.
 | # | Was tun | Worauf achten | Stand |
 |---|---|---|---|
 | PR01 | `fakepeer --listen --port 27335 --scenario presence --verbose`, im Spiel als Gast beitreten (`127.0.0.1 27335`) | Kompletter S9.2/S9.3-Zyklus über `Ev::Presence (25)`: Innenraum-Eintritt (`pinInterior`), Raumwechsel (`portalRefreshesTriggered >= 1`), parallele Nebenaktivität + 30-s-Einladung in F4 sichtbar, Ergebnis-Toast im Feed und sauberes Unpin beim Verlassen | offen |
-| PR02 | **S9.2 Getrennte & gemeinsame Innenräume (2 PCs):** Host betritt einen begehbaren Laden/Innenraum (z. B. Waffenladen/Motel/Bar), während der Gast zunächst draußen bleibt; danach folgt der Gast in denselben Innenraum und beide laufen durch mehrere Räume/Türschwellen | Beim Eintritt des Hosts pinnt der Gast den Innenraum vorab (`F4 → Diagnose → Innenräume & Nebenaktivitäten`: `Pin bereit`); beim Nachkommen und Durchqueren von Türschwellen bleibt die Partner-Puppe durchgehend sichtbar (kein Portal-Culling/Unsichtbarwerden dank `FORCE_ROOM_FOR_ENTITY` + `RETAIN_ENTITY_IN_INTERIOR` + `RESET_ENTITY_ALPHA`), kein falscher `DESYNC` (`1500 ms` Portal-Mute) | offen |
+| PR02 | **S9.2 Getrennte & gemeinsame Innenräume (2 PCs):** Host betritt einen begehbaren Laden/Innenraum (z. B. Waffenladen/Motel/Bar), während der Gast zunächst draußen bleibt; danach folgt der Gast in denselben Innenraum und beide laufen durch mehrere Räume/Türschwellen | Beim Eintritt des Hosts pinnt der Gast den Innenraum vorab (`F4 → Diagnose → Innenräume & Nebenaktivitäten`: `Pin bereit`); beim Nachkommen und Durchqueren von Türschwellen bleibt die Partner-Puppe durchgehend sichtbar (kein Portal-Culling/Unsichtbarwerden dank `FORCE_ROOM_FOR_ENTITY` + `RETAIN_ENTITY_IN_INTERIOR` + `RESET_ENTITY_ALPHA`), kein falscher `DESYNC` (`1500 ms` Portal-Mute) | belegt (14.12.) |
 | PR03 | **S9.2 Manueller Portal-Refresh & Aufräumung beim Verlassen / `Einfg`:** Im Innenraum **F4 → Sitzung → Partner-Portal-Tracker auffrischen (S9.2)** testen; anschließend Innenraum verlassen sowie in einer zweiten Runde im Innenraum `Einfg` (Hot-Reload) auslösen | Manueller Refresh erhöht den Zähler in `F4 → Diagnose` ohne Ruckler; beim Verlassen oder `Einfg` werden `CLEAR_ROOM_FOR_ENTITY` und `UNPIN_INTERIOR` garantiert ausgeführt (keine im Speicher klebenden Interior-Pins) | offen |
-| PR04 | **S9.3 Unabhängige parallele Nebenaktivitäten (2 PCs):** Host startet über **F4 → Sitzung → Parallele Nebenaktivität starten** (oder im Spiel ein Szenario/Minispiel), während der Gast gleichzeitig eine andere Aktivität (`Jagd / Angeln` oder lokales Szenario) startet und abschließt | Beide Spieler können vollständig unabhängig spielen, ohne dass einer aus seiner Aktivität gerissen wird; `F4 → Diagnose` zeigt `(parallel)`, beim Abschluss erscheint das Ergebnis (`ActivityResult`) beim Partner | offen |
+| PR04 | **S9.3 Unabhängige parallele Nebenaktivitäten (2 PCs):** Host startet über **F4 → Sitzung → Parallele Nebenaktivität starten** (oder im Spiel ein Szenario/Minispiel), während der Gast gleichzeitig eine andere Aktivität (`Jagd / Angeln` oder lokales Szenario) startet und abschließt | Beide Spieler können vollständig unabhängig spielen, ohne dass einer aus seiner Aktivität gerissen wird; `F4 → Diagnose` zeigt `(parallel)`, beim Abschluss erscheint das Ergebnis (`ActivityResult`) beim Partner | belegt (14.12.) |
 | PR05 | **S9.3 Optionale 30-s-SkyCam-Einladung (2 PCs):** Host drückt **F4 → Sitzung → Partner zu Aktivität einladen (S9.3)**; Test 1: Gast ignoriert die Einladung > 30 s; Test 2: Host lädt erneut ein und Gast drückt **F4 → Sitzung → Partner-Aktivität beitreten** | Bei Test 1 läuft die Einladung nach 30 s geräuschlos ab; bei Test 2 fliegt `SkyCam` den Gast sanft zur Position der Host-Aktivität und bestätigt mit `ActivityInviteReply(accepted)` | offen |
 | PR06 | **Diagnose, CSV & Manifest:** In **F4 → Einstellungen** die `[world]`-Schalter `Innenraum-Sync`, `Portal-Tracker-Refresh` und `Parallele Nebenaktivitäten` umschalten, `Netz-Log (CSV)` aktivieren und `Diagnose-Bericht speichern` | `LuzLink.ini` speichert `[world]` (`interiors`, `portal_refresh`, `side_activities`), `netlog-*.csv` zählt `ev_pres_in,ev_pres_out` ohne Spaltenversatz, `diag-*.txt` enthält `Interiors & Activities (S9.2/S9.3)`, `LuzLink.luz.json` vollständig auf Deutsch | offen |
 
@@ -578,7 +604,7 @@ was du siehst (Bild) und die Zeilen `comms (S10)` aus `LuzHook.log`.
 | CH08 | Sitzung verlassen; später in einer Sitzung `Einfg` | Kein Blip bleibt liegen, auch nach dem Neuladen nicht | offen |
 | CH09 | **S10.4 3D-Ping per Taste `B` & `fakepeer` (`--scenario chat`):** Nach 6 s im Spiel beobachten + selbst `B` auf Straße/Gebäude drücken, dann schnell `2× B` auf denselben Punkt | `fakepeer` sendet normalen Ping, Doppel-Tipp-Gefahren-Ping (`GEFAHR`, rot pulsierend) und Entity-Ping (`NetId 77`); eigener `B`-Druck zeigt 3D-Diamant + Distanz + kurzen Ping-Ton für 6 s, `2× B` eskaliert sofort auf `GEFAHR`; nach 6 s sanftes Ausblenden | offen |
 | CH10 | **S10.4 Entity-Anheftung (2 PCs):** Mit `B` ein geteiltes S3.1-Fahrzeug oder einen geteilten NPC anpingen, während es/er sich bewegt | Ping (`ZIEL`) klebt am fahrenden Auto bzw. laufenden Ped (`targetNetId`) auf beiden PCs statt an der alten Bodenkoordinate liegen zu bleiben | offen |
-| CH11 | **S10.8* Bildschirmrand-Kompasspfeile (Partner & Off-Screen-Ping):** Vom Partner (bzw. von einem aktiven 3D-Ping) wegdrehen, einmal 90° links/rechts, einmal 180° nach hinten; dann F4 öffnen | Sobald Partner oder Ping das Sichtfeld verlässt, gleitet ein dezenter Rollen-/Ping-Pfeil mit Entfernungs-Pille sauber am Bildschirmrand entlang; bei geöffnetem F4-Menü blendet er weich aus; `[hud] edge_arrows=0` schaltet ihn sofort ab | offen |
+| CH11 | **S10.8* Bildschirmrand-Kompasspfeile (Partner & Off-Screen-Ping):** Vom Partner (bzw. von einem aktiven 3D-Ping) wegdrehen, einmal 90° links/rechts, einmal 180° nach hinten; dann F4 öffnen | Sobald Partner oder Ping das Sichtfeld verlässt, gleitet ein dezenter Rollen-/Ping-Pfeil mit Entfernungs-Pille sauber am Bildschirmrand entlang; bei geöffnetem F4-Menü blendet er weich aus; `[hud] edge_arrows=0` schaltet ihn sofort ab | belegt (14.12.) |
 | CH12 | **S10.4/S10.8 Diagnose, CSV & Manifest:** `F4 → Diagnose → Karte & Chat (S10)` prüfen, `Diagnose-Bericht speichern`, `[comms] ping_sound=0` testen | `DiagComms` zeigt `Ping aus/ein`, `diag-*.txt` enthält `pingTx/Rx` und `edge=`, `netlog-*.csv` zählt `ev_comms_in,ev_comms_out` ohne Spaltenversatz, `LuzLink.luz.json` vollständig auf Deutsch | offen |
 
 ### S11.2 & S11.3 SkyCam-Filter, Whoosh-Ton & sanfte Übergänge (Port `27323`, [Konzept](praesentation.md))
@@ -635,10 +661,10 @@ Automatisierte Prüfungen: `python -I tools\test-companion.py build/s124`, `pyth
 | CP02 | **S12.4* Brotkrumen-Nachlauf (`>= 20 m`):** Um eine Hausecke oder Treppe > 25 m weglaufen, dann stehenbleiben | Bot läuft erst ab `20 m` los (`Run`/`Sprint`), folgt deinen echten Boden-Brotkrumen um die Ecke, bremst ab `6 m` auf `Walk` ab und stoppt ruhig bei `~3,2 m` | offen |
 | CP03 | **S12.4* Echtes S4.2-Beifahrer-Mitfahren:** In ein beliebiges Auto steigen, kurz warten (< 3 m/s), losfahren, später anhalten und aussteigen | Bot läuft ans Auto, schickt `SeatClaim`, öffnet nach `SeatGrant` die Beifahrertür und fährt mit (**kein** zweites Geister-Spiegelauto!); steigt `~0,6 s` nach dir sauber wieder aus | offen |
 | CP04 | **S12.4* S5.8 Auto-Revive & `--scenario echo`:** Im Koop niedergeschlagen werden (`S5.8`); danach Gegenprobe mit `fakepeer --listen --port 27315 --scenario echo` | Begleiter läuft zum Niedergeschlagenen und belebt in `2 s` wieder; `--scenario echo` stellt den klassischen 4-m-Spiegelmodus weiterhin exakt bereit | offen |
-| RS01 | **S12.6* Automatische Desync-Selbstheilung:** `fakepeer --listen --port 27315 --scenario desync --desync weather`, 12 s warten und `F4 → Diagnose` beobachten | Nach `2× 5-s-DESYNC` sendet LuzLink automatisch `Ev::Resync (26)`, meldet Abgleich im Feed und zählt in `F4 → Diagnose → Welt neu abgleichen` hoch — ohne Trennung/Teleport | offen |
-| RS02 | **S12.6* Manueller Abgleich & CSV:** In `F4 → Diagnose → Werkzeuge` **„Welt neu abgleichen (S12.6)“** drücken und `diag-*.txt` speichern | `diag-*.txt` enthält Block `Resync (S12.6)` und CSV führt `ev_resync_in,ev_resync_out` | offen |
-| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives --strict-abi` `477/477`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi` (`4.305.408` B), Manifest & `LuzHook.dll` (`2.203.136` B) mit SHA-256 installiert + Backup angelegt | offen |
-| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.17.0-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` für `Private,Public` eingetragen, Update bewahrt `LuzLink.ini` | offen |
+| RS01 | **S12.6* Automatische Desync-Selbstheilung:** `fakepeer --listen --port 27315 --scenario desync --desync weather`, 12 s warten und `F4 → Diagnose` beobachten | Nach `2× 5-s-DESYNC` sendet LuzLink automatisch `Ev::Resync (26)`, meldet Abgleich im Feed und zählt in `F4 → Diagnose → Welt neu abgleichen` hoch — ohne Trennung/Teleport | belegt (14.12.) |
+| RS02 | **S12.6* Manueller Abgleich & CSV:** In `F4 → Diagnose → Werkzeuge` **„Welt neu abgleichen (S12.6)“** drücken und `diag-*.txt` speichern | `diag-*.txt` enthält Block `Resync (S12.6)` und CSV führt `ev_resync_in,ev_resync_out` | belegt (14.12.) |
+| IN01 | **S12.9 Kontrollierter Installer (`OV-04`):** Bei geschlossenem GTA VI `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -BuildDir build` ausführen | Alle 4 Gate-Schritte grün (`coretest`, `audit-natives --strict-abi`, 30-s-Begleiter-Smoke, `0` FAULTs), `LuzLink.asi`, Manifest & `LuzHook.dll` mit SHA-256 installiert + Backup angelegt | belegt (14.12.) |
+| IN02 | **S12.8 1-Klick-Mitspieler-ZIP:** `dist\LuzLink-v0.19.1-win64.zip` auf Zweit-PC (oder Testordner) entpacken, `Install-LuzLink.cmd` → `Update-LuzLink.cmd` → `Uninstall-LuzLink.cmd` testen | VODKA automatisch gefunden, Backup `mods\_before-luzhook-*` angelegt, Windows-Defender-Firewall-Regel `LuzLink Co-op UDP (27314-27340)` für `Private,Public` eingetragen, Update bewahrt `LuzLink.ini` | belegt (14.12.) |
 
 ### Live-Fix-Prüfungen (`OV-24`, `OV-25`, `OV-26` & `OV-27` — Pflicht vor Phase-A-Abnahme)
 

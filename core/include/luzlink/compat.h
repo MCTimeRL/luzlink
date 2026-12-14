@@ -10,7 +10,7 @@
 namespace luzlink {
 
 // LuzLink's own version, major << 16 | minor << 8 | patch, as LuzHook writes its own.
-constexpr uint32_t kLinkVersion = 0x001201;  // 0.18.1: Frame-smooth AsyncSpawn/beginGiveWeapon, leak cleanup & stress test (compatible with 0.18.x)
+constexpr uint32_t kLinkVersion = 0x001301;  // 0.19.1: S1.11 Rooms & Friends Online, 5-tab F4 card, EntitySync 512/police combat, S14 V2, S15 PhoneTrade & LuzHook cash/outfit hardening (requires 0.19.x on both PCs)
 
 std::string versionText(uint32_t v);  // "0.7.0"; "?" for 0
 
