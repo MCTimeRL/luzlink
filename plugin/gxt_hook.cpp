@@ -714,8 +714,10 @@ void GxtTextHook::clear() {
 
 void GxtTextHook::shutdown() {
     setSubtitleCapture(false);
+#ifdef LUZLINK_HAS_MINHOOK
     g_postFxTraceOn.store(false, std::memory_order_release);
     g_playerSwitchActive.store(false, std::memory_order_release);
+#endif
     clear();
 #ifdef LUZLINK_HAS_MINHOOK
     bool removedAny = false;

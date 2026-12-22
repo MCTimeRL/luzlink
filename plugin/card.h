@@ -106,7 +106,7 @@ private:
         bool shift = false;
     };
 
-    std::wstring tr(const wchar_t* en, const wchar_t* de) const { return de_ ? de : en; }
+    std::wstring tr(const wchar_t* en, const wchar_t* de) const;
     std::vector<Row> rows() const;
     bool selectable(const Row& r) const { return r.k != K::Header; }
     bool textRow(K k) const { return k == K::Join || k == K::Reply || k == K::Name || k == K::Port; }
@@ -163,6 +163,7 @@ private:
     std::wstring home_;
     Bridge* bridge_;
     bool de_ = false;
+    bool zh_ = false;
 
     // Between threads.
     std::atomic<bool> want_{false}, hud_{false};

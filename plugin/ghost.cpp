@@ -9,6 +9,7 @@
 
 #include "luzlink/wire.h"
 #include "notify.h"
+#include "zh.h"
 #include "safe_ecs.h"
 
 namespace luzlink {
@@ -165,10 +166,11 @@ void Ghost::load(const std::wstring& home) {
 }
 
 void Ghost::say(const std::string& text, bool popup, int tone) {
-    status_.message = text;
+    const std::string shown = zh::text(text);
+    status_.message = shown;
     status_.messageAt = game::nowMs();
     logLine(("LuzLink: " + text).c_str());
-    notify(text, tone, popup);
+    notify(shown, tone, popup);
 }
 
 PeerInfo Ghost::whoAmI() {

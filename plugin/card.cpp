@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "zh.h"
 #include "luzlink/invite.h"
 #include "luzlink/simnet.h"
 #include "luzlink/viewport.h"
@@ -165,7 +166,18 @@ std::wstring fmtVitalsDetail(const VitalsState& v, bool detailed, bool de) {
 }  // namespace
 
 Card::Card(std::wstring home, Bridge* bridge) : home_(std::move(home)), bridge_(bridge) {
-    de_ = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    zh_ = zh::on();
+    de_ = !zh_ && PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    // Every text the card draws through the kit goes through the Chinese table.
+    luz::ui::setTranslator(&zh::wide);
+}
+
+std::wstring Card::tr(const wchar_t* en, const wchar_t* de) const {
+    if (zh_) {
+        if (const wchar_t* z = zh::wide(en)) return z;
+        return en;
+    }
+    return de_ ? de : en;
 }
 
 void Card::toggle() {
@@ -1698,6 +1710,7 @@ std::wstring Card::ago(const std::string& id) const {
         if (d < 86400) return tr(L"today", L"heute");
         const int64_t days = d / 86400;
         if (days == 1) return tr(L"yesterday", L"gestern");
+        if (zh_) return std::to_wstring(days) + L" 天前";
         return de_ ? L"vor " + std::to_wstring(days) + L" Tagen" : std::to_wstring(days) + L" days ago";
     }
     return L"";

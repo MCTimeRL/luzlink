@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "gxt_hook.h"
+#include "zh.h"
 
 namespace luzlink::game {
 namespace {
@@ -495,9 +496,11 @@ void PartnerComms::updateBlipLabels(const CommsPeer& peer) {
     }
     const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
     const std::string wpLabel = (de ? "Wegpunkt · " : "Waypoint · ") + blipLabel;
+    const std::string blipShown = zh::text(blipLabel);
+    const std::string wpShown = zh::text(wpLabel);
 
-    GxtTextHook::setHash(kSynthGxtPartnerBlip, blipLabel.c_str());
-    GxtTextHook::setHash(kSynthGxtPartnerWp, wpLabel.c_str());
+    GxtTextHook::setHash(kSynthGxtPartnerBlip, blipShown.c_str());
+    GxtTextHook::setHash(kSynthGxtPartnerWp, wpShown.c_str());
 }
 
 void PartnerComms::tickBlip(const CommsPeer& peer, Vec3 localPos, uint32_t now) {

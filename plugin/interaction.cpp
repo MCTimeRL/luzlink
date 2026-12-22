@@ -8,6 +8,7 @@
 //  3. PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY (0x3CD0DB1EC11E0857) output buffer MUST be alignas(16).
 //  4. Every registered _UI_PROMPT_* handle is tracked atomically and deleted via _UI_PROMPT_DELETE (0xB2EC30A6FF121772).
 #include "interaction.h"
+#include "zh.h"
 
 #include <windows.h>
 
@@ -616,10 +617,10 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
     if (gxtReplaced) {
         const auto& slots = resolver_.frame().slots;
         const bool de = cfg.german;
-        const std::string talkLabel = !slots.empty() ? (de ? slots[0].labelDe : slots[0].labelEn)
-                                                     : (de ? "Küssen" : "Kiss");
-        const std::string tauntLabel = slots.size() > 1 ? (de ? slots[1].labelDe : slots[1].labelEn)
-                                                        : (de ? "Hände halten" : "Hold hands");
+        const std::string talkLabel = zh::text(!slots.empty() ? (de ? slots[0].labelDe : slots[0].labelEn)
+                                                              : (de ? "Küssen" : "Kiss"));
+        const std::string tauntLabel = zh::text(slots.size() > 1 ? (de ? slots[1].labelDe : slots[1].labelEn)
+                                                                 : (de ? "Hände halten" : "Hold hands"));
         GxtTextHook::setHash(kGxtHashTalk, talkLabel.c_str());
         GxtTextHook::setHash(kGxtHashTaunt, tauntLabel.c_str());
         GxtTextHook::setMatch("TALK", talkLabel.c_str());
@@ -631,13 +632,13 @@ void InteractionPlugin::syncNativePrompts(Entity puppetPed, InteractionContext c
         GxtTextHook::setMatch("VERSPOTTEN", tauntLabel.c_str());
         GxtTextHook::setMatch("ANTAGONIZE", tauntLabel.c_str());
         if (slots.size() > 2) {
-            const std::string s3 = de ? slots[2].labelDe : slots[2].labelEn;
+            const std::string s3 = zh::text(de ? slots[2].labelDe : slots[2].labelEn);
             GxtTextHook::setHash(kSynthGxtSlot3, s3.c_str());
         } else {
             GxtTextHook::setHash(kSynthGxtSlot3, nullptr);
         }
         if (slots.size() > 3) {
-            const std::string s4 = de ? slots[3].labelDe : slots[3].labelEn;
+            const std::string s4 = zh::text(de ? slots[3].labelDe : slots[3].labelEn);
             GxtTextHook::setHash(kSynthGxtSlot4, s4.c_str());
         } else {
             GxtTextHook::setHash(kSynthGxtSlot4, nullptr);
